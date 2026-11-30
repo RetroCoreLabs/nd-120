@@ -238,20 +238,24 @@ module BIF_BCTL_BDRV_7 (
   // pull OUTIDENT_n high if EIOD_n is high (giving 3 state output on 74241-Y1)
   assign s_outident_n = s_eiod_n ? 1'b1 : s_mis0; // PULL UP
 
-  // Changed from the original schematic - Pull BIOXE and BINACK high instead of three-state. Maybe there are some pull-up resisters somewhere else?
+  // Changed from the original schematic - Pull BIOXE and BINACK high instead of three-state.
+  // The 74F241 lets these lines go with no pull-up on this sheet: the ND bus is terminated on the
+  // BACKPLANE (ND-80.001.2 p.40, crate positions 0 and 23; 220/330 and 180/390 ohm packs on backwiring
+  // 322650), which holds a let-go line high. Polarity and line list not proven - see Verilog/TODO.md,
+  // "ND bus termination".
   // pull BIOXE_n high if EOID_n is high (giving 3 state output on 74241-Y1)
-  assign s_bioxe_n = s_eiod_n ? 1'b1 : s_mis0_n; // No pull up here.. somewhere else ??
+  assign s_bioxe_n = s_eiod_n ? 1'b1 : s_mis0_n; // No pull up on this sheet: backplane terminator (see above)
 
   // pull BINACK_n high if EOID_n is high (giving 3 state output on 74241-Y1)
-  assign s_binack_n =  s_eiod_n ? 1'b1 : s_binput75_n; // No pull up here.. somewhere else ??
+  assign s_binack_n =  s_eiod_n ? 1'b1 : s_binput75_n; // No pull up on this sheet: backplane terminator (see above)
  
   // 4th output of 74241-Y1 is not connected
 
   // pull IOXERR_n, MOR_n,BERROR_n and BDRY_n high if TOUT is low (giving 3 state output on 74241-Y2)
   assign s_ioxerr_n = s_tout ? s_iod_n : 1'b1;  // PULL UP
   assign s_mor_n    = s_tout ? s_mem_n : 1'b1;  // PULL UP
-  assign s_berror_n = s_tout ? s_gnd : 1'b1;    // No pull up here.. somewhere else ??
-  assign s_bdry_n   = s_tout ? s_berror_n: 1'b1;// No pull up here.. somewhere else ??
+  assign s_berror_n = s_tout ? s_gnd : 1'b1;    // No pull up on this sheet: backplane terminator (see above)
+  assign s_bdry_n   = s_tout ? s_berror_n: 1'b1;// No pull up on this sheet: backplane terminator (see above)
 
 
 

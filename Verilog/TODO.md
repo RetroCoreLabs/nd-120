@@ -12,6 +12,31 @@
 
 ---
 
+## OPEN: ND bus termination - BIOXE_n, BINACK_n, BERROR_n, BDRY_n let go by the 74F241
+
+The 74F241 drivers on sheet 7 (`Verilog/CPU-BOARD-3202/circuit/BIF_BCTL_BDRV_7.v`) switch
+BIOXE_n, BINACK_n, BERROR_n and BDRY_n off, and sheet 7 has no pull-up on them. The RTL
+drives them high instead. What is known (from the ND-Schematics repository, `src/docs/BUGS.md`,
+"ND-100 bus termination"):
+- The bus termination is on the BACKPLANE, not the CPU board: ND-80.001.2 printed page 40
+  says crate positions 0 and 23 (both ends of the bus) are "used for bus terminations".
+- Photos of backwiring 322650 show dual terminator packs marked "BI 899-5 R220/330" and
+  "14-3- 181/391G" (180/390 ohm): one resistor to +5 V and one to ground per line. Which
+  end goes to +5 V and which lines each pack covers is NOT proven.
+- If 220 goes to +5 V, a let-go line sits at about 3 V, which reads high (inactive). So
+  driving them high in the RTL matches the inferred backplane, not a CPU-board pull-up.
+  Inferred, not proven.
+- Not a source: ND-06.016.01 Figure II.4.2 "Bus Termination Circuitry" is about ending a
+  bus cycle (the 8 us timeout, the IOX error), not about resistors.
+- Needed to close it: ND-06.017.01 "ND-100 Backplane/Bus Description" (not found) or a
+  measurement on a real backplane.
+- Sheet 7 pull-ups that DO exist: RN3 pin 10 (OUTIDENT_n), RN13 pins 6 and 7 (IOXERR_n,
+  MOR_n), part 4610X-101-102. Read in the Bourns 4600X style that is a 10-pin bussed pack
+  (all resistors share one common pin) of 1 kOhm - not checked against a datasheet. Check
+  on the sheet that the common pin goes to +5 V.
+- The ND-Schematics bus cycle model takes two gaps from this repo (data 40 ns before BIOXE,
+  BINACK 75 ns after BINPUT); if they change here, its card 3202 file must follow.
+
 ## Diagnostics that do not pass
 
 - [ ] OPEN - DISC-TEMA J02 on the Winchester (IOX 500): `DU-DI-C` reports
