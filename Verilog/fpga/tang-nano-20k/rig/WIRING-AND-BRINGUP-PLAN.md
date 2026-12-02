@@ -3,29 +3,49 @@
 **Purpose:** the canonical wire list for the ND-120 bring-up rig, and the plan to
 **physically validate every dupont wire** before any ND-bus protocol runs. The rig
 joins the **Tang Nano 20K** (runs the ND-120 CPU + rig HAL) to the **Olimex
-RP2350-PICO2-BB48R** (runs NDModulE device firmware) with dupont wires — 3.3 V,
+RP2350-PICO2-BB48R** (runs the LOKI device firmware; the repo was called NDModulE) with dupont wires — 3.3 V,
 point-to-point, no PCB (design phase). Seam: `nd_bus_if.h`.
 
-> **Authoritative source of the pin map:** `NDModulE/docs/design/nd120_tang20k_rig.cst`
-> (Tang balls, from the Sipeed pin-label sheet) and `NDModulE/src/bus/nd_bus_gpio.h` /
-> `nd_bus_pins.h` (Pico GPIO). The wiring below is transcribed from that `.cst`.
+> **Authoritative source of the pin map:** `LOKI/docs/design/nd120_tang20k_rig.cst`
+> (Tang balls, from the Sipeed pin-label sheet) and `LOKI/src/hal/rp2350-card/nd_bus_pins.h`
+> (Pico GPIO; LOKI is the repo that was called NDModulE). The wiring below is transcribed
+> from that `.cst`, last on 2026-12-02.
 > The visual diagram is the artifact "Pico ↔ Tang Nano 20K — ND-bus rig wiring";
 > if the diagram and the `.cst` ever disagree, **the `.cst` wins** (Ronny's call).
 
 ## Decisions locked
 
-1. **Wire list = 31-wire latched-interrupt map** (the newer `.cst`), not the older
-   34-wire `TANG-RIG-PIN-BUDGET.STALE.md` individual-interrupt map. Interrupts are NOT
-   dedicated pins: the Pico writes a 4-bit mask on DBUS and pulses `LE_INT`; balls
-   79/80/85 are freed (ball 31 now carries /BAPR_OUT, moved off ball 79 = onboard
-   WS2812 LED). Daisy OE not wired (a single-card rig can't exercise it).
+1. **Wire list = 32-wire latched-interrupt map** (the newer `.cst`: 31 wires plus BERROR
+   since 2026-12-02), not the older 34-wire `TANG-RIG-PIN-BUDGET.STALE.md`
+   individual-interrupt map. Interrupts are NOT dedicated pins: the Pico writes a 4-bit
+   mask on DBUS and pulses `LE_INT`; that freed balls 79/80/85 (ball 31 now carries
+   /BAPR_OUT, moved off ball 79 = onboard WS2812 LED; ball 85 now carries BERROR; ball 80
+   is the last spare). Daisy OE not wired (a single-card rig can't exercise it).
 2. **Firmware form = compile-time stage in each project.** Pico: a `wiring-test`
    stage beside the existing `gpio-walk`/`sniff` stages. Tang: the wiring-test top
    is the **first commit of the rig gateware** here in nd-120, later grown into the
    latch-model top.
 3. **Host tool = C# .NET console**, driving both control UARTs.
 
-## The wiring — 31 signals + clk/rst
+## Polarity on the wires
+
+A wire carries what the Pico **pin** carries on the LOKI card, not the ND bus level
+(`LOKI/src/hal/rp2350-card/nd_bus_pins.h`, "POLARITY AT THE GPIO PINS"). The card has one
+inverter between the bus and each control pin.
+
+| Wires | Level on the wire |
+|---|---|
+| `o_*`: the ten sniffs and BERROR (Tang drives) | **inverted: 1 = bus line asserted, idle 0** |
+| `i_*_out`: /BAPR_OUT, /BDRY_OUT, /BINPUT_OUT, /BDAP_OUT, /BREQ_OUT (Pico drives) | not inverted: 0 = the Pico asserts the line, idle 1 |
+| `i_oe_in0..2`, `i_bd_oe_bus` | 0 = enabled, idle 1 |
+| `i_le_out0..2`, `i_le_int` | rising edge loads, idle 0 |
+| `io_dbus` | the bus level of BD, not inverted |
+
+A leading `/` in a signal name below names the bus line. It does not mean the wire is
+active low. The firmware has read the sniffs this way since LOKI commit `040b748`; the
+wiring test (walking ones) is not affected, the gateware is.
+
+## The wiring — 32 signals + clk/rst
 
 Direction is from the **FPGA's** point of view: `o_*` = Tang drives → Pico samples;
 `i_*` = Pico drives → Tang samples; `io_dbus[*]` = bidirectional. All signal balls
@@ -33,7 +53,7 @@ LVCMOS33, `PULL_MODE=NONE`. Pico physical header pin (0.1″ position) is **TBD*
 read from `boards/olimex_rp2350_pico2_bb48r.h` before wiring; the GPIO numbers below
 are authoritative.
 
-### Clock / reset (dedicated Tang balls, not among the 31)
+### Clock / reset (dedicated Tang balls, not among the 32)
 | Signal | Tang ball | Note |
 |---|---|---|
 | `clk`   | 4  | 27 MHz onboard osc, `PULL_MODE=UP` |
@@ -69,9 +89,9 @@ are authoritative.
 | i_le_out1 (LE_OUT_1)  | 27 | 30 |
 | i_le_out2 (LE_OUT_2)  | 28 | 31 |
 | i_bd_oe_bus (/BD_OE_BUS) | 25 | 32 |
-| i_le_int (LE_INT, 4th latch — interrupt/config mask off DBUS) | 30 | 39 |
+| i_le_int (LE_INT, 4th latch — interrupt/config mask off DBUS) | 30 | **3** (was 39 until the LOKI pin swap of 2026-12-01; the module pulls GPIO3 up with 2.2 kΩ) |
 
-### Slow sniffs — Tang drives → Pico samples (6)
+### Slow sniffs — Tang drives → Pico samples (6 + BERROR)
 | Signal | Tang ball | Pico GPIO |
 |---|---|---|
 | o_bmem (BMEM)      | 17 | 33 |
@@ -80,6 +100,7 @@ are authoritative.
 | o_binput (BINPUT)  | 29 | 36 |
 | o_ingrant (INGRANT)| 19 | 37 |
 | o_inident (INIDENT)| 20 | 38 |
+| o_berror (BERROR, cable 32, added 2026-12-02) | 85 | 39 |
 
 ### Control drives — Pico drives → Tang samples (5)
 | Signal | Tang ball | Pico GPIO |
@@ -90,8 +111,19 @@ are authoritative.
 | i_bdap_out (/BDAP_OUT)     | 53 | 44 |
 | i_breq_out (/BREQ_OUT)     | 52 | 45 |
 
-**Count:** 8 + 4 + 8 + 6 + 5 = **31 signal wires** (+ clk + rst_n). Matches the
-`.cst` ("wires only 31 by latching the interrupts").
+**Count:** 8 + 4 + 8 + 7 + 5 = **32 signal wires** (+ clk + rst_n). Matches the
+`.cst` and `wiredef.json` (`wire_count` 32).
+
+Ball 85 is the microSD slot's DAT1 (10 kΩ pull-up on the Tang board) and is also on the
+header. The CPU top places `sd_dat1` there (`src/nd120_tang20k.cst`) and never drives it:
+its SD reader is 1-bit. An SD memory card keeps DAT1 as an input unless the host switches
+it to the 4-bit bus (SD Physical Layer spec: DAT1-DAT3 are inputs after power-up), so a
+card in the slot does not fight the BERROR wire. A rig top that has the CPU in it must
+not also put `sd_dat1` on ball 85.
+
+**On an already wired rig, two changes:** move the Pico end of cable 12 (`LE_INT`) from
+GPIO39 to GPIO3, then add cable 32 from Tang ball 85 to Pico GPIO39. In that order: GPIO39
+must be free first.
 
 ## Why the walking test is clean here
 
@@ -100,7 +132,7 @@ are authoritative.
   driver and read by its natural receiver. DBUS is tested in **both** directions.
 - Both sides have a **control UART independent of the wires under test**:
   Pico = USB-CDC (COM7); Tang = the onboard FT2232 UART on dedicated balls **69/70**
-  (not among the 31). So the pulse-and-report loop never rides a wire it is checking.
+  (not among the 32). So the pulse-and-report loop never rides a wire it is checking.
 
 ## Bring-up phases
 
@@ -130,12 +162,15 @@ physical header pin once read from the Olimex board header.
   both pin numbers, and a final tally. Only an all-PASS clears the rig for the actual
   ND-bus bring-up (the Pico `nd_bus_gpio.c` path, still scaffold/gated-off today).
 
-## State today (verified 08-SEP-2026)
+## State today (verified 08-SEP-2026; wire list updated 02-DEC-2026)
+- Wire list: 32 wires, `LE_INT` on GPIO3, BERROR on ball 85 / GPIO39, sniffs inverted.
+  The skeleton top in LOKI (`docs/design/nd120_tang20k_rig.v`) follows it.
 - Tang rig gateware: **not written** (the `.cst` says so).
 - Pico `nd_bus_gpio.c`: **scaffold, unvalidated, CMake-gated OFF**.
 - Nothing physically wired.
 
-Cross-refs: `NDModulE/docs/design/nd120_tang20k_rig.cst`,
-`NDModulE/docs/design/TANG-RIG-PIN-BUDGET.STALE.md`,
-`NDModulE/docs/design/PIO-BUS-ARBITER.md` (§2a — DBUS/LE_INT latch payload),
-`NDModulE/docs/BENCH.md` (USB/serial map).
+Cross-refs (LOKI repo): `LOKI/docs/design/nd120_tang20k_rig.cst` and `.v`,
+`LOKI/docs/design/nd120_tang20k_rig-BUILD.md` (pull-ups, polarity, BERROR),
+`LOKI/docs/design/TANG-RIG-PIN-BUDGET.STALE.md`,
+`LOKI/docs/design/PIO-BUS-ARBITER.md` (§2a — DBUS/LE_INT latch payload),
+`LOKI/docs/BENCH.md` (USB/serial map).
