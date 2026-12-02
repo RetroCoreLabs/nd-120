@@ -3,13 +3,14 @@
 #       make test-ram       (SIP1M9 ramSize=3 synchronous BRAM: write/read + no-alias)
 #       make test-am29833a  (AM29833A USE_SYSCLK=0 vs =2 equivalence)
 #       make test-inrprom   (BACKWIRING_PROM: PIL-addressed installation number)
+#       make test-busterm   (ND_BUS_TERMINATOR: backplane terminator, wired-AND of the drivers)
 #       make clean
 
 IVERILOG = iverilog
 VVP      = vvp
 INCDIRS  = -I.. -I../../ndlib -I../../logisim
 
-.PHONY: test-uart test-uart-txint test-uart-txabort test-uart-rxoverrun test-ram test-am29833a test-am29833a-parity test-am29c821 test-inrprom clean
+.PHONY: test-uart test-uart-txint test-uart-txabort test-uart-rxoverrun test-ram test-am29833a test-am29833a-parity test-am29c821 test-inrprom test-busterm clean
 
 # Back-wiring PROM (installation number), addressed by PIL 3:0.
 # -I.. also gives iverilog the include path for nd120_backwiring_defaults.vh.
@@ -19,6 +20,14 @@ test-inrprom: BACKWIRING_PROM_tb
 
 BACKWIRING_PROM_tb: BACKWIRING_PROM_tb.v ../BACKWIRING_PROM.v ../nd120_backwiring_defaults.vh
 	$(IVERILOG) -g2012 -o $@ $(INCDIRS) BACKWIRING_PROM_tb.v ../BACKWIRING_PROM.v
+
+# Backplane bus terminator: exhaustive, 1..4 drivers.
+test-busterm: ND_BUS_TERMINATOR_tb
+	$(VVP) ND_BUS_TERMINATOR_tb | tee busterm_result.tmp
+	@grep -q "TB_RESULT: PASS" busterm_result.tmp && rm -f busterm_result.tmp
+
+ND_BUS_TERMINATOR_tb: ND_BUS_TERMINATOR_tb.v ../ND_BUS_TERMINATOR.v
+	$(IVERILOG) -g2012 -o $@ $(INCDIRS) ND_BUS_TERMINATOR_tb.v ../ND_BUS_TERMINATOR.v
 
 TTL_74245_tb: TTL_74245_tb.v ../TTL_74245.v
 	$(IVERILOG) -g2012 -o $@ $(INCDIRS) TTL_74245_tb.v ../TTL_74245.v

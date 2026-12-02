@@ -59,8 +59,10 @@ module ND3202D (
     input  BDAP_n_IN,    //! Input-signal from "C PLUG", signal C18 BDAP~ (Bus DAta Present)
     output BDAP_n_OUT,   //! Output-signal to "C PLUG", signal C18 BDAP~ (Bus DAta Present)
 
-    input  BDRY_n_IN,    //! Input-signal from "C PLUG", signal A19 BDRY~ (Bus Data ReadY)
-    output BDRY_n_OUT,   //! Output-signal to "C PLUG", signal A19 BDRY~ (Bus Data ReadY)
+    input  BDRY_n_IN,    //! Input-signal from "C PLUG", signal A19 BDRY~ (Bus Data ReadY): every OTHER driver of the line, incl. this board's 74F241 time-out driver (BDRY_TOUT_*), terminated (from ND120_CORE)
+    output BDRY_n_OUT,   //! Output-signal to "C PLUG", signal A19 BDRY~ (Bus Data ReadY): the on-board MEMORY's contribution only
+    output BDRY_TOUT_n,  //! BDRY~ driven value of the bus time-out driver (74F241 3A 2Y4, sheet 7)
+    output BDRY_TOUT_OE, //! BDRY~ time-out driver output enable (TOUT); 0 = let go to the backplane terminator
 
     input  BAPR_n_IN,    //! Input-signal from "C PLUG", signal A20 BAPR~ (Bus Address PResent)
     output BAPR_n_OUT,   //! Output-signal to "C PLUG", signal A20 BAPR~ (Bus Address PResent)
@@ -69,10 +71,14 @@ module ND3202D (
 
     /* TO C-PLUG */
     output RUN_n,       //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running)
-    output BREF_n,      //! Output-signal to "C PLIG", signal B12 BREF~
-    output BERROR_n,    //! Output-signal to "C PLIG", signal B21 BERROR~
-    output BINACK_n,    //! Output-signal to "C PLIG", signal B19 BINACK~
-    output BIOXE_n,     //! Output-signal to "C PLIG", signal C19 BIOXE~
+    output BREF_n,      //! Output-signal to "C PLUG", signal A12 BREF~
+    output BERROR_n,    //! Output-signal to "C PLIG", signal B21 BERROR~ - driven value (74F241 3A 2Y3), see BERROR_OE
+    output BERROR_OE,   //! BERROR~ output enable (TOUT); 0 = let go to the backplane terminator
+    output BINACK_n,    //! Output-signal to "C PLIG", signal B19 BINACK~ - driven value (74F241 3A 1Y3), see BINACK_OE
+    output BINACK_OE,   //! BINACK~ output enable (EIOD~ low); 0 = let go to the backplane terminator
+    output BIOXE_n,     //! Output-signal to "C PLIG", signal C19 BIOXE~ - driven value (74F241 3A 1Y2), see BIOXE_OE
+    output BIOXE_OE,    //! BIOXE~ output enable (EIOD~ low); 0 = let go to the backplane terminator
+    input  BIOXE_n_IN,  //! Input-signal from "C PLUG", signal C19 BIOXE~: the terminated bus line, read by the on-board memory (from ND120_CORE)
     output BMEM_n,      //! Output-signal to "C PLIG", signal C28 BMEM~
     output OUTGRANT_n,  //! Output-signal to "C PLIG", signal C23 OUTGRANT~ (After BREQ request)
     output OUTIDENT_n,   //! Output-signal to "C PLIG", signal C22 OUTIDENT~
@@ -383,7 +389,12 @@ TODO: Sort bits on output LED to match led numbering
   wire        s_bdry50_n;
   wire        s_bgnt_n;
   wire        s_bgnt50_n;
-  wire        s_bif_bdry_n; // BDRY signal out from BIF module
+  wire        s_bif_bdry_n; // BDRY signal out from BIF module (74F241 3A 2Y4 driven value)
+  wire        s_bif_bdry_oe; // ... and its output enable (TOUT)
+  wire        s_berror_oe;
+  wire        s_binack_oe;
+  wire        s_bioxe_oe;
+  wire        s_bioxe_line_n; // the BIOXE~ bus line as the backplane holds it (from ND120_CORE)
   wire        s_binput_n_in;
   wire        s_binput_n_out;
   wire        s_bint10_n;
@@ -650,7 +661,14 @@ TODO: Sort bits on output LED to match led numbering
 
   // But we can simplify using De Morgan's law: ~(~A | ~B) => A & B
 
-  assign s_bdry_n_out = (s_bif_bdry_n & s_mem_bdry_n);
+  // The BIF part of BDRY~ is the 74F241 time-out driver (sheet 7), which only
+  // drives or lets go; it is joined with the other drivers by the backplane
+  // terminator in ND120_CORE (Shared/support/ND_BUS_TERMINATOR.v) and comes back
+  // in on BDRY_n_IN. So BDRY_n_OUT carries the memory's part only, and
+  // s_ibdry_n below (= BDRY_n_OUT & BDRY_n_IN) still sees every driver.
+  assign s_bdry_n_out = s_mem_bdry_n;
+  assign BDRY_TOUT_n  = s_bif_bdry_n;
+  assign BDRY_TOUT_OE = s_bif_bdry_oe;
 
 
   // Combined IO signals input to chip 5C 
@@ -735,21 +753,25 @@ TODO: Sort bits on output LED to match led numbering
   assign BDRY_n_OUT   = s_bdry_n_out;
   assign BAPR_n_OUT   = s_bapr_n_out;
 
-    // Connect to C-bus output-signal B12 BREF~
+    // Connect to C-bus output-signal A12 BREF~
   wire s_bref_n;
   assign BREF_n = s_bref_n;
 
    // Connect to C-bus output-signal B21 BERROR~
   wire s_berror_n;
   assign BERROR_n = s_berror_n;
+  assign BERROR_OE = s_berror_oe;
 
    // Connect to C-bus output-signal B19 BINACK~
   wire s_binack_n;
   assign BINACK_n =s_binack_n;
+  assign BINACK_OE = s_binack_oe;
 
   // Connect to C-bus output-signal C19 BIOXE~
   wire s_bioxe_n;
   assign BIOXE_n =  s_bioxe_n;
+  assign BIOXE_OE = s_bioxe_oe;
+  assign s_bioxe_line_n = BIOXE_n_IN;
 
   // Connect to C-bus output-signal C28 BMEM~
   wire s_bmem_n;
@@ -1174,7 +1196,7 @@ TODO: Sort bits on output LED to match led numbering
       .BDRY50_n   (s_bdry50_n),               //  Bus Data Ready (50 ns delay)
       .BD_23_19_n (s_ram_bd_23_19_n[4:0]),    //  bus address bits for decoding
       .BGNT50_n   (s_bgnt50_n),               //  Bus grant signal from BIF
-      .BIOXE_n    (s_bioxe_n),                //  Bus IOX signal
+      .BIOXE_n    (s_bioxe_line_n),           //  Bus IOX signal - the terminated bus line, not the driver
       .BMEM_n     (s_bmem_n),                 //  Bus MEMORY signal
       .CGNT50_n   (s_cgnt50_n),               //  CPU grant signal
       .CGNT_n     (s_cgnt_n),                 //  CPU grant signal
@@ -1270,10 +1292,14 @@ TODO: Sort bits on output LED to match led numbering
       .BDAP_n    (s_bdap_n_out),  // Bus Data Present
       .BDRY50_n  (s_bdry50_n),    // Bus Data Ready (Delayed 50ns)
       .BDRY_n    (s_bif_bdry_n),  // Bus Data Ready
+      .BDRY_OE   (s_bif_bdry_oe), // Bus Data Ready output enable
       .BERROR_n  (s_berror_n),    // Bus Error
+      .BERROR_OE (s_berror_oe),   // Bus Error output enable
       .BINACK_n  (s_binack_n),    // Bus Input Acknowledge
+      .BINACK_OE (s_binack_oe),   // Bus Input Acknowledge output enable
       .BINPUT_n  (s_binput_n_out),    // Bus Input
       .BIOXE_n   (s_bioxe_n),     // Bus IOX Enable
+      .BIOXE_OE  (s_bioxe_oe),    // Bus IOX Enable output enable
       .BMEM_n    (s_bmem_n),      // Bus Memory Enable
       .BREF_n    (s_bref_n),      // Bus Refresh
       .CGNTCACT_n(s_cgntcact_n),  // Combined CPU Grant/Active signal

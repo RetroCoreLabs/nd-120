@@ -16,26 +16,92 @@
 
 The 74F241 drivers on sheet 7 (`Verilog/CPU-BOARD-3202/circuit/BIF_BCTL_BDRV_7.v`) switch
 BIOXE_n, BINACK_n, BERROR_n and BDRY_n off, and sheet 7 has no pull-up on them. The RTL
-drives them high instead. What is known (from the ND-Schematics repository, `src/docs/BUGS.md`,
-"ND-100 bus termination"):
+gives each as a driven value plus an output enable; the high level of a let-go line comes
+from ONE module that stands for the backplane terminator,
+`Verilog/Shared/support/ND_BUS_TERMINATOR.v`, used in `Verilog/ND120_CORE.v` (also for the
+7407 open-collector RUN~). What stays open is only whether that model of the backplane is
+right. Full write-up: `Verilog/docs/nd-bus-termination.md`. What is known (from the
+ND-Schematics repository, `src/docs/BUGS.md`, "ND-100 bus termination"):
 - The bus termination is on the BACKPLANE, not the CPU board: ND-80.001.2 printed page 40
   says crate positions 0 and 23 (both ends of the bus) are "used for bus terminations".
 - Photos of backwiring 322650 show dual terminator packs marked "BI 899-5 R220/330" and
   "14-3- 181/391G" (180/390 ohm): one resistor to +5 V and one to ground per line. Which
   end goes to +5 V and which lines each pack covers is NOT proven.
-- If 220 goes to +5 V, a let-go line sits at about 3 V, which reads high (inactive). So
-  driving them high in the RTL matches the inferred backplane, not a CPU-board pull-up.
-  Inferred, not proven.
+- If 220 goes to +5 V, a let-go line sits at about 3 V, which reads high (inactive). That
+  is what ND_BUS_TERMINATOR encodes. Inferred, not proven.
 - Not a source: ND-06.016.01 Figure II.4.2 "Bus Termination Circuitry" is about ending a
   bus cycle (the 8 us timeout, the IOX error), not about resistors.
 - Needed to close it: ND-06.017.01 "ND-100 Backplane/Bus Description" (not found) or a
   measurement on a real backplane.
 - Sheet 7 pull-ups that DO exist: RN3 pin 10 (OUTIDENT_n), RN13 pins 6 and 7 (IOXERR_n,
   MOR_n), part 4610X-101-102. Read in the Bourns 4600X style that is a 10-pin bussed pack
-  (all resistors share one common pin) of 1 kOhm - not checked against a datasheet. Check
-  on the sheet that the common pin goes to +5 V.
+  (all resistors share one common pin) of 1 kOhm - not checked against a datasheet. On
+  sheets 4 and 7 the common pin 1 goes to the supply symbol; whether that symbol is +5 V
+  or +5 V standby is not checked. RN3 also pulls up the backplane lines LOAD~, RESTART~,
+  CONTINUE~ and BINT~15/13/12/11/10 (sheet 4).
+- The board memory's BDRY~ driver is the 7407 open-collector buffer 7A pins 13 -> 12
+  (sheet 48, read at 600 dpi), fed by PAL 44310D 3F pin 18; ND120_CORE enters it as
+  "drive 0 while the PAL output is 0, else let go". The DMA masters in ND120_CORE read
+  only the CPU board's part of BDRY~, not other devices' (as before).
 - The ND-Schematics bus cycle model takes two gaps from this repo (data 40 ns before BIOXE,
   BINACK 75 ns after BINPUT); if they change here, its card 3202 file must follow.
+
+## OPEN: sim/ latch-vs-FF golden traces no longer match (make test-full stops here)
+
+`make test-full` fails at its first system gate: `cmp sim/trace_ff.csv
+sim/golden/trace_ff_golden.csv` differs at byte 414 (line 9). The latch trace
+differs from `trace_latch_golden.csv` at byte 173 (line 3). In the FF trace,
+from cycle 6 the LED column reads 39 where the golden has 35 (bit 2, the
+parity-error LED), and the MCLK timing moves. The golden files were last
+written in commit cd9b94f7.
+- **Not caused by the bus-termination change:** with that change taken out of
+  the working tree, both traces differ from the golden in the same places,
+  and with it put back both traces are byte-identical to the run without it.
+- **Cause: not found.** Some commit after cd9b94f7 changed the start-up
+  behaviour these traces record. Find it (bisect the commits that touched
+  the RTL since cd9b94f7) and decide whether the new behaviour is right
+  before re-recording the golden. Until then the gate stays red, and
+  test-full's later gates only run when started by hand.
+
+## OPEN: two runSim gates never end (console golden, democore)
+
+The `make test-full` gates that run `runSim/obj_dir/VND120_TOP </dev/null`
+and wait for it to stop - "runSim FF console vs golden" and `test-democore` -
+never stop. Measured: the console run sat after `#124002 0!` for 18 hours
+with no more output; the democore run printed `[democore] RESULT: PASS` and
+then went on for an hour until it was killed by hand.
+- **Cause:** commit cd9b94f7 changed `Run120.cpp` so that after boot the
+  runner runs forever unless `ND120_SCRIPT_BUDGET` (cycles after boot) or
+  `ND120_MAX_CNT` is set (the comment at the "post-boot cycle budget" block
+  says so). The same commit kept the gates in `Verilog/Makefile` without
+  either variable. The golden file `runSim/golden/console_ff_golden.log`
+  ends in `[instrumented] cycle budget reached, stopping`, so it was
+  recorded with a budget the Makefile does not give.
+- **The console golden ALSO differs before the hang:** byte 53, line 3 - the
+  run now prints the `[ND120] BPUN pre-deposit into RAM: DEBUG.BPUN ...`
+  notice, which the golden does not have.
+- **To do:** find the budget the golden was recorded with, give each gate an
+  explicit `ND120_SCRIPT_BUDGET` (or have the runner stop on its own verdict
+  line), and decide whether the pre-deposit notice belongs in the golden.
+  Not caused by the bus-termination change. Until fixed, both gates hang
+  `make test-full` and only run when started by hand with a limit.
+
+## Azure whole-machine testbenches kept out of the unit registry
+
+`fpga/azure-x930613/sim/nd120_azure_top_tb.v` and
+`fpga/azure-x930613/sim/nd120_azure_disk_tb.v` arrived with the Azure-card work (commit
+1cdcc7e3) registered nowhere, so `make test` stopped at its first check (test-audit,
+then the tb_catalog check) before a single unit test ran.
+- Real cause: both are whole-machine boots in Verilator --timing, minutes long. They ARE
+  run, by `make test-full` through `fpga/azure-x930613/sim/vtest.sh` (`make vtest` builds
+  nd120_azure_top_tb, `make vtest-disk` builds nd120_azure_disk_tb). The two checks only
+  look at Makefile text and the fast registry, and the Makefile named neither.
+- Fix taken, the same as for the MEGA65 and Tang whole-machine benches: the vtest and
+  vtest-disk targets now name their testbench in an echo line (that satisfies
+  test-audit truthfully), and both sit in `tests/tb_catalog.py` ORPHAN_BASELINE with
+  that reason.
+- Remove the two baseline entries if these benches ever get a fast registry entry in
+  `tests/run_all_tests.sh`, or if the test-full Azure gates stop running them.
 
 ## Diagnostics that do not pass
 

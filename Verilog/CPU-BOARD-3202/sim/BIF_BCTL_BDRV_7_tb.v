@@ -35,6 +35,16 @@
 **        - MIS0 must reach OUTIDENT~ and BIOXE~ and nothing else        **
 **        - TOUT must reach IOXERR~, MOR~, BERROR~ and BDRY~             **
 **                                                                       **
+** BACKPLANE TERMINATOR. BIOXE~, BINACK~, BERROR~ and BDRY~ have no     **
+** pull-up on the CPU board; the module gives each as a driven value     **
+** plus an output enable, and the high level of a let-go line comes from **
+** the backplane (Shared/support/ND_BUS_TERMINATOR.v). This testbench    **
+** puts each pair through that terminator, exactly as ND120_CORE does,   **
+** and every check below runs on the TERMINATED line. So the checks on   **
+** those four lines are the same as before the split, and pass only if   **
+** value + enable + terminator still give the old levels. The enables    **
+** are also checked directly against the 74F241 gate pins (EIOD~, TOUT). **
+**                                                                       **
 ** MEASURED HERE AND REPORTED, NOT SILENTLY ACCEPTED: BDRY~ is           **
 ** identical to BERROR~ on all 262144 vectors, and the IBDRY~ input      **
 ** never reaches the BDRY~ output at all (it reaches only BMEM~). That   **
@@ -58,6 +68,9 @@ module BIF_BCTL_BDRV_7_tb;
   reg SEM_n, SSEMA_n, TOUT;
 
   wire BAPR_n, BDAP_n, BDRY_n, BERROR_n, BINACK_n, BINPUT_n, BIOXE_n;
+  // the four let-go lines as the 74F241 gives them: driven value + enable
+  wire BDRY_v, BERROR_v, BINACK_v, BIOXE_v;
+  wire BDRY_OE, BERROR_OE, BINACK_OE, BIOXE_OE;
   wire BMEM_n, BREF_n, IOXERR_n, MOR_n, OUTGRANT_n, OUTIDENT_n, SEMRQ_n;
 
   integer errors = 0;
@@ -80,11 +93,19 @@ module BIF_BCTL_BDRV_7_tb;
       .DAP_n(DAP_n), .EIOD_n(EIOD_n), .GNT50_n(GNT50_n), .IBDRY_n(IBDRY_n),
       .IBREQ_n(IBREQ_n), .IOD_n(IOD_n), .MEM_n(MEM_n), .MIS0(MIS0),
       .REF_n(REF_n), .SEM_n(SEM_n), .SSEMA_n(SSEMA_n), .TOUT(TOUT),
-      .BAPR_n(BAPR_n), .BDAP_n(BDAP_n), .BDRY_n(BDRY_n), .BERROR_n(BERROR_n),
-      .BINACK_n(BINACK_n), .BINPUT_n(BINPUT_n), .BIOXE_n(BIOXE_n),
+      .BAPR_n(BAPR_n), .BDAP_n(BDAP_n),
+      .BDRY_n(BDRY_v), .BDRY_OE(BDRY_OE), .BERROR_n(BERROR_v), .BERROR_OE(BERROR_OE),
+      .BINACK_n(BINACK_v), .BINACK_OE(BINACK_OE), .BINPUT_n(BINPUT_n),
+      .BIOXE_n(BIOXE_v), .BIOXE_OE(BIOXE_OE),
       .BMEM_n(BMEM_n), .BREF_n(BREF_n), .IOXERR_n(IOXERR_n), .MOR_n(MOR_n),
       .OUTGRANT_n(OUTGRANT_n), .OUTIDENT_n(OUTIDENT_n), .SEMRQ_n(SEMRQ_n)
   );
+
+  // The backplane terminator, one per line, as in ND120_CORE.v.
+  ND_BUS_TERMINATOR #(.N(1)) T_BDRY   (.DRIVE_n(BDRY_v),   .OE(BDRY_OE),   .LINE_n(BDRY_n));
+  ND_BUS_TERMINATOR #(.N(1)) T_BERROR (.DRIVE_n(BERROR_v), .OE(BERROR_OE), .LINE_n(BERROR_n));
+  ND_BUS_TERMINATOR #(.N(1)) T_BINACK (.DRIVE_n(BINACK_v), .OE(BINACK_OE), .LINE_n(BINACK_n));
+  ND_BUS_TERMINATOR #(.N(1)) T_BIOXE  (.DRIVE_n(BIOXE_v),  .OE(BIOXE_OE),  .LINE_n(BIOXE_n));
 
   function [8*12:1] in_name;
     input integer b;
@@ -181,11 +202,18 @@ module BIF_BCTL_BDRV_7_tb;
       expect1("BREF_PASSTHROUGH",   BREF_n,   REF_n);
       expect1("BINPUT_PASSTHROUGH", BINPUT_n, CBWRITE_n);
 
-      // ---- the 74F241 replacement rules, as the RTL states them
+      // ---- the 74F241 output enables, against its gate pins
+      expect1("BIOXE_OE_IS_NOT_EIOD",  BIOXE_OE,  ~EIOD_n);
+      expect1("BINACK_OE_IS_NOT_EIOD", BINACK_OE, ~EIOD_n);
+      expect1("BERROR_OE_IS_TOUT",     BERROR_OE, TOUT);
+      expect1("BDRY_OE_IS_TOUT",       BDRY_OE,   TOUT);
+
+      // ---- the 74F241 rules: on-board pull-up (OUTIDENT~ RN3, IOXERR~ and
+      // ---- MOR~ RN13) or the backplane terminator (the other four)
       if (EIOD_n) begin
         expect1("OUTIDENT_PULLED_HIGH", OUTIDENT_n, 1'b1);
-        expect1("BIOXE_PULLED_HIGH",    BIOXE_n,    1'b1);
-        expect1("BINACK_PULLED_HIGH",   BINACK_n,   1'b1);
+        expect1("BIOXE_LET_GO_HIGH",    BIOXE_n,    1'b1);
+        expect1("BINACK_LET_GO_HIGH",   BINACK_n,   1'b1);
       end else begin
         expect1("OUTIDENT_FROM_MIS0",  OUTIDENT_n, MIS0);
         expect1("BIOXE_FROM_MIS0_N",   BIOXE_n,    ~MIS0);
@@ -203,8 +231,8 @@ module BIF_BCTL_BDRV_7_tb;
       if (!TOUT) begin
         expect1("IOXERR_PULLED_HIGH", IOXERR_n, 1'b1);
         expect1("MOR_PULLED_HIGH",    MOR_n,    1'b1);
-        expect1("BERROR_PULLED_HIGH", BERROR_n, 1'b1);
-        expect1("BDRY_PULLED_HIGH",   BDRY_n,   1'b1);
+        expect1("BERROR_LET_GO_HIGH", BERROR_n, 1'b1);
+        expect1("BDRY_LET_GO_HIGH",   BDRY_n,   1'b1);
       end else begin
         expect1("IOXERR_FROM_IOD", IOXERR_n, IOD_n);
         expect1("MOR_FROM_MEM",    MOR_n,    MEM_n);

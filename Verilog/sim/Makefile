@@ -175,6 +175,47 @@ probe: nd120_probe.cpp
 	cd obj_dir_probe && make -f VND120_TOP.mk VND120_TOP
 	@echo "=== probe engine built: obj_dir_probe/VND120_TOP ==="
 
+# --- Bus-cycle diagrams (WaveDrom), made from a recorded run -----------------
+# Plan: ../docs/bus-waveform-docs-plan.md. The bus-timing probe program
+# (examples/loki_bus_timing_probe.py) runs the whole machine and records every
+# bus line once per tick; ../tests/bus_wavedrom.py cuts the recording into bus
+# cycles and writes one WaveJSON text file (+ SVG picture) per kind of cycle.
+#   make bus-cycles        regenerate ../docs/bus-cycles/ (after a deliberate change)
+#   make test-bus-cycles   regenerate into bus_cycles_check/ and compare the
+#                          TEXT (.json, cycles.txt) with ../docs/bus-cycles/;
+#                          any difference fails. Pictures are not compared.
+# Needs the Python package "wavedrom" (pip install wavedrom) for the SVGs.
+BUS_CYCLES_DOC = ../docs/bus-cycles
+BUS_CYCLES_REC = bus_cycles_rec
+
+# The probe engine with the simulation-only bus test device at 1700
+# (ND-BUS-DEVICES/BUS-TESTDEV, -DND120_BUS_TESTDEV): it adds DMA, the grant
+# chain, IDENT and answered memory cycles. Same engine as `probe`, own folder.
+TESTDEV_DIRS = -I../ND-BUS-DEVICES/BUS-IF/circuit -I../ND-BUS-DEVICES/DMA/circuit -I../ND-BUS-DEVICES/BUS-TESTDEV/circuit
+probe-testdev: nd120_probe.cpp
+	$(VERILATOR) --trace-fst --vpi -Wall --cc ../ND120_TOP.v $(SUPPRESS_FLAGS) $(PROBE_DEFINES) -DND120_BUS_TESTDEV --public-flat-rw $(VERILATOR_DIRS) $(TESTDEV_DIRS) --exe $(PROBE_SOURCES) -CFLAGS "$(VERILATOR_DIRS) -I../../simDevices" --Mdir obj_dir_probe_testdev
+	cd obj_dir_probe_testdev && make -f VND120_TOP.mk VND120_TOP
+	@echo "=== probe engine with the bus test device built: obj_dir_probe_testdev/VND120_TOP ==="
+
+bus-cycles-record: probe probe-testdev
+	mkdir -p $(BUS_CYCLES_REC)
+	LOKI_OUT=$(BUS_CYCLES_REC) python3 examples/loki_bus_timing_probe.py > $(BUS_CYCLES_REC)/probe.log 2>&1
+	LOKI_OUT=$(BUS_CYCLES_REC) ND120_PROBE_BIN=obj_dir_probe_testdev/VND120_TOP python3 examples/bus_testdev_probe.py > $(BUS_CYCLES_REC)/testdev.log 2>&1
+
+bus-cycles: bus-cycles-record
+	python3 ../tests/bus_wavedrom.py $(BUS_CYCLES_REC)/program.csv $(BUS_CYCLES_REC)/powerup.csv $(BUS_CYCLES_REC)/reset.csv $(BUS_CYCLES_REC)/testdev.csv --out $(BUS_CYCLES_DOC) --svg
+
+test-bus-cycles: bus-cycles-record
+	python3 ../tests/bus_wavedrom.py $(BUS_CYCLES_REC)/program.csv $(BUS_CYCLES_REC)/powerup.csv $(BUS_CYCLES_REC)/reset.csv $(BUS_CYCLES_REC)/testdev.csv --out bus_cycles_check
+	@fail=0; for f in $(BUS_CYCLES_DOC)/*.json $(BUS_CYCLES_DOC)/cycles.txt; do \
+	  n=$$(basename $$f); \
+	  if ! cmp -s $$f bus_cycles_check/$$n; then echo "DIFFERS: $$n"; diff $$f bus_cycles_check/$$n | head -20; fail=1; fi; \
+	done; \
+	for f in bus_cycles_check/*.json; do \
+	  n=$$(basename $$f); [ -f $(BUS_CYCLES_DOC)/$$n ] || { echo "NEW CYCLE KIND, not in the docs: $$n"; fail=1; }; \
+	done; \
+	if [ $$fail = 0 ]; then echo "TB_RESULT: PASS (bus-cycle diagrams match)"; else echo "TB_RESULT: FAIL"; exit 1; fi
+
 # --- PROBE variant WITH the Verilog ND bus devices + floppy (TPE boot) -------
 # ADDITIVE target: same generic scriptable probe engine, but built so the
 # `1560&` MOPC autoload boots TPE from a mounted floppy image - mirroring the

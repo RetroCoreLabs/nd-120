@@ -598,6 +598,7 @@ set_global_assignment -name VERILOG_FILE ../../Shared/ndlib/F924_EN.v
 set_global_assignment -name VERILOG_FILE ../../Shared/ndlib/SCAN_WITH_SET_N.v
 set_global_assignment -name VERILOG_FILE ../../Shared/ndlib/SR44.v
 set_global_assignment -name VERILOG_FILE ../../Shared/support/BACKWIRING_PROM.v
+set_global_assignment -name VERILOG_FILE ../../Shared/support/ND_BUS_TERMINATOR.v
 set_global_assignment -name VERILOG_FILE ../../Shared/support/AM29833A.v
 set_global_assignment -name VERILOG_FILE ../../Shared/support/AM29841.v
 set_global_assignment -name VERILOG_FILE ../../Shared/support/AM29861A.v

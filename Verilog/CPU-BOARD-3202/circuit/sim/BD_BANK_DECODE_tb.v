@@ -55,6 +55,10 @@ module BD_BANK_DECODE_tb;
   // side is only all-ones (active-low idle) once the BIF's enable is defined.
   // Leaving those inputs floating makes the tap read X and the test says
   // nothing.
+  wire s_bioxe_v, s_bioxe_oe, s_bioxe_line;
+  ND_BUS_TERMINATOR #(.N(1)) TERM_BIOXE (
+      .DRIVE_n(s_bioxe_v), .OE(s_bioxe_oe), .LINE_n(s_bioxe_line));
+
   ND3202D DUT (
       .sysclk(sysclk),
       .clk2x(clk2x),
@@ -79,6 +83,12 @@ module BD_BANK_DECODE_tb;
       .BDAP_n_IN(1'b1),
       .BDRY_n_IN(1'b1),
       .BAPR_n_IN(1'b1),
+
+      // BIOXE~ goes out as value + enable and comes back terminated, as
+      // ND120_CORE does it (the board is the only driver here).
+      .BIOXE_n(s_bioxe_v),
+      .BIOXE_OE(s_bioxe_oe),
+      .BIOXE_n_IN(s_bioxe_line),
 
       .BD_23_0_n_IN(bd_n),
 

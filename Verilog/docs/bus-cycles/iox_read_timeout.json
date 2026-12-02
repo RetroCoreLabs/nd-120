@@ -1,0 +1,57 @@
+{
+ "signal": [
+  {
+   "name": "BAPR~",
+   "wave": "1..0.1.....|.................."
+  },
+  {
+   "name": "BMEM~",
+   "wave": "1..........|....0...1........."
+  },
+  {
+   "name": "BREF~",
+   "wave": "1..........|....0.....1......."
+  },
+  {
+   "name": "BDAP~",
+   "wave": "1........0.|..1.01............"
+  },
+  {
+   "name": "BIOXE~",
+   "wave": "1........0.|..1..............."
+  },
+  {
+   "name": "BDRY~ out",
+   "wave": "1..........|.01.....0.....1..."
+  },
+  {
+   "name": "BERROR~",
+   "wave": "1..........|.01..............."
+  },
+  {
+   "name": "BD driven by CPU",
+   "wave": "z3....3....|..z...............",
+   "data": [
+    "1500",
+    "11"
+   ]
+  },
+  {
+   "name": "BD from other agents",
+   "wave": "4z.........|..4...............",
+   "data": [
+    "0",
+    "0"
+   ]
+  }
+ ],
+ "head": {
+  "text": "iox_read_timeout: 793 ticks (1 tick = 25.43 ns), from simulation"
+ },
+ "foot": {
+  "text": "Recorded ticks 2614247-2615039. '|' = unchanged stretch cut (764 ticks). BD values: logic level, octal."
+ },
+ "config": {
+  "hscale": 1
+ }
+}

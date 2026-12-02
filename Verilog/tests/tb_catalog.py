@@ -185,6 +185,18 @@ ORPHAN_BASELINE = {
         "Verilator --timing, about 3 minutes. Run by the `make test-full` "
         "MEGA65 vtest gate (fpga/mega65/sim `make vtest`), not by the fast "
         "per-testbench sweep behind `make test`.",
+
+    "fpga/azure-x930613/sim/nd120_azure_top_tb.v":
+        "whole-machine Azure-card boot + console over the simulated PCIe "
+        "window. Run by the `make test-full` Azure vtest gate "
+        "(fpga/azure-x930613/sim `make vtest`, vtest.sh), not by the fast "
+        "per-testbench sweep behind `make test`.",
+
+    "fpga/azure-x930613/sim/nd120_azure_disk_tb.v":
+        "whole-machine Azure-card floppy boot from a PC-served image. Run by "
+        "the `make test-full` Azure gate (fpga/azure-x930613/sim "
+        "`make vtest-disk`, vtest.sh disk), not by the fast per-testbench "
+        "sweep behind `make test`.",
 }
 
 # Directories that are not CPU/board RTL and are not expected to carry a

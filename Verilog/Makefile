@@ -98,6 +98,11 @@ test-full: test
 	$(MAKE) -C sim compare
 	cmp sim/trace_ff.csv    sim/golden/trace_ff_golden.csv
 	cmp sim/trace_latch.csv sim/golden/trace_latch_golden.csv
+	@echo "==== system gate: ND-bus cycle diagrams (WaveDrom text) vs docs/bus-cycles ===="
+# Runs the whole machine with the bus-timing probe program and compares the
+# WaveJSON text of every bus cycle kind with docs/bus-cycles/ (the pictures
+# are not compared). Plan: docs/bus-waveform-docs-plan.md.
+	$(MAKE) -C sim test-bus-cycles
 	@echo "==== system gate: runSim FF console vs golden ===="
 # golden/console_ff_golden.log was recorded while the C device models still
 # printed their IDENT/interrupt trace unconditionally. Those prints are OFF by

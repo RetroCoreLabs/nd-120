@@ -38,6 +38,8 @@ Verilog/sim/word2*_*.csv
 
 # Waveform dumps
 Verilog/sim/waveform-sync.vcd
+Verilog/sim/bus_cycles_rec/
+Verilog/sim/bus_cycles_check/
 
 # Gowin project user state (window layout)
 Verilog/ND-120-Gowin/*.gprj.user

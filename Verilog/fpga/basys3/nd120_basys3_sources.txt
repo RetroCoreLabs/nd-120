@@ -30,6 +30,7 @@ Shared/logisim/Adder.v
 Shared/support/Am9150.v
 Shared/support/nd120_backwiring_defaults.vh
 Shared/support/BACKWIRING_PROM.v
+Shared/support/ND_BUS_TERMINATOR.v
 CPU-BOARD-3202/circuit/BIF_5.v
 CPU-BOARD-3202/circuit/BIF_BCTL_6.v
 CPU-BOARD-3202/circuit/BIF_BCTL_BDRV_7.v

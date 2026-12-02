@@ -1,0 +1,56 @@
+{
+ "signal": [
+  {
+   "name": "BREQ~",
+   "wave": "1..0.....1................."
+  },
+  {
+   "name": "OUTGRANT~",
+   "wave": "1.......0............1....."
+  },
+  {
+   "name": "BAPR~",
+   "wave": "1........0..1.............."
+  },
+  {
+   "name": "BMEM~",
+   "wave": "1..0................1......"
+  },
+  {
+   "name": "BDAP~",
+   "wave": "1...........0........1....."
+  },
+  {
+   "name": "BDRY~ out",
+   "wave": "1...................0..1..."
+  },
+  {
+   "name": "BD driven by CPU",
+   "wave": "z.............3..3...3.z...",
+   "data": [
+    "0",
+    "12345",
+    "0"
+   ]
+  },
+  {
+   "name": "BD from other agents",
+   "wave": "4........4..4.z........4...",
+   "data": [
+    "0",
+    "70000",
+    "0",
+    "0"
+   ]
+  }
+ ],
+ "head": {
+  "text": "dma_read: 27 ticks (1 tick = 25.43 ns), from simulation"
+ },
+ "foot": {
+  "text": "Recorded ticks 2605144-2605170. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
+ },
+ "config": {
+  "hscale": 1
+ }
+}

@@ -201,8 +201,8 @@ Note on the `assign` column: the Logisim-generated style wires nets together wit
 |---|---|---|---|---|
 | `CPU-BOARD-3202/circuit/IO_37.v` | 2 | 83 | 4 | **HIGH** |
 | `CPU-BOARD-3202/circuit/CPU_PROC_32.v` | 1 | 79 | 4 | **HIGH** |
-| `CPU-BOARD-3202/circuit/BIF_BCTL_6.v` | 1 | 62 | 5 | **HIGH** |
-| `CPU-BOARD-3202/circuit/BIF_5.v` | 0 | 71 | 2 | MED |
+| `CPU-BOARD-3202/circuit/BIF_BCTL_6.v` | 1 | 66 | 5 | **HIGH** |
+| `CPU-BOARD-3202/circuit/BIF_5.v` | 0 | 75 | 2 | MED |
 
 ### Caveat on what NONE means
 

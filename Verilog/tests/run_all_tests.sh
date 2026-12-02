@@ -243,6 +243,7 @@ REGISTRY=(
   "Shared/support/sim :: test-m169c-en   :: TB_RESULT: PASS"
   "Shared/support/sim :: test-f924-en    :: TB_RESULT: PASS"
   "Shared/support/sim :: test-inrprom  :: TB_RESULT: PASS"
+  "Shared/support/sim :: test-busterm  :: TB_RESULT: PASS"
   "Shared/support/sim :: test-fifo     :: TB_RESULT: PASS"
   "Shared/support/sim :: test-idt6168a :: TB_RESULT: PASS"
   # --- backlog burn-down: previously orphaned tbs, verified passing, registered 27-AUG-2026 ---
@@ -732,6 +733,7 @@ REGISTRY=(
   "ND-BUS-DEVICES/DMA/sim    :: test-dma-stale-capture :: TB_RESULT: PASS"
   # --- backlog burn-down: previously orphaned tbs, verified passing, registered 27-AUG-2026 ---
   "ND-BUS-DEVICES/DMA/sim    :: test-dma-reset-pend    :: TB_RESULT: PASS"
+  "ND-BUS-DEVICES/BUS-TESTDEV/sim :: test-busdev :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-dma :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-boot :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-iox :: TB_RESULT: PASS"

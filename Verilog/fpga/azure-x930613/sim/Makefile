@@ -56,9 +56,11 @@ pcie_bar_bus_tb.vvp: pcie_bar_bus_tb.v $(RTL)/pcie_hip_wrap.v $(RTL)/pcie_bar_bu
 # (too slow for the unit suite); it is a system gate in Verilog/Makefile
 # test-full, like the Tang and MEGA65 vtests.
 vtest:
+	@echo "vtest: nd120_azure_top_tb (Verilator --timing, built and run by vtest.sh)"
 	bash vtest.sh vtest
 
 vtest-disk:
+	@echo "vtest-disk: nd120_azure_disk_tb (Verilator --timing, built and run by vtest.sh disk)"
 	bash vtest.sh disk
 
 clean:

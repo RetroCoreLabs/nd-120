@@ -1,0 +1,54 @@
+{
+ "signal": [
+  {
+   "name": "BAPR~",
+   "wave": "1..0.1................"
+  },
+  {
+   "name": "BINPUT~",
+   "wave": "1..........0......1..."
+  },
+  {
+   "name": "BDAP~",
+   "wave": "1........0........1..."
+  },
+  {
+   "name": "BINACK~",
+   "wave": "1.............0..1...."
+  },
+  {
+   "name": "OUTIDENT~",
+   "wave": "1........0.......1...."
+  },
+  {
+   "name": "BDRY~ in",
+   "wave": "1..............0..1..."
+  },
+  {
+   "name": "BD driven by CPU",
+   "wave": "z3....z...............",
+   "data": [
+    "4"
+   ]
+  },
+  {
+   "name": "BD from other agents",
+   "wave": "4z....4....4......4...",
+   "data": [
+    "0",
+    "0",
+    "77",
+    "0"
+   ]
+  }
+ ],
+ "head": {
+  "text": "ident: 22 ticks (1 tick = 25.43 ns), from simulation"
+ },
+ "foot": {
+  "text": "Recorded ticks 3804439-3804460. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
+ },
+ "config": {
+  "hscale": 1
+ }
+}
