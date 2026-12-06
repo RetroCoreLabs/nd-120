@@ -45,6 +45,20 @@ module text_screen #(
     //! terminal_top.v's select, and font/make_font.py for why the TDV set is
     //! on the proven-present page 2, not page 3.
     parameter integer GFX_PAGE    = 2,
+    //! 1 = draw as the TDV 2200/9 S does (the TDV build). Then:
+    //!   - glyphs come from font_rom_tdv, the terminal's own character ROM
+    //!     U63 block 0 dot for dot (GFX_PAGE and font_rom are not used);
+    //!   - `national` maps the six 7-bit Norwegian codes to U63's own
+    //!     letters at display time (see s_tdv_code below);
+    //!   - underline and the line cursor sit on scan line 11, the cursor
+    //!     shape is CURSOR_BLOCK, and blink follows the board's attribute
+    //!     PROM (RetroCore TdvDisplay.cs, from U55).
+    //! 0 = the VT100 build, exactly as before.
+    parameter integer TDV          = 0,
+    //! TDV only. 1 = block cursor: the whole cell inverted, steady. 0 = line
+    //! cursor: scan line 11 inverted, shown while the blink phase is LOW
+    //! (TdvDisplay.cs). On the real terminal a set-up switch picks it.
+    parameter integer CURSOR_BLOCK = 0,
     //! Where the character grid sits inside the visible area. 80x25 of 8x16 is
     //! 640x400; centred in 800x600 that is (800-640)/2 = 80, (600-400)/2 = 100.
     parameter integer ORIGIN_X    = 80,
@@ -211,14 +225,105 @@ module text_screen #(
   wire [11:0] s_gx = s_grid_x[11:0];
   wire [11:0] s_gy = s_grid_y[11:0];
 
-  //! At 2x, every cell is 16x32 instead of 8x16, so the divide moves up one bit
-  //! and the font is indexed with the position SHIFTED RIGHT - which is the
-  //! whole of pixel doubling: each font pixel is read twice in a row, and each
-  //! font row is read on two consecutive scan lines.
-  wire [7:0] s_col        = mode ? s_gx[11:4] : s_gx[11:3];
-  wire [7:0] s_screen_row = mode ? s_gy[11:5] : s_gy[11:4];
-  wire [3:0] s_pixel_row  = mode ? s_gy[4:1]  : s_gy[3:0];
-  wire [2:0] s_pixel_col  = mode ? s_gx[3:1]  : s_gx[2:0];
+  wire [7:0] s_col;
+  wire [7:0] s_screen_row;
+  wire [3:0] s_pixel_row;
+  //! Dot within the cell, 0..CELL_W-1. Four bits so a 9-dot TDV cell fits.
+  wire [3:0] s_pixel_col;
+
+  generate
+    if (CELL_W == 8 && CELL_H == 16) begin : g_cell_shift
+      //! At 2x, every cell is 16x32 instead of 8x16, so the divide moves up one bit
+      //! and the font is indexed with the position SHIFTED RIGHT - which is the
+      //! whole of pixel doubling: each font pixel is read twice in a row, and each
+      //! font row is read on two consecutive scan lines.
+      assign s_col        = mode ? s_gx[11:4] : s_gx[11:3];
+      assign s_screen_row = mode ? s_gy[11:5] : s_gy[11:4];
+      assign s_pixel_row  = mode ? s_gy[4:1]  : s_gy[3:0];
+      assign s_pixel_col  = {1'b0, (mode ? s_gx[3:1] : s_gx[2:0])};
+    end else begin : g_cell_count
+      //! A cell that is not 8x16 - the TDV's 9x14 (8 dots and a blank ninth
+      //! column, 14 scan lines) or 8x14 - cannot be cut out of the pixel
+      //! position with shifts, and a divide by 9 or 14 for every pixel is far
+      //! too slow at 140 MHz. So the cell and the dot inside it are COUNTED:
+      //!
+      //! Across: r_h* hold the position of the NEXT pixel. On the first pixel
+      //! of the grid (s_grid_x == 0) the current position is forced to 0, so
+      //! this works with the grid starting at x = 0 too (the MEGA65 does).
+      //! At 2x each dot lasts two pixels (r_hsub).
+      //!
+      //! Down: r_v* are set on the SECOND-LAST clock of a line for the line
+      //! that comes next. One clock before line_end, because the row base
+      //! below (s_row_base) is registered from them: set on line_end, the
+      //! first pixel of a grid that starts at x = 0 would still read the old
+      //! row (text_screen_tdv_tb's corner DUT found exactly that).
+      //! The next line is the grid's first when the frame ends and the grid
+      //! starts at y = 0, or when this line is the one just above the grid.
+      //! At 2x each scan line lasts two lines (r_vsub).
+      reg [7:0] r_hcol;
+      reg [3:0] r_hdot;
+      reg       r_hsub;
+      reg [7:0] r_vrow;
+      reg [3:0] r_vscan;
+      reg       r_vsub;
+
+      wire       h_start = (s_grid_x == 13'sd0);
+      wire [7:0] c_hcol  = h_start ? 8'd0 : r_hcol;
+      wire [3:0] c_hdot  = h_start ? 4'd0 : r_hdot;
+      wire       c_hsub  = h_start ? 1'b0 : r_hsub;
+
+      localparam integer H_TOTAL1 = H_VISIBLE + H_FRONT_PORCH + H_SYNC + H_BACK_PORCH;
+      localparam integer H_TOTAL2 = H2_VISIBLE + H2_FRONT_PORCH + H2_SYNC + H2_BACK_PORCH;
+      localparam integer V_TOTAL1 = V_VISIBLE + V_FRONT_PORCH + V_SYNC + V_BACK_PORCH;
+      localparam integer V_TOTAL2 = V2_VISIBLE + V2_FRONT_PORCH + V2_SYNC + V2_BACK_PORCH;
+      wire v_step      = (s_x == (mode ? H_TOTAL2[11:0] - 12'd2 : H_TOTAL1[11:0] - 12'd2));
+      wire v_last_line = (s_y == (mode ? V_TOTAL2[11:0] - 12'd1 : V_TOTAL1[11:0] - 12'd1));
+      wire v_next_start = v_last_line ? (s_origin_y == 12'd0)
+                                      : (s_grid_y == -13'sd1);
+
+      always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          r_hcol <= 8'd0; r_hdot <= 4'd0; r_hsub <= 1'b0;
+        end else if (mode && !c_hsub) begin
+          r_hcol <= c_hcol; r_hdot <= c_hdot; r_hsub <= 1'b1;
+        end else begin
+          r_hsub <= 1'b0;
+          if (c_hdot == CELL_W - 1) begin
+            r_hdot <= 4'd0;
+            r_hcol <= c_hcol + 8'd1;
+          end else begin
+            r_hdot <= c_hdot + 4'd1;
+            r_hcol <= c_hcol;
+          end
+        end
+      end
+
+      always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+          r_vrow <= 8'd0; r_vscan <= 4'd0; r_vsub <= 1'b0;
+        end else if (v_step) begin
+          if (v_next_start) begin
+            r_vrow <= 8'd0; r_vscan <= 4'd0; r_vsub <= 1'b0;
+          end else if (mode && !r_vsub) begin
+            r_vsub <= 1'b1;
+          end else begin
+            r_vsub <= 1'b0;
+            if (r_vscan == CELL_H - 1) begin
+              r_vscan <= 4'd0;
+              r_vrow  <= r_vrow + 8'd1;
+            end else begin
+              r_vscan <= r_vscan + 4'd1;
+            end
+          end
+        end
+      end
+
+      assign s_col        = c_hcol;
+      assign s_pixel_col  = c_hdot;
+      assign s_screen_row = r_vrow;
+      assign s_pixel_row  = r_vscan;
+    end
+  endgenerate
 
   // Hardware scroll: screen row N is stored row (top_row + N) mod ROWS.
   wire [8:0] s_sum_row    = {1'b0, top_row} + {1'b0, s_screen_row};
@@ -273,14 +378,55 @@ module text_screen #(
   //! cannot land on the wrong page.
   wire [1:0] s_font_page = ram_rdata[12] ? GFX_PAGE[1:0] : {1'b0, national};
 
-  font_rom #(
-      .FONT_FILE(FONT_FILE)
-  ) FONT (
-      .clk      (clk),
-      .char_code({s_font_page, ram_rdata[6:0]}),
-      .row      (s_pixel_row_d1),
-      .pixels   (s_font_pixels)
-  );
+  //! TDV: which U63 glyph a stored code draws. With `national` set (the
+  //! terminal's Nationality set-up switch on Norwegian) the six 7-bit
+  //! Norwegian codes draw U63's own national letters, which sit below 0x20:
+  //!   5B -> 05 AE    5C -> 06 O-slash    5D -> 02 A-ring
+  //!   7B -> 10 ae    7C -> 1D o-slash    7D -> 16 a-ring
+  //! (each found by drawing the U63 glyphs; 01 is A-diaeresis, 02 has the
+  //! ring). Without it, U63's own [ \ ] { | } are drawn. The mapping is done
+  //! HERE, at display time, not at write time: the character RAM keeps the
+  //! code the host sent, and the switch changes the picture at once. Line
+  //! drawing cells (bit 12) are never mapped.
+  //! The real board's translation lives somewhere not yet found (the facts
+  //! file: "no table of it in U93, U32 or the keyboard ROM"), so where the
+  //! real terminal maps is not known; what it SHOWS is these glyphs.
+  reg [6:0] s_tdv_code;
+  always @(*) begin
+    s_tdv_code = ram_rdata[6:0];
+    if (national && !ram_rdata[12]) begin
+      case (ram_rdata[6:0])
+        7'h5B: s_tdv_code = 7'h05;
+        7'h5C: s_tdv_code = 7'h06;
+        7'h5D: s_tdv_code = 7'h02;
+        7'h7B: s_tdv_code = 7'h10;
+        7'h7C: s_tdv_code = 7'h1D;
+        7'h7D: s_tdv_code = 7'h16;
+        default: ;
+      endcase
+    end
+  end
+
+  generate
+    if (TDV != 0) begin : g_font_tdv
+      font_rom_tdv FONT (
+          .clk   (clk),
+          .gfx   (ram_rdata[12]),
+          .code  (s_tdv_code),
+          .scan  (s_pixel_row_d1),
+          .pixels(s_font_pixels)
+      );
+    end else begin : g_font_vga
+      font_rom #(
+          .FONT_FILE(FONT_FILE)
+      ) FONT (
+          .clk      (clk),
+          .char_code({s_font_page, ram_rdata[6:0]}),
+          .row      (s_pixel_row_d1),
+          .pixels   (s_font_pixels)
+      );
+    end
+  endgenerate
 
   //--------------------------------------------------------------------------
   // Delay lines - everything that must meet the pixel two clocks downstream
@@ -288,7 +434,7 @@ module text_screen #(
 
   reg [1:0] s_de_dly, s_hsync_dly, s_vsync_dly, s_in_grid_dly;
   reg [1:0] s_hblank_dly, s_vblank_dly;
-  reg [2:0] s_pixel_col_d1, s_pixel_col_d2;
+  reg [3:0] s_pixel_col_d1, s_pixel_col_d2;
   //! Per-cell attributes. They arrive WITH the character code, one stage
   //! later than everything else, so they need one register to reach the
   //! output while the rest need two.
@@ -321,21 +467,43 @@ module text_screen #(
   // Stage 2 - pick the pixel out of the font row
   //--------------------------------------------------------------------------
 
-  // MSB is the leftmost pixel, so column 0 selects bit 7.
-  wire s_glyph_bit = s_font_pixels[3'd7 - s_pixel_col_d2];
+  // MSB is the leftmost pixel, so column 0 selects bit 7. Dots 8 and up (the
+  // TDV's blank ninth column) draw nothing from the glyph.
+  wire s_glyph_bit = !s_pixel_col_d2[3] && s_font_pixels[3'd7 - s_pixel_col_d2[2:0]];
 
   //! Underline: force pixel row 14 to ink - below the baseline of every glyph
   //! in the shipped font, the same row the VT100 used relative to its cell.
   //! Blink: while the phase is low the glyph (underline included) is hidden;
   //! reverse and the cursor still show, so a blinking reverse cell blinks
   //! between reverse-space and reverse-glyph, as a real terminal does.
-  wire s_glyph_pixel = (s_glyph_bit | (s_under_d2 && s_pixel_row_d2 == 4'd14))
-                       && (!s_blink_d2 || blink_on);
+  wire s_vt_glyph_pixel = (s_glyph_bit | (s_under_d2 && s_pixel_row_d2 == 4'd14))
+                          && (!s_blink_d2 || blink_on);
 
   // Reverse video (per cell and DECSCNM whole-screen) and the cursor are all
   // "swap ink and paper". Doing the cursor this way means it works on top of
   // any character, needs no separate shape, and costs one XOR.
-  wire s_invert = s_reverse_d2 ^ s_cursor_dly[1] ^ rev_screen;
+  wire s_vt_invert = s_reverse_d2 ^ s_cursor_dly[1] ^ rev_screen;
+
+  //! TDV, as the attribute PROM U55 makes it (RetroCore TdvDisplay.cs):
+  //!   - underline: scan line 11 solid ink across the cell;
+  //!   - blink: the glyph shows while the blink phase is high; underline AND
+  //!     blink together blink the line, not the character;
+  //!   - line cursor: scan line 11 inverted, shown while the phase is LOW;
+  //!   - block cursor: the whole cell inverted, steady.
+  //! The underline and the inversions cover the blank ninth column as well
+  //! (a solid line, an inverted cell) - GUESS, NOT MEASURED: RetroCore does
+  //! not draw the ninth dot at all, so nothing says what it shows.
+  localparam [3:0] TDV_UNDERLINE_SCAN = 4'd11;
+  wire s_tdv_scan11   = (s_pixel_row_d2 == TDV_UNDERLINE_SCAN);
+  wire s_tdv_ul_line  = s_under_d2 && s_tdv_scan11 && (!s_blink_d2 || blink_on);
+  wire s_tdv_glyph    = s_glyph_bit && (!s_blink_d2 || s_under_d2 || blink_on);
+  wire s_tdv_glyph_pixel = s_tdv_glyph | s_tdv_ul_line;
+  wire s_tdv_cursor   = s_cursor_dly[1] &&
+                        ((CURSOR_BLOCK != 0) ? 1'b1 : (s_tdv_scan11 && !blink_on));
+  wire s_tdv_invert   = s_reverse_d2 ^ s_tdv_cursor ^ rev_screen;
+
+  wire s_glyph_pixel = (TDV != 0) ? s_tdv_glyph_pixel : s_vt_glyph_pixel;
+  wire s_invert      = (TDV != 0) ? s_tdv_invert      : s_vt_invert;
 
   assign pixel = s_in_grid_dly[1] ? (s_glyph_pixel ^ s_invert) : 1'b0;
   assign de    = s_de_dly[1];

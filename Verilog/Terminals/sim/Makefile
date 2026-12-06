@@ -8,6 +8,7 @@
 #   make test-console-uart   just the console UART loopback testbench
 #   make test-console-loop   the whole console end to end
 #   make test-text-screen    every pixel of four frames vs an independent model
+#   make test-text-screen-tdv  the same, drawn as the TDV 2200/9 S (U63 glyphs)
 #   make test-banner         the power-on message sender
 #   make test-panel          the ND-120 operator panel
 #   make test-mips-counter   the panel's MIPS counter arithmetic
@@ -31,9 +32,9 @@ RTL       = ../rtl
 # elsewhere in this repo; -Wall to catch width mistakes early.
 IVFLAGS = -g2012 -Wall -I$(RTL)
 
-.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv lint clean
+.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv lint clean
 
-all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv
+all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv
 	@echo "terminal core: all testbenches passed"
 
 test-vga-timing: vga_timing_tb.vvp
@@ -78,6 +79,13 @@ test-text-screen: text_screen_tb.vvp
 
 text_screen_tb.vvp: text_screen_tb.v $(RTL)/text_screen.v $(RTL)/vga_timing.v $(RTL)/font_rom.v $(RTL)/char_ram.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
+test-text-screen-tdv: text_screen_tdv_tb.vvp
+	@$(VVP) $< | tee text_screen_tdv_tb.log
+	@grep -q "TB_RESULT: PASS" text_screen_tdv_tb.log || { echo "text_screen_tdv_tb FAILED"; exit 1; }
+
+text_screen_tdv_tb.vvp: text_screen_tdv_tb.v $(RTL)/text_screen.v $(RTL)/vga_timing.v $(RTL)/font_rom.v $(RTL)/char_ram.v ../font/font_tdv_u63.hex
+	$(IVERILOG) $(IVFLAGS) -o $@ $(filter %.v,$^)
 
 test-key-vt100: key_vt100_tb.vvp
 	@$(VVP) $< | tee key_vt100_tb.log

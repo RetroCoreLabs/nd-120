@@ -28,12 +28,6 @@ module terminal_top #(
     parameter integer AWIDTH    = 11,
     parameter         FONT_FILE = "../font/font8x16.hex",
 
-    //! Glyph box. Set by the font, not a free choice - font8x16.hex is 8 wide
-    //! and 16 tall. Parameters here only so the origins below can be derived
-    //! from them; change the font before changing these.
-    parameter integer CELL_W = 8,
-    parameter integer CELL_H = 16,
-
     //! 0 removes the operator panel from the design ENTIRELY - the renderer,
     //! its font ROM, the rate meters and the uptime counter all disappear.
     //!
@@ -52,6 +46,25 @@ module terminal_top #(
     parameter integer V_FRONT_PORCH = 1,
     parameter integer V_SYNC        = 4,
     parameter integer V_BACK_PORCH  = 23,
+    //! Glyph box. Set by the font, not a free choice. Parameters here only so
+    //! the origins below can be derived from them; change the font before
+    //! changing these. (Declared after the video mode, because the TDV
+    //! default below depends on H_VISIBLE.)
+`ifdef ND120_TERMINAL_VT100
+    //! VT100: font8x16.hex is 8 wide and 16 tall.
+    parameter integer CELL_W = 8,
+    parameter integer CELL_H = 16,
+`else
+    //! TDV 2200/9 S: its character ROM U63 draws 14 scan lines a row (the
+    //! board's video timer runs 25 rows x 14 scans), and a cell is 9 dots
+    //! wide of which 8 are drawn and the ninth is blank (RetroCore
+    //! TdvDisplay.cs: 20.2608 MHz / 9 / 112 / 402 = 50.00 Hz).
+    //! 80 cells of 9 dots are 720 pixels. A video mode narrower than that
+    //! (the MEGA65's 640) cannot take it, so there the blank ninth column is
+    //! dropped and the cell is 8x14 - the glyph dots are the same either way.
+    parameter integer CELL_W = (H_VISIBLE >= COLS * 9) ? 9 : 8,
+    parameter integer CELL_H = 14,
+`endif
     //! Top-left corner of the character grid inside the visible area.
     //!
     //! COMPUTED, not written down, and that is the point. These were constants
@@ -598,6 +611,15 @@ module terminal_top #(
       // past a block-RAM boundary and was dropped (backticks). Keep the
       // alphabet the Nexys actually draws on the proven page 2.
       .GFX_PAGE     (2),
+      // The TDV 2200/9 S's own character ROM U63, its attributes and its
+      // cursor - see text_screen.v's TDV parameter. GFX_PAGE above is then
+      // not used: set 2 is U63 0x80-0xFF in font_rom_tdv.
+      .TDV          (1),
+      // Line cursor. GUESS, NOT MEASURED for the 9 S: the TDV 2215's firmware
+      // writes BKCUR clear (the line cursor) at boot (RetroCore
+      // Tdv2215AttributePromTests); what the 9 S's factory set-up picks has
+      // not been read.
+      .CURSOR_BLOCK (0),
 `endif
       .ORIGIN_X     (ORIGIN_X),
       .ORIGIN_Y     (ORIGIN_Y),
