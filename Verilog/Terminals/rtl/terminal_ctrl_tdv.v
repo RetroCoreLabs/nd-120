@@ -69,8 +69,15 @@ module terminal_ctrl_tdv #(
     //! "PED as a TDV gets one more text line... Line: 1-21... 25th row").
     parameter integer ROWS     = 25,
     parameter integer AWIDTH   = 11,
+    //! Not used any more: HT moves nowhere with the factory set-up (see the
+    //! 0x09 case). Kept so an instantiation that passes it still elaborates.
     parameter integer TAB_STOP = 8,
-    parameter integer BLINK_FRAMES = 30
+    //! The blink divider of the real board (RetroCore TdvDisplay.cs, from the
+    //! U89 divider): a period of 20 frames, the blink phase high for 8 of
+    //! them, from frame 8 to frame 15. 2.5 Hz at 50 Hz.
+    parameter integer BLINK_PERIOD     = 20,
+    parameter integer BLINK_HIGH_FROM  = 8,
+    parameter integer BLINK_HIGH_COUNT = 8
 ) (
     input wire clk,  //! pixel clock (from nd120_console_mega65.clk and others)
     input wire rst_n,  //! async reset, active low (from nd120_console_mega65.rst_n and others)
@@ -179,8 +186,11 @@ module terminal_ctrl_tdv #(
   //! (font/tdv2200_set2_from_retrocore.py).
   reg s_ss2_armed;
 
-  reg s_pending;  //! last-column flag - same VT100-derived autowrap behavior;
-                  //! a TDV wraps too, and nothing in the captures says otherwise.
+  reg s_pending;  //! last-column flag of the VT100-derived autowrap. Never set
+                  //! any more: the 9 S with its factory set-up (End of Line
+                  //! Wrap = Stop) does not wrap - MEASURED 2026-12-06, see
+                  //! put_char. The set-up switch's other setting is not
+                  //! modelled.
 
   reg [7:0] s_cl_row, s_cl_col, s_cl_erow, s_cl_ecol;
 
@@ -276,27 +286,34 @@ module terminal_ctrl_tdv #(
   assign ram_raddr2 = cell_addr(stored_row(top_row, s_cp_src), s_cp_col);
 
   //--------------------------------------------------------------------------
-  // Cursor / attribute blink - identical to terminal_ctrl.v.
+  // Blink phase - the TDV board's divider, not terminal_ctrl.v's square wave.
+  //
+  // blink_on is BLKFRQ: high for frames BLINK_HIGH_FROM .. +BLINK_HIGH_COUNT-1
+  // of every BLINK_PERIOD (8 of 20). Blinking text shows while it is high;
+  // the line cursor shows while it is LOW (TdvDisplay.cs BlinkPhase). At
+  // reset the divider is at frame 0 (MCL clears U89), so the phase is low.
+  //
+  // cursor_enable is NOT gated by the blink here any more: on a TDV the
+  // cursor's shape decides whether it blinks (line cursor blinks, block
+  // cursor is steady), and text_screen.v draws the shape, so it needs the
+  // plain "cursor on" plus the phase.
   //--------------------------------------------------------------------------
 
   reg [7:0] s_blink_count;
-  reg       s_blink_on;
 
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       s_blink_count <= 8'd0;
-      s_blink_on    <= 1'b1;
     end else if (frame_end) begin
-      if (s_blink_count == BLINK_FRAMES - 1) begin
-        s_blink_count <= 8'd0;
-        s_blink_on    <= ~s_blink_on;
-      end else begin
-        s_blink_count <= s_blink_count + 8'd1;
-      end
+      if (s_blink_count == BLINK_PERIOD - 1) s_blink_count <= 8'd0;
+      else s_blink_count <= s_blink_count + 8'd1;
     end
   end
 
-  assign cursor_enable = s_blink_on && s_cursor_vis;
+  wire s_blink_on = (s_blink_count >= BLINK_HIGH_FROM) &&
+                    (s_blink_count <  BLINK_HIGH_FROM + BLINK_HIGH_COUNT);
+
+  assign cursor_enable = s_cursor_vis;
   assign blink_on      = s_blink_on;
 
   //--------------------------------------------------------------------------
@@ -332,7 +349,7 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
-  //! Cursor down (VT/LF); scrolls at the bottom row.
+  //! Cursor down (LF); scrolls at the bottom row.
   task automatic do_index;
     begin
       if (cursor_row == ROWS - 1) scroll_up;
@@ -340,11 +357,19 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
-  //! Cursor up (FS); scrolls at the top row.
-  task automatic do_rev_index;
+  //! Cursor down (VT) and cursor up (FS) do NOT roll the picture at the
+  //! edge. MEASURED on the 9 S firmware, factory set-up (RetroCore,
+  //! tdv2200-9s-hardware-facts.md "Control codes from the host",
+  //! 2026-12-06): VT on row 24 and FS on row 0 do nothing at all.
+  task automatic do_down_stop;
     begin
-      if (cursor_row == 8'd0) scroll_down;
-      else cursor_row <= cursor_row - 8'd1;
+      if (cursor_row != ROWS - 1) cursor_row <= cursor_row + 8'd1;
+    end
+  endtask
+
+  task automatic do_up_stop;
+    begin
+      if (cursor_row != 8'd0) cursor_row <= cursor_row - 8'd1;
     end
   endtask
 
@@ -371,11 +396,10 @@ module terminal_ctrl_tdv #(
       ram_wdata <= {3'b000, (s_ss2_armed ? 1'b1 : (s_shift ? s_g1_gfx : s_g0_gfx)),
                     s_at_blink, s_at_ul, s_at_bold, s_at_rev, ch};
       s_ss2_armed <= 1'b0;
-      if (cursor_col == COLS - 1) begin
-        s_pending <= 1'b1;
-      end else begin
-        cursor_col <= cursor_col + 8'd1;
-      end
+      // No wrap: in the last column the cursor stays, and the next character
+      // overwrites column 79. MEASURED on the 9 S firmware, factory set-up
+      // (End of Line Wrap = Stop), 2026-12-06.
+      if (cursor_col != COLS - 1) cursor_col <= cursor_col + 8'd1;
     end
   endtask
 
@@ -629,8 +653,14 @@ module terminal_ctrl_tdv #(
             end else if (p_state == P_DLE2) begin
               p_state    <= P_GROUND;
               s_pending  <= 1'b0;
-              cursor_row <= (s_dle_row >= ROWS[4:0]) ? (ROWS[7:0]-8'd1) : {3'b000, s_dle_row};
-              cursor_col <= (byte_data[6:0] >= COLS[6:0]) ? (COLS[7:0]-8'd1) : {1'b0, byte_data[6:0]};
+              // Out of range (row above 24 or column above 79 after the
+              // masking): the WHOLE command is ignored and the cursor stays.
+              // MEASURED on the 9 S firmware, 2026-12-06 (row 1F, column 60).
+              // It used to clamp to the last row/column instead.
+              if (s_dle_row < ROWS[4:0] && byte_data[6:0] < COLS[6:0]) begin
+                cursor_row <= {3'b000, s_dle_row};
+                cursor_col <= {1'b0, byte_data[6:0]};
+              end
             end else if (p_state == P_DCS) begin
               if (byte_data == 8'h1B) p_state <= P_DCS_ESC;
               // else: still inside the DCS payload, discard the byte.
@@ -651,30 +681,47 @@ module terminal_ctrl_tdv #(
             end else if (byte_data < 8'h20) begin
               case (byte_data)
                 8'h02, 8'h03: ;                                          // STX/ETX video off/on - not modeled
-                8'h04: start_clear(cursor_row, 8'd0, cursor_row, COLS[7:0]-8'd1);  // EOT erase line
+                // The C0 meanings marked MEASURED below were read on the 9 S
+                // firmware with its factory set-up (RetroCore,
+                // tdv2200-9s-hardware-facts.md, 2026-12-06).
+                8'h04: begin                                             // EOT erase line + column 0 (MEASURED)
+                  s_pending  <= 1'b0;
+                  cursor_col <= 8'd0;
+                  start_clear(cursor_row, 8'd0, cursor_row, COLS[7:0]-8'd1);
+                end
                 8'h05: leds[0] <= 1'b1;                                  // ENQ LED1 on
                 8'h06: leds[1] <= 1'b1;                                  // ACK LED2 on
                 8'h07: bell <= 1'b1;                                     // BEL
                 8'h08: begin s_pending <= 1'b0; if (cursor_col != 0) cursor_col <= cursor_col - 8'd1; end  // BS cursor left
-                8'h09: begin                                             // HT
-                  s_pending <= 1'b0;
-                  if (((cursor_col / TAB_STOP) + 8'd1) * TAB_STOP >= COLS)
-                    cursor_col <= COLS[7:0] - 8'd1;
-                  else
-                    cursor_col <= ((cursor_col / TAB_STOP) + 8'd1) * TAB_STOP;
-                end
+                // HT: the factory set-up has no tab stops, and the cursor does
+                // not move (MEASURED). It used to jump to the next multiple of
+                // 8. Setting tab stops is not modelled (not measured yet).
+                8'h09: ;
                 8'h0A: begin s_pending <= 1'b0; do_index; end            // LF cursor down
-                8'h0B: begin s_pending <= 1'b0; do_index; end            // VT cursor down
-                8'h0C: begin s_pending <= 1'b0; do_rev_index; end        // FF roll up (scroll back)
+                8'h0B: begin s_pending <= 1'b0; do_down_stop; end        // VT cursor down, no roll on row 24 (MEASURED)
+                // FF: the picture rolls UP one line, the cursor stays in the
+                // same place on the screen (MEASURED). It used to move the
+                // cursor up. The line rolled in at the bottom is cleared, as
+                // before - whether the real terminal clears it was not part
+                // of the measurement.
+                8'h0C: begin s_pending <= 1'b0; scroll_up; end
                 8'h0D: begin s_pending <= 1'b0; cursor_col <= 8'd0; end  // CR
                 8'h0E: s_shift <= 1'b1;                                  // SO -> G1
                 8'h0F: s_shift <= 1'b0;                                  // SI -> G0
                 8'h10: p_state <= P_DLE1;                                // DLE - binary cursor addressing
                 8'h15: leds[2] <= 1'b1;                                  // NAK LED3 on
                 8'h16: leds <= 4'b0000;                                  // SYN all lamps off
-                8'h17: begin s_pending <= 1'b0; do_index; end            // ETB roll down (scroll forward)
+                // ETB: the picture rolls DOWN one line, the cursor stays
+                // (MEASURED). It used to move the cursor down. The line rolled
+                // in at the top is cleared, as for FF.
+                8'h17: begin s_pending <= 1'b0; scroll_down; end
                 8'h18: begin s_pending <= 1'b0; if (cursor_col != COLS-1) cursor_col <= cursor_col + 8'd1; end  // CAN cursor right
-                8'h19: start_clear(8'd0, 8'd0, ROWS[7:0]-8'd1, COLS[7:0]-8'd1);  // EM erase page
+                8'h19: begin                                             // EM erase page + cursor home (MEASURED)
+                  s_pending  <= 1'b0;
+                  cursor_row <= 8'd0;
+                  cursor_col <= 8'd0;
+                  start_clear(8'd0, 8'd0, ROWS[7:0]-8'd1, COLS[7:0]-8'd1);
+                end
                 8'h1B: begin                                             // ESC
                   p_state <= P_ESC;
                   s_npar  <= 3'd0;
@@ -683,7 +730,7 @@ module terminal_ctrl_tdv #(
                   s_par[0] <= 8'd0; s_par[1] <= 8'd0;
                   s_par[2] <= 8'd0; s_par[3] <= 8'd0;
                 end
-                8'h1C: begin s_pending <= 1'b0; do_rev_index; end        // FS cursor up
+                8'h1C: begin s_pending <= 1'b0; do_up_stop; end          // FS cursor up, no roll on row 0 (MEASURED)
                 8'h1D: begin                                             // GS cursor home
                   s_pending  <= 1'b0;
                   cursor_row <= 8'd0;

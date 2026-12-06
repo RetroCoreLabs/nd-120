@@ -22,6 +22,11 @@
 //!     and that the parser is back in ground state afterwards (a plain
 //!     byte sent right after lands normally, proving it is not stuck
 //!     skipping forever).
+//!   - the 9 S control codes MEASURED on its real firmware with the factory
+//!     set-up (RetroCore, 2026-12-06): FF/ETB roll the picture with the
+//!     cursor still, VT/FS stop at the edge, EOT and EM move the cursor,
+//!     DLE out of range is ignored, no wrap after column 79, HT and DEL do
+//!     nothing; and the board's blink phase (20 frames, 8-15 high)
 //!
 //! Prints "TB_RESULT: PASS" or "TB_RESULT: FAIL".
 //!
@@ -58,6 +63,8 @@ module terminal_ctrl_tdv_tb;
   wire       cursor_enable, bell, rev_screen, blink_on;
   wire [3:0] leds;
 
+  reg frame_end = 1'b0;  //! one-clock pulses from the blink test (section 7)
+
   integer errors = 0;
   integer checks = 0;  //! every check() call - the summary line used to print a
                        //! hard-coded 0 here, which hid nothing but proved nothing
@@ -89,7 +96,7 @@ module terminal_ctrl_tdv_tb;
       .rev_screen   (rev_screen),
       .blink_on     (blink_on),
 
-      .frame_end(1'b0),
+      .frame_end(frame_end),
       .bell     (bell),
       .leds     (leds)
   );
@@ -126,6 +133,17 @@ module terminal_ctrl_tdv_tb;
       @(posedge clk);
       @(posedge clk);
       s_cell = rdata;
+    end
+  endtask
+
+  //! Read a cell by SCREEN row: screen row r is stored row (top_row + r) mod
+  //! ROWS, so a test of a roll has to go through top_row.
+  task automatic read_screen;
+    input  [7:0] row;
+    input  [7:0] col;
+    output [15:0] s_cell;
+    begin
+      read_cell((top_row + row) % ROWS, col, s_cell);
     end
   endtask
 
@@ -369,6 +387,115 @@ module terminal_ctrl_tdv_tb;
     check(s_cell == {8'h00, 8'h20}, "ED[2J did not clear s_cell (0,0)");
     read_cell(ROWS[7:0]-8'd1, COLS[7:0]-8'd1, s_cell);
     check(s_cell == {8'h00, 8'h20}, "ED[2J did not clear the last s_cell");
+
+
+    //------------------------------------------------------------------
+    // 6. The 9 S control codes MEASURED on its real firmware, factory
+    // set-up (RetroCore, tdv2200-9s-hardware-facts.md "Control codes from
+    // the host", 2026-12-06). Each of these failed on the old parser.
+    //------------------------------------------------------------------
+    send(8'h19); wait_ready;                         // EM: erase page ...
+    check(cursor_row == 0 && cursor_col == 0, "EM did not move the cursor home");
+
+    begin : roll_tests
+      reg [7:0] t0;
+      // FF (0C): the picture rolls UP one line, the cursor stays.
+      send(8'h10); send(8'd3); send(8'd0); send("A"); wait_ready;  // 'A' at screen (3,0), cursor (3,1)
+      t0 = top_row;
+      send(8'h0C); wait_ready;
+      check(cursor_row == 3 && cursor_col == 1, "FF moved the cursor - it must stay");
+      check(top_row != t0, "FF did not roll the picture");
+      read_screen(8'd2, 8'd0, s_cell);
+      check(s_cell[7:0] == "A", "FF: the picture did not roll UP one line ('A' not on screen row 2)");
+      read_screen(8'd24, 8'd0, s_cell);
+      check(s_cell == {8'h00, 8'h20}, "FF: the line rolled in at the bottom is not blank");
+
+      // ETB (17): the picture rolls DOWN one line, the cursor stays.
+      send(8'h17); wait_ready;
+      check(cursor_row == 3 && cursor_col == 1, "ETB moved the cursor - it must stay");
+      read_screen(8'd3, 8'd0, s_cell);
+      check(s_cell[7:0] == "A", "ETB: the picture did not roll DOWN one line ('A' not back on screen row 3)");
+
+      // VT (0B) on the bottom row: nothing - no roll, cursor stays.
+      send(8'h10); send(8'd24); send(8'd5); wait_ready;
+      t0 = top_row;
+      send(8'h0B); wait_ready;
+      check(cursor_row == 24 && cursor_col == 5, "VT on row 24 moved the cursor");
+      check(top_row == t0, "VT on row 24 rolled the picture");
+
+      // FS (1C) on the top row: nothing.
+      send(8'h10); send(8'd0); send(8'd5); wait_ready;
+      t0 = top_row;
+      send(8'h1C); wait_ready;
+      check(cursor_row == 0 && cursor_col == 5, "FS on row 0 moved the cursor");
+      check(top_row == t0, "FS on row 0 rolled the picture");
+    end
+
+    // EOT (04): erase the line AND cursor to column 0.
+    send(8'h10); send(8'd6); send(8'd7); send("E"); wait_ready;
+    send(8'h04); wait_ready;
+    check(cursor_row == 6 && cursor_col == 0, "EOT did not move the cursor to column 0");
+    read_screen(8'd6, 8'd7, s_cell);
+    check(s_cell == {8'h00, 8'h20}, "EOT did not erase the line");
+
+    // EM (19): erase the page AND cursor home.
+    send(8'h10); send(8'd9); send(8'd9); send("M"); wait_ready;
+    send(8'h19); wait_ready;
+    check(cursor_row == 0 && cursor_col == 0, "EM did not move the cursor home");
+    read_screen(8'd9, 8'd9, s_cell);
+    check(s_cell == {8'h00, 8'h20}, "EM did not erase the page");
+
+    // DLE out of range: the whole command is ignored, the cursor stays.
+    send(8'h10); send(8'd8); send(8'd8); wait_ready;
+    send(8'h10); send(8'h1F); send(8'd5); wait_ready;           // row 1F (31)
+    check(cursor_row == 8 && cursor_col == 8, "DLE with row 1F was not ignored");
+    send(8'h10); send(8'd5); send(8'h60); wait_ready;           // column 60 (96)
+    check(cursor_row == 8 && cursor_col == 8, "DLE with column 60 was not ignored");
+    send(8'h10); send(8'd25); send(8'd79); wait_ready;          // row 25: first row past the edge
+    check(cursor_row == 8 && cursor_col == 8, "DLE with row 25 was not ignored");
+    send(8'h10); send(8'd24); send(8'd79); wait_ready;          // the last cell is still reachable
+    check(cursor_row == 24 && cursor_col == 79, "DLE to (24,79) did not land");
+
+    // Column 79, then another character: the second overwrites column 79.
+    send(8'h10); send(8'd4); send(8'd79);
+    send("P"); send("Q"); wait_ready;
+    check(cursor_row == 4 && cursor_col == 79, "the cursor left column 79 (End of Line Wrap is Stop)");
+    read_screen(8'd4, 8'd79, s_cell);
+    check(s_cell[7:0] == "Q", "the second character did not overwrite column 79");
+    read_screen(8'd5, 8'd0, s_cell);
+    check(s_cell == {8'h00, 8'h20}, "a character wrapped to the next line");
+
+    // HT (09), factory set-up: the cursor does not move.
+    send(8'h10); send(8'd4); send(8'd10); wait_ready;
+    send(8'h09); wait_ready;
+    check(cursor_row == 4 && cursor_col == 10, "HT moved the cursor (no tab stops at power-on)");
+
+    // DEL (7F) from the host: ignored.
+    send(8'h7F); wait_ready;
+    check(cursor_row == 4 && cursor_col == 10, "DEL moved the cursor");
+    read_screen(8'd4, 8'd10, s_cell);
+    check(s_cell == {8'h00, 8'h20}, "DEL wrote a cell");
+
+    //------------------------------------------------------------------
+    // 7. The blink phase: 20 frames a period, high for frames 8-15
+    // (RetroCore TdvDisplay.cs). cursor_enable does not blink - the shape
+    // in text_screen.v decides that.
+    //------------------------------------------------------------------
+    begin : blink_test
+      integer f, highs, first_high, blink_errors;
+      // Bring the divider back to frame 0 the only way it goes there: reset.
+      rst_n = 1'b0; repeat (2) @(posedge clk); rst_n = 1'b1; wait_ready;
+      highs = 0; first_high = -1; blink_errors = 0;
+      for (f = 0; f < 40; f = f + 1) begin
+        if (blink_on !== (((f % 20) >= 8) && ((f % 20) < 16))) blink_errors = blink_errors + 1;
+        if (blink_on && first_high < 0) first_high = f;
+        if (blink_on) highs = highs + 1;
+        if (cursor_enable !== 1'b1) blink_errors = blink_errors + 1;
+        @(posedge clk); frame_end = 1'b1; @(posedge clk); frame_end = 1'b0;
+      end
+      check(blink_errors == 0, "blink phase is not 20 frames with frames 8-15 high, or the cursor blinks in the controller");
+      check(highs == 16 && first_high == 8, "blink phase: wrong number of high frames or wrong first high frame");
+    end
 
     if (errors == 0) $display("TB_RESULT: PASS (%0d checks, incl. real captured PED startup)", checks);
     else $display("TB_RESULT: FAIL (%0d of %0d checks)", errors, checks);
