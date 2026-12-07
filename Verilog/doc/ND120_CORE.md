@@ -14,7 +14,7 @@ Source: `Verilog/ND120_CORE.v`
 
 **Used in:** [emu](../fpga/mister/doc/emu.md) (MiSTer), [nd120_azure_top](../fpga/azure-x930613/rtl/doc/nd120_azure_top.md) (Azure), [nd120_mega65_machine](../fpga/mega65/rtl/doc/nd120_mega65_machine.md) (MEGA65 R6, MEGA65 R3), [nd120_nexys4ddr_top](../fpga/nexys4ddr/doc/nd120_nexys4ddr_top.md) (Nexys), [nd120_qmtech_top](../fpga/qmtech-a35t/rtl/doc/nd120_qmtech_top.md) (QMTECH), [ND120_TANG20K_TOP](../fpga/tang-nano-20k/src/doc/ND120_TANG20K_TOP.md) (Tang), [ND120_TOP](ND120_TOP.md) (Simulation, Basys3, Cmod)
 
-**Contains:** [BACKWIRING_PROM](../Shared/support/doc/BACKWIRING_PROM.md), [ND3202D](../CPU-BOARD-3202/circuit/doc/ND3202D.md), [ND_BUS_SLAVE](../ND-BUS-DEVICES/BUS-IF/circuit/doc/ND_BUS_SLAVE.md) (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_DMA_MASTER](../ND-BUS-DEVICES/DMA/circuit/doc/ND_DMA_MASTER.md) x3 (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_FLOPPY_DMA](../ND-BUS-DEVICES/FLOPPY-DMA/circuit/doc/ND_FLOPPY_DMA.md) (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_SMD](../ND-BUS-DEVICES/SMD/circuit/doc/ND_SMD.md) (only on Simulation, Nexys), [ND_TAPE_400](../ND-BUS-DEVICES/TAPE-400/circuit/doc/ND_TAPE_400.md) (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_WINCHESTER](../ND-BUS-DEVICES/WINCHESTER/circuit/doc/ND_WINCHESTER.md) (only on Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH)
+**Contains:** [BACKWIRING_PROM](../Shared/support/doc/BACKWIRING_PROM.md), [ND3202D](../CPU-BOARD-3202/circuit/doc/ND3202D.md), [ND_BUS_SLAVE](../ND-BUS-DEVICES/BUS-IF/circuit/doc/ND_BUS_SLAVE.md) (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_BUS_TERMINATOR](../Shared/support/doc/ND_BUS_TERMINATOR.md) x6, [ND_DMA_MASTER](../ND-BUS-DEVICES/DMA/circuit/doc/ND_DMA_MASTER.md) x3 (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_FLOPPY_DMA](../ND-BUS-DEVICES/FLOPPY-DMA/circuit/doc/ND_FLOPPY_DMA.md) (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_SMD](../ND-BUS-DEVICES/SMD/circuit/doc/ND_SMD.md) (only on Simulation, Nexys), [ND_TAPE_400](../ND-BUS-DEVICES/TAPE-400/circuit/doc/ND_TAPE_400.md) (only on Simulation, Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH), [ND_WINCHESTER](../ND-BUS-DEVICES/WINCHESTER/circuit/doc/ND_WINCHESTER.md) (only on Tang, Nexys, MiSTer, MEGA65 R6, MEGA65 R3, Azure, QMTECH)
 
 [Module hierarchy](../HIERARCHY.md) - [All modules](../MODULES.md)
 
@@ -62,6 +62,7 @@ Ronny Hansen
 | `INCLUDE_FLOPPY` | `0` |
 | `INCLUDE_SMD` | `0` |
 | `INCLUDE_WD` | `0` |
+| `INCLUDE_TESTDEV` | `0` |
 | `SMD_HAS_FLIPFLOP` | `0` |
 | `SMD_HAS_FLIPFLOP` | `1` |
 | `SYSNO` | ``ND120_SYSNO` |
@@ -239,7 +240,7 @@ Ronny Hansen
 [`Verilog/ND120_CORE.v`](https://github.com/RetroCoreLabs/nd-120/blob/main/Verilog/ND120_CORE.v) on GitHub.
 
 <details markdown="1">
-<summary>Show the Verilog of ND120_CORE (1343 lines)</summary>
+<summary>Show the Verilog of ND120_CORE (1491 lines)</summary>
 
 ```verilog
 /**************************************************************************
@@ -287,6 +288,7 @@ module ND120_CORE #(
     parameter INCLUDE_FLOPPY = 0,  //! ND_FLOPPY_DMA floppy 1560 (DMA flavor)
     parameter INCLUDE_SMD    = 0,  //! ND_SMD disk at 1540
     parameter INCLUDE_WD     = 0,  //! ND_WINCHESTER disk at 500 (ST506/8 inch)
+    parameter INCLUDE_TESTDEV = 0, //! ND_BUS_TESTDEV at 1700: SIMULATION ONLY, makes every bus cycle kind (docs/bus-waveform-docs-plan.md)
 
     // SMD controller type (passed straight to ND_SMD's HAS_WC_FLIPFLOP strap;
     // see docs/design/SMD-CONTROLLER-TYPE-SEAM.md). 1 = 15/10 MHz card (cards
@@ -640,10 +642,10 @@ module ND120_CORE #(
   *  inputs of the CPU board.                   *
   ***********************************************/
 
-  localparam ANY_DEVICE = (INCLUDE_TAPE != 0) || (INCLUDE_FLOPPY != 0) || (INCLUDE_SMD != 0) || (INCLUDE_WD != 0);
+  localparam ANY_DEVICE = (INCLUDE_TAPE != 0) || (INCLUDE_FLOPPY != 0) || (INCLUDE_SMD != 0) || (INCLUDE_WD != 0) || (INCLUDE_TESTDEV != 0);
   // The DMA test master is the head of the DMA grant chain (its INGRANT_n is
   // the CPU's OUTGRANT_n), so it must exist whenever any bus master exists.
-  localparam ANY_DMA_MASTER = (INCLUDE_FLOPPY != 0) || (INCLUDE_SMD != 0) || (INCLUDE_WD != 0);
+  localparam ANY_DMA_MASTER = (INCLUDE_FLOPPY != 0) || (INCLUDE_SMD != 0) || (INCLUDE_WD != 0) || (INCLUDE_TESTDEV != 0);
 
   // Every device shares this one clock with the CPU board.
   wire s_dev_clk = clk_cpu;
@@ -739,15 +741,15 @@ module ND120_CORE #(
   wire [3:0]  s_dev_ident_level;
 
   // OR-bus contributions per device core (tape, floppy, SMD)
-  wire [15:0] s_tape_rdata, s_flp_rdata, s_smd_rdata, s_wd_rdata;
-  wire [3:0]  s_tape_intp, s_flp_intp, s_smd_intp, s_wd_intp;
-  wire        s_tape_hit, s_flp_hit, s_smd_hit, s_wd_hit;
-  wire [15:0] s_tape_code, s_flp_code, s_smd_code, s_wd_code;
+  wire [15:0] s_tape_rdata, s_flp_rdata, s_smd_rdata, s_wd_rdata, s_tdev_rdata;
+  wire [3:0]  s_tape_intp, s_flp_intp, s_smd_intp, s_wd_intp, s_tdev_intp;
+  wire        s_tape_hit, s_flp_hit, s_smd_hit, s_wd_hit, s_tdev_hit;
+  wire [15:0] s_tape_code, s_flp_code, s_smd_code, s_wd_code, s_tdev_code;
 
   // Per-core IOX address-match. When NO core owns the captured IOX address the
   // slave must answer nothing (no BDRY) so the CPU bus-times-out into the
   // level-14 IOX error, instead of the slave answering every address.
-  wire        s_tape_sel, s_flp_sel, s_smd_sel, s_wd_sel;
+  wire        s_tape_sel, s_flp_sel, s_smd_sel, s_wd_sel, s_tdev_sel;
 
   // IDENT daisy chain: head -> tape -> floppy -> SMD (absent stage = pass-through)
 `ifdef ND120_ILA_MARK_DEBUG
@@ -756,24 +758,25 @@ module ND120_CORE #(
   wire        s_grant_tape_flp;  // ident chain: tape -> floppy
   wire        s_grant_flp_smd;   // ident chain: floppy -> SMD
   wire        s_grant_smd_wd;    // ident chain: SMD -> Winchester
+  wire        s_grant_wd_tdev;   // ident chain: Winchester -> bus test device
 
 `ifdef ND120_ILA_MARK_DEBUG
   (* mark_debug = "true" *)
 `endif
-  wire [15:0] s_dev_iox_rdata   = s_tape_rdata | s_flp_rdata | s_smd_rdata | s_wd_rdata;
+  wire [15:0] s_dev_iox_rdata   = s_tape_rdata | s_flp_rdata | s_smd_rdata | s_wd_rdata | s_tdev_rdata;
 `ifdef ND120_ILA_MARK_DEBUG
   (* mark_debug = "true" *)
 `endif
-  wire [3:0]  s_dev_int_pending = s_tape_intp  | s_flp_intp  | s_smd_intp  | s_wd_intp;
+  wire [3:0]  s_dev_int_pending = s_tape_intp  | s_flp_intp  | s_smd_intp  | s_wd_intp  | s_tdev_intp;
 `ifdef ND120_ILA_MARK_DEBUG
   (* mark_debug = "true" *)
 `endif
-  wire        s_dev_ident_hit   = s_tape_hit   | s_flp_hit   | s_smd_hit   | s_wd_hit;
+  wire        s_dev_ident_hit   = s_tape_hit   | s_flp_hit   | s_smd_hit   | s_wd_hit   | s_tdev_hit;
 `ifdef ND120_ILA_MARK_DEBUG
   (* mark_debug = "true" *)
 `endif
-  wire [15:0] s_dev_ident_code  = s_tape_code  | s_flp_code  | s_smd_code  | s_wd_code;
-  wire        s_dev_iox_hit     = s_tape_sel   | s_flp_sel   | s_smd_sel   | s_wd_sel;
+  wire [15:0] s_dev_ident_code  = s_tape_code  | s_flp_code  | s_smd_code  | s_wd_code  | s_tdev_code;
+  wire        s_dev_iox_hit     = s_tape_sel   | s_flp_sel   | s_smd_sel   | s_wd_sel   | s_tdev_sel;
 
 `ifdef ND120_ERRFA_PROBE
   assign ERRFA_IOX_ADDR  = s_dev_iox_addr;
@@ -789,13 +792,14 @@ module ND120_CORE #(
   wire        s_grant_dma_fdma_n;   // grant chain: test DMA master -> floppy master
   wire        s_grant_fdma_smdm_n;  // grant chain: floppy master  -> SMD master
   wire        s_grant_smdm_wdm_n;   // grant chain: SMD master     -> Winchester master
+  wire        s_grant_wdm_tdm_n;    // grant chain: Winchester master -> bus test device master
 
   // Per-master bus contributions (active low; tied high when the master is absent)
-  wire [23:0] s_dma_bd_n,   s_fdmam_bd_n,   s_smdm_bd_n,   s_wdm_bd_n;
-  wire        s_dma_breq_n, s_fdmam_breq_n, s_smdm_breq_n, s_wdm_breq_n;
-  wire        s_dma_bapr_n, s_fdmam_bapr_n, s_smdm_bapr_n, s_wdm_bapr_n;
-  wire        s_dma_binput_n, s_fdmam_binput_n, s_smdm_binput_n, s_wdm_binput_n;
-  wire        s_dma_bdap_n, s_fdmam_bdap_n, s_smdm_bdap_n, s_wdm_bdap_n;
+  wire [23:0] s_dma_bd_n,   s_fdmam_bd_n,   s_smdm_bd_n,   s_wdm_bd_n,   s_tdm_bd_n;
+  wire        s_dma_breq_n, s_fdmam_breq_n, s_smdm_breq_n, s_wdm_breq_n, s_tdm_breq_n;
+  wire        s_dma_bapr_n, s_fdmam_bapr_n, s_smdm_bapr_n, s_wdm_bapr_n, s_tdm_bapr_n;
+  wire        s_dma_binput_n, s_fdmam_binput_n, s_smdm_binput_n, s_wdm_binput_n, s_tdm_binput_n;
+  wire        s_dma_bdap_n, s_fdmam_bdap_n, s_smdm_bdap_n, s_wdm_bdap_n, s_tdm_bdap_n;
 
   /*---------------------------------------------
   *  BMCL - bus master clear to the I/O cards
@@ -1207,7 +1211,7 @@ module ND120_CORE #(
           .ident_strobe(s_dev_ident_strobe),
           .ident_level(s_dev_ident_level),
           .ident_grant_in(s_grant_smd_wd),
-          .ident_grant_out(),
+          .ident_grant_out(s_grant_wd_tdev),
           .ident_hit(s_wd_hit),
           .ident_code(s_wd_code),
           .dma_req(s_wd_req),
@@ -1253,7 +1257,7 @@ module ND120_CORE #(
           .dma_busy(s_wd_busy),
           .BREQ_n(s_wdm_breq_n),
           .INGRANT_n(s_grant_smdm_wdm_n),
-          .OUTGRANT_n(),
+          .OUTGRANT_n(s_grant_wdm_tdm_n),
           .BMEM_n(BMEM_n),
           .BD_23_0_n_OUT(s_wdm_bd_n),
           .BD_23_0_n_IN(BD_23_0_n_OUT),
@@ -1301,6 +1305,8 @@ module ND120_CORE #(
       end
 `endif
     end else begin : gen_no_wd
+      assign s_grant_wd_tdev   = s_grant_smd_wd;      // ident chain pass-through
+      assign s_grant_wdm_tdm_n = s_grant_smdm_wdm_n;  // DMA grant pass-through
       assign s_wd_rdata      = 16'd0;
       assign s_wd_sel        = 1'b0;
 `ifdef TANG_WD_TRACE_DUMP
@@ -1325,6 +1331,90 @@ module ND120_CORE #(
       assign WDISK_UNIT      = 3'd0;
       assign WDISK_WORDCOUNT = 11'd0;
       assign WDBUF_RDATA     = 16'd0;
+    end
+  endgenerate
+
+  /*---------------------------------------------
+  *  Bus test device at 1700 - SIMULATION ONLY.
+  *  An IOX write starts 4 DMA writes and 4 DMA
+  *  reads through its own ND_DMA_MASTER (last in
+  *  the grant chain), then interrupts on level
+  *  10 and answers IDENT. Exists so every bus
+  *  cycle kind can be recorded and drawn
+  *  (docs/bus-waveform-docs-plan.md).
+  *--------------------------------------------*/
+  generate
+    if (INCLUDE_TESTDEV != 0) begin : gen_testdev
+      wire        s_tdma_req, s_tdma_wr;
+      wire [23:0] s_tdma_addr;
+      wire [15:0] s_tdma_wdata, s_tdma_rdata;
+      wire        s_tdma_ack, s_tdma_err, s_tdma_busy;
+
+      ND_BUS_TESTDEV #(
+          .BASE_ADDR (16'o001700),
+          .IDENT_CODE(16'o000077),
+          .INT_LEVEL (4'd10)
+      ) BUS_TESTDEV (
+          .sysclk(s_dev_clk),
+          .sys_rst_n(s_card_rst_n),  // BMCL, see above
+          .iox_addr(s_dev_iox_addr),
+          .iox_wr(s_dev_iox_wr),
+          .iox_wdata(s_dev_iox_wdata),
+          .iox_rd(s_dev_iox_rd),
+          .iox_rdata(s_tdev_rdata),
+          .iox_sel(s_tdev_sel),
+          .int_pending(s_tdev_intp),
+          .ident_strobe(s_dev_ident_strobe),
+          .ident_level(s_dev_ident_level),
+          .ident_grant_in(s_grant_wd_tdev),
+          .ident_grant_out(),            // end of the IDENT chain
+          .ident_hit(s_tdev_hit),
+          .ident_code(s_tdev_code),
+          .dma_req(s_tdma_req),
+          .dma_wr(s_tdma_wr),
+          .dma_addr(s_tdma_addr),
+          .dma_wdata(s_tdma_wdata),
+          .dma_rdata(s_tdma_rdata),
+          .dma_ack(s_tdma_ack),
+          .dma_err(s_tdma_err),
+          .dma_busy(s_tdma_busy)
+      );
+
+      ND_DMA_MASTER #(
+          .TIMEOUT_TICKS(16'd8192)
+      ) TESTDEV_DMA_MASTER (
+          .sysclk(s_dev_clk),
+          .sys_rst_n(s_card_rst_n),  // BMCL, see above
+          .dma_req(s_tdma_req),
+          .dma_wr(s_tdma_wr),
+          .dma_addr(s_tdma_addr),
+          .dma_wdata(s_tdma_wdata),
+          .dma_rdata(s_tdma_rdata),
+          .dma_ack(s_tdma_ack),
+          .dma_err(s_tdma_err),
+          .dma_busy(s_tdma_busy),
+          .BREQ_n(s_tdm_breq_n),
+          .INGRANT_n(s_grant_wdm_tdm_n),
+          .OUTGRANT_n(),               // end of the DMA grant chain
+          .BMEM_n(BMEM_n),
+          .BD_23_0_n_OUT(s_tdm_bd_n),
+          .BD_23_0_n_IN(BD_23_0_n_OUT),
+          .BAPR_n(s_tdm_bapr_n),
+          .BINPUT_n(s_tdm_binput_n),
+          .BDAP_n(s_tdm_bdap_n),
+          .BDRY_n(BDRY_n_OUT)
+      );
+    end else begin : gen_no_testdev
+      assign s_tdev_rdata   = 16'd0;
+      assign s_tdev_sel     = 1'b0;
+      assign s_tdev_intp    = 4'd0;
+      assign s_tdev_hit     = 1'b0;
+      assign s_tdev_code    = 16'd0;
+      assign s_tdm_bd_n     = 24'hFFFFFF;
+      assign s_tdm_breq_n   = 1'b1;
+      assign s_tdm_bapr_n   = 1'b1;
+      assign s_tdm_binput_n = 1'b1;
+      assign s_tdm_bdap_n   = 1'b1;
     end
   endgenerate
 
@@ -1382,12 +1472,65 @@ module ND120_CORE #(
   *  contribute all-ones, so the AND is exactly
   *  the ND120_TOP no-device pass-through.
   *--------------------------------------------*/
-  wire [23:0] s_bus_bd_in_n     = BD_23_0_n_IN & s_dev_bd_n & s_dma_bd_n & s_fdmam_bd_n & s_smdm_bd_n & s_wdm_bd_n;
-  wire        s_bus_breq_n      = BREQ_n & s_dma_breq_n & s_fdmam_breq_n & s_smdm_breq_n & s_wdm_breq_n;
-  wire        s_bus_bapr_in_n   = BAPR_n_IN & s_dma_bapr_n & s_fdmam_bapr_n & s_smdm_bapr_n & s_wdm_bapr_n;
-  wire        s_bus_binput_in_n = BINPUT_n_IN & s_dev_binput_n & s_dma_binput_n & s_fdmam_binput_n & s_smdm_binput_n & s_wdm_binput_n;
-  wire        s_bus_bdap_in_n   = BDAP_n_IN & s_dev_bdap_n & s_dma_bdap_n & s_fdmam_bdap_n & s_smdm_bdap_n & s_wdm_bdap_n;
-  wire        s_bus_bdry_in_n   = BDRY_n_IN & s_dev_bdry_n;
+  wire [23:0] s_bus_bd_in_n     = BD_23_0_n_IN & s_dev_bd_n & s_dma_bd_n & s_fdmam_bd_n & s_smdm_bd_n & s_wdm_bd_n & s_tdm_bd_n;
+  wire        s_bus_breq_n      = BREQ_n & s_dma_breq_n & s_fdmam_breq_n & s_smdm_breq_n & s_wdm_breq_n & s_tdm_breq_n;
+  wire        s_bus_bapr_in_n   = BAPR_n_IN & s_dma_bapr_n & s_fdmam_bapr_n & s_smdm_bapr_n & s_wdm_bapr_n & s_tdm_bapr_n;
+  wire        s_bus_binput_in_n = BINPUT_n_IN & s_dev_binput_n & s_dma_binput_n & s_fdmam_binput_n & s_smdm_binput_n & s_wdm_binput_n & s_tdm_binput_n;
+  wire        s_bus_bdap_in_n   = BDAP_n_IN & s_dev_bdap_n & s_dma_bdap_n & s_fdmam_bdap_n & s_smdm_bdap_n & s_wdm_bdap_n & s_tdm_bdap_n;
+  wire        s_bus_bdry_in_n;  // assigned after the terminators below
+
+  /**********************************************
+  *  The BACKPLANE bus terminators              *
+  ***********************************************/
+  // The CPU board's 74F241 3A (sheet 7) drives BIOXE~, BINACK~, BERROR~ and the
+  // time-out part of BDRY~ or lets them go; the board has NO pull-up on them.
+  // A let-go line is held high by the terminators at the two ends of the
+  // backplane. ND_BUS_TERMINATOR is the one module that stands for them.
+  // Polarity and line list not proven - see docs/nd-bus-termination.md and
+  // TODO.md "ND bus termination".
+  //
+  // Only the CPU board drives BIOXE~, BINACK~ and BERROR~ in this design, so
+  // each line has one driver here.
+  wire s_cpu_bioxe_n,  s_cpu_bioxe_oe;
+  wire s_cpu_binack_n, s_cpu_binack_oe;
+  wire s_cpu_berror_n, s_cpu_berror_oe;
+  wire s_cpu_bdry_tout_n, s_cpu_bdry_tout_oe;
+  wire s_cpu_mem_bdry_n;       // PAL 44310D 3F pin 18 (/BDRY): the input of the 7407 7A BDRY~ driver
+  wire s_cpu_bdry_tout_line_n; // what the time-out driver alone leaves on BDRY~
+  wire s_cpu_run;              // STP, the input of the 7407 open-collector RUN~ driver
+
+  ND_BUS_TERMINATOR #(.N(1)) TERM_BIOXE (
+      .DRIVE_n(s_cpu_bioxe_n), .OE(s_cpu_bioxe_oe), .LINE_n(BIOXE_n));
+  ND_BUS_TERMINATOR #(.N(1)) TERM_BINACK (
+      .DRIVE_n(s_cpu_binack_n), .OE(s_cpu_binack_oe), .LINE_n(BINACK_n));
+  ND_BUS_TERMINATOR #(.N(1)) TERM_BERROR (
+      .DRIVE_n(s_cpu_berror_n), .OE(s_cpu_berror_oe), .LINE_n(BERROR_n));
+  ND_BUS_TERMINATOR #(.N(1)) TERM_BDRY_TOUT (
+      .DRIVE_n(s_cpu_bdry_tout_n), .OE(s_cpu_bdry_tout_oe), .LINE_n(s_cpu_bdry_tout_line_n));
+
+  // BDRY~ as the CPU board leaves it on the bus (memory part and time-out
+  // driver), which is what the DMA masters below read.
+  // The memory's BDRY~ driver is a 7407 open-collector buffer, 7A pins 13 -> 12
+  // (sheet 48, read at 600 dpi). Its input is PAL 44310D 3F pin 18 (/BDRY,
+  // a PAL16L8 output, always enabled: "IF (VCC) BDRY" in
+  // DesignDocuments/PAL-Code/SRC/44310D.txt). So the 7407 pulls BDRY~ low while
+  // the PAL output is 0, and lets the line go while it is 1: driven value 0,
+  // enable = (PAL output == 0). s_cpu_mem_bdry_n is that PAL output.
+  // The DMA masters read only the CPU board's part of BDRY~, not the other
+  // devices' (unchanged from before this terminator was added).
+  ND_BUS_TERMINATOR #(.N(2)) TERM_BDRY_CPU (
+      .DRIVE_n({1'b0,               s_cpu_bdry_tout_n}),
+      .OE     ({~s_cpu_mem_bdry_n,  s_cpu_bdry_tout_oe}),
+      .LINE_n (BDRY_n_OUT));
+
+  // RUN~ (C-B14) comes from a 7407 open-collector buffer (sheet 4): it pulls
+  // low when STP is 0 and lets go when STP is 1, with no pull-up on the board.
+  ND_BUS_TERMINATOR #(.N(1)) TERM_RUN (
+      .DRIVE_n(1'b0), .OE(~s_cpu_run), .LINE_n(RUN_n));
+
+  // BDRY~ as the CPU board reads it back: every driver except the board
+  // memory's own part, which ND3202D ANDs in itself (s_ibdry_n).
+  assign s_bus_bdry_in_n = BDRY_n_IN & s_dev_bdry_n & s_cpu_bdry_tout_line_n;
   wire        s_bus_bint10_n    = BINT10_n & s_dev_bint10_n;
   wire        s_bus_bint11_n    = BINT11_n & s_dev_bint11_n;
   wire        s_bus_bint12_n    = BINT12_n & s_dev_bint12_n;
@@ -1454,15 +1597,21 @@ module ND120_CORE #(
       .BDAP_n_IN(s_bus_bdap_in_n),     //! Input-signal from "C PLUG", signal C18 BDAP~ (Bus DAta Present)
       .BDAP_n_OUT(BDAP_n_OUT),         //! Output-signal to "C PLUG", signal C18 BDAP~ (Bus DAta Present)
       .BDRY_n_IN(s_bus_bdry_in_n),     //! Input-signal from "C PLUG", signal A19 BDRY~ (Bus Data ReadY)
-      .BDRY_n_OUT(BDRY_n_OUT),         //! Output-signal to "C PLUG", signal A19 BDRY~ (Bus Data ReadY)
+      .BDRY_n_OUT(s_cpu_mem_bdry_n),   //! Output-signal to "C PLUG", signal A19 BDRY~ (Bus Data ReadY): the board memory's part
+      .BDRY_TOUT_n(s_cpu_bdry_tout_n),   // BDRY~ time-out driver value (74F241 3A 2Y4)
+      .BDRY_TOUT_OE(s_cpu_bdry_tout_oe), // ... and its enable (TOUT)
       .BAPR_n_IN(s_bus_bapr_in_n),     //! Input-signal from "C PLUG", signal A20 BAPR~ (Bus Address PResent)
       .BAPR_n_OUT(BAPR_n_OUT),         //! Output-signal to "C PLUG", signal A20 BAPR~ (Bus Address PResent)
 
       // Signals from CPU board to C-PLUG
       .BREF_n(BREF_n),          // Output-signal to "C PLUG", signal B12 BREF~
-      .BERROR_n(BERROR_n),      // Output-signal to "C PLUG", signal B21 BERROR~
-      .BINACK_n(BINACK_n),      // Output-signal to "C PLUG", signal B19 BINACK~
-      .BIOXE_n(BIOXE_n),        // Output-signal to "C PLUG", signal C19 BIOXE~
+      .BERROR_n(s_cpu_berror_n),   // Output-signal to "C PLUG", signal B21 BERROR~ (driven value)
+      .BERROR_OE(s_cpu_berror_oe), //   ... and its enable; terminated above
+      .BINACK_n(s_cpu_binack_n),   // Output-signal to "C PLUG", signal B19 BINACK~ (driven value)
+      .BINACK_OE(s_cpu_binack_oe), //   ... and its enable; terminated above
+      .BIOXE_n(s_cpu_bioxe_n),     // Output-signal to "C PLUG", signal C19 BIOXE~ (driven value)
+      .BIOXE_OE(s_cpu_bioxe_oe),   //   ... and its enable; terminated above
+      .BIOXE_n_IN(BIOXE_n),        // the terminated BIOXE~ line back in, for the board's memory
       .BMEM_n(BMEM_n),          // Output-signal to "C PLUG", signal C28 BMEM~
       .OUTGRANT_n(OUTGRANT_n),  // Output-signal to "C PLUG", signal C23 OUTGRANT~
       .OUTIDENT_n(OUTIDENT_n),  // Output-signal to "C PLUG", signal C22 OUTIDENT~
@@ -1496,7 +1645,7 @@ module ND120_CORE #(
       .RXD      (RXD),        // UART Receive A-C8
 
       // Signals from CPU Board to C-PLUG
-      .RUN_n      (RUN_n),    // Run C-B14 (driven by Stop flip-flop: low while CPU is running)
+      .RUN_n      (s_cpu_run), // Run C-B14: the 7407 input (STP); the open-collector line is made by TERM_RUN
 
       // Signals from CPU Board to A-PLUG
       .TXD        (TXD),          // UART Transmit TXD A-C7

@@ -1,13 +1,42 @@
 # Plan: bus-cycle signal pictures made from test runs (WaveDrom)
 
-Next: the named-rule checks (point 4 below), then the rig recorder.
+Next: commit the regenerated module doc pages for the bus terminator, the
+bus test device, ND120_CORE, ND120_TOP and the BIF / ND3202D modules.
 
-Done: the converter `Verilog/tests/bus_wavedrom.py`, `make bus-cycles` /
-`make test-bus-cycles` in `Verilog/sim`, the text gate in `make test-full`,
-and the simulation-only bus test device
-(`Verilog/ND-BUS-DEVICES/BUS-TESTDEV/`, IOX 1700, level 10, ident 77) with
-its driver `Verilog/sim/examples/bus_testdev_probe.py`. The generated pages
-are in [bus-cycles/index.md](bus-cycles/index.md).
+The converter, `make bus-cycles` / `make test-bus-cycles`, the bus test
+device at IOX 1700 and the pages in [bus-cycles/index.md](bus-cycles/index.md)
+are in place. What is left, in order:
+
+## Phase 1 - finish what is open now
+
+1. Commit the regenerated module doc pages (my modules only; the pages of
+   other sessions' uncommitted work stay out).
+2. The two runSim gates that never end (console golden, democore): find the
+   cycle budget the golden was recorded with, give each gate an explicit
+   `ND120_SCRIPT_BUDGET`, decide whether the DEBUG.BPUN pre-deposit notice
+   belongs in the golden. Written up in `TODO.md`. Needs Ronny's call on the
+   golden.
+3. The sim/ latch-vs-FF golden traces that no longer match (`TODO.md`):
+   bisect the RTL commits since cd9b94f7.
+
+## Phase 2 - the cycles still missing from the diagrams
+
+4. A CPU memory read and write answered by memory (only the time-out
+   versions are drawn).
+5. A semaphore (SEMRQ~) read-modify-write cycle.
+6. The named-rule checks (point 4 of "How it works"): rules read from the
+   cycle text, such as "BAPR~ low for 2 ticks", so a failure says what broke.
+
+## Phase 3 - the real rig (Tang Nano 20K + LOKI)
+
+7. Connect the ND-120 core to the rig top (`docs/design/nd120_tang20k_rig.v`
+   in the LOKI repository is still a shell: every line tied idle).
+8. Pull-ups on the Pico-to-Tang bus inputs, so a line the Pico is not yet
+   driving reads idle instead of "asserted". (The BERROR~ wire on ball 85 is
+   already in `fpga/tang-nano-20k/rig/wiredef.json`.)
+9. The rig recorder: sample the bus pins in the Tang, dump the same tick CSV
+   over the console, draw it with the same converter. Measure the Tang's free
+   room first - it is nearly full.
 
 ## Goal
 
@@ -83,11 +112,3 @@ flowchart LR
    into block RAM on a trigger and dumps them over the console UART as the
    same tick CSV. Same converter, same expected files: board and simulation
    must agree, and where they do not, that is a finding.
-
-## Open
-
-- Cycle types still never produced: a CPU memory read or write answered by
-  memory (only the time-out version is recorded, from the C-device run), and
-  a semaphore (SEMRQ~) cycle. Each needs a test that makes it happen.
-- The rig recorder needs room in the Tang, which is nearly full; measure it
-  before building it.

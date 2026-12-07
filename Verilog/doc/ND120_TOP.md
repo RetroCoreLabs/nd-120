@@ -138,7 +138,7 @@ Drawn from the Verilog: the yosys netlist of the Simulation (Verilator) build, w
 [`Verilog/ND120_TOP.v`](https://github.com/RetroCoreLabs/nd-120/blob/main/Verilog/ND120_TOP.v) on GitHub.
 
 <details markdown="1">
-<summary>Show the Verilog of ND120_TOP (1345 lines)</summary>
+<summary>Show the Verilog of ND120_TOP (1356 lines)</summary>
 
 ```verilog
 // WaveDrom  documentation: https://wavedrom.com/tutorial.html
@@ -1005,11 +1005,22 @@ module ND120_TOP
   end
 `endif
 
+  // Bus test device at 1700 (ND-BUS-DEVICES/BUS-TESTDEV): SIMULATION ONLY,
+  // opt-in with -DND120_BUS_TESTDEV. It makes DMA, the grant chain, IDENT and
+  // answered memory cycles happen for the bus-cycle diagrams
+  // (docs/bus-waveform-docs-plan.md). No board build defines it.
+`ifdef ND120_BUS_TESTDEV
+  localparam CORE_INCLUDE_TESTDEV = 1;
+`else
+  localparam CORE_INCLUDE_TESTDEV = 0;
+`endif
+
   ND120_CORE #(
       .INCLUDE_TAPE  (CORE_INCLUDE_TAPE),
       .INCLUDE_FLOPPY(CORE_INCLUDE_FLOPPY),
       .INCLUDE_SMD   (CORE_INCLUDE_SMD),
-      .INCLUDE_WD    (CORE_INCLUDE_WD)
+      .INCLUDE_WD    (CORE_INCLUDE_WD),
+      .INCLUDE_TESTDEV(CORE_INCLUDE_TESTDEV)
   ) CORE (
       .CACHE_SW(1'b1),   // console SW1: cache on, as it always was in sim
       .BAUD_9600(1'b0),  // no baud switch in sim: console at the build default speed

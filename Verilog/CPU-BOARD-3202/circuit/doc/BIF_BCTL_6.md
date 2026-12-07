@@ -79,40 +79,14 @@ Ronny Hansen
 | output | `1` | `BDRY25_n` *(active low)* | Bus Data Ready 25ns delayed |
 | output | `1` | `BDRY50_n` *(active low)* | Bus Data Ready 50ns delayed |
 | output | `1` | `BDRY_n` *(active low)* | Bus Data Ready |
-| output | `1` | `BERROR_n` *(active low)* | Bus Error |
-| output | `1` | `BINACK_n` *(active low)* | Bus Input Acknowledge |
-| output | `1` | `BINPUT50_n` *(active low)* | Bus Input 50ns delayed |
-| output | `1` | `BINPUT_n` *(active low)* | Bus Input |
-| output | `1` | `BIOXE_n` *(active low)* | Bus I/O Execute |
-| output | `1` | `BMEM_n` *(active low)* | Bus MEMory Reference |
-| output | `1` | `BREF_n` *(active low)* | Bus Refresh |
-| output | `1` | `CACT_n` *(active low)* | CPU Active |
-| output | `1` | `DAP_n` *(active low)* | Data Present |
-| output | `1` | `EADR_n` *(active low)* | Enable Address |
-| output | `1` | `EPEA_n` *(active low)* | Enable PEA |
-| output | `1` | `EPES_n` *(active low)* | Enable PES |
-| output | `1` | `GNT_n` *(active low)* | Grant |
-| output | `1` | `IOD_n` *(active low)* | I/O signal to last for the entire bus cycle |
-| output | `1` | `IOXERR_n` *(active low)* | I/O Execute Error |
-| output | `1` | `MOR_n` *(active low)* | Memory Error |
-| output | `1` | `MR_n` *(active low)* | Master Reset |
-| output | `1` | `OUTGRANT_n` *(active low)* | Output Grant |
-| output | `1` | `OUTIDENT_n` *(active low)* | Output Identity |
-| output | `1` | `PARERR_n` *(active low)* | Parity Error |
-| output | `[2:0]` | `Q_2_0_n` *(active low)* | State bits 0-2 |
-| output | `1` | `REF_n` *(active low)* | Refresh |
-| output | `1` | `RERR_n` *(active low)* | Refresh Error |
-| output | `1` | `SEMRQ50_n` *(active low)* | Semaphore Request 50ns delayed |
-| output | `1` | `SEMRQ_n` *(active low)* | Semaphore Request |
-| output | `1` | `SPEA` | Signal PEA |
-| output | `1` | `SPES` | Signal PES |
+| output | `1` | `BDRY_OE` | BDRY~ output enable (74F241 3A, sheet 7 |
 
 ## Verilog source
 
 [`Verilog/CPU-BOARD-3202/circuit/BIF_BCTL_6.v`](https://github.com/RetroCoreLabs/nd-120/blob/main/Verilog/CPU-BOARD-3202/circuit/BIF_BCTL_6.v) on GitHub.
 
 <details markdown="1">
-<summary>Show the Verilog of BIF_BCTL_6 (463 lines)</summary>
+<summary>Show the Verilog of BIF_BCTL_6 (479 lines)</summary>
 
 ```verilog
 /**************************************************************************
@@ -164,11 +138,15 @@ module BIF_BCTL_6 (
     output       BDRY25_n,    //! Bus Data Ready 25ns delayed
     output       BDRY50_n,    //! Bus Data Ready 50ns delayed
     output       BDRY_n,      //! Bus Data Ready
+    output       BDRY_OE,     //! BDRY~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output       BERROR_n,    //! Bus Error
+    output       BERROR_OE,   //! BERROR~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output       BINACK_n,    //! Bus Input Acknowledge
+    output       BINACK_OE,   //! BINACK~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output       BINPUT50_n,  //! Bus Input 50ns delayed
     output       BINPUT_n,    //! Bus Input
     output       BIOXE_n,     //! Bus I/O Execute
+    output       BIOXE_OE,    //! BIOXE~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output       BMEM_n,      //! Bus MEMory Reference
     output       BREF_n,      //! Bus Refresh
     output       CACT_n,      //! CPU Active
@@ -233,11 +211,15 @@ module BIF_BCTL_6 (
   wire       s_bdap_n;
   wire       s_bdry25_n;
   wire       s_bdry_n;
+  wire       s_bdry_oe;
   wire       s_berror_n;
+  wire       s_berror_oe;
   wire       s_binack_n;
+  wire       s_binack_oe;
   wire       s_binput50_n;
   wire       s_binput_n;
   wire       s_bioxe_n;
+  wire       s_bioxe_oe;
   wire       s_bmem_n;
   wire       s_bref_n;
   wire       s_cact_n;
@@ -313,11 +295,15 @@ module BIF_BCTL_6 (
   assign BDRY25_n    = s_bdry25_n;
   assign BDRY50_n    = s_bdry50_n;
   assign BDRY_n      = s_bdry_n;
+  assign BDRY_OE     = s_bdry_oe;
   assign BERROR_n    = s_berror_n;
+  assign BERROR_OE   = s_berror_oe;
   assign BINACK_n    = s_binack_n;
+  assign BINACK_OE   = s_binack_oe;
   assign BINPUT50_n  = s_binput50_n;
   assign BINPUT_n    = s_binput_n;
   assign BIOXE_n     = s_bioxe_n;
+  assign BIOXE_OE    = s_bioxe_oe;
   assign BMEM_n      = s_bmem_n;
   assign BREF_n      = s_bref_n;
   assign CACT_n      = s_cact_n;
@@ -523,10 +509,14 @@ module BIF_BCTL_6 (
       .BAPR_n     (s_bapr_n),      // Bus Address Present
       .BDAP_n     (s_bdap_n),      // Bus Data Present
       .BDRY_n     (s_bdry_n),      // Bus Data Ready
+      .BDRY_OE    (s_bdry_oe),     // BDRY~ output enable
       .BERROR_n   (s_berror_n),    // Bus Error
+      .BERROR_OE  (s_berror_oe),   // BERROR~ output enable
       .BINACK_n   (s_binack_n),    // Bus Input Acknowledge
+      .BINACK_OE  (s_binack_oe),   // BINACK~ output enable
       .BINPUT_n   (s_binput_n),    // Bus Input
       .BIOXE_n    (s_bioxe_n),     // Bus I/O Execute
+      .BIOXE_OE   (s_bioxe_oe),    // BIOXE~ output enable
       .BMEM_n     (s_bmem_n),      // Bus Memory
       .BREF_n     (s_bref_n),      // Bus Refresh
       .IOXERR_n   (s_ioxerr_n),    // I/O Execute Error

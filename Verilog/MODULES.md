@@ -4,7 +4,7 @@
 
 Every module of the design has its own page: what it is, a table of
 its ports, and a picture of its symbol. Each page is made from the
-`//!` comments in the module's source. 398 modules in 17 areas.
+`//!` comments in the module's source. 400 modules in 17 areas.
 
 What sits inside what, for the simulation and for every FPGA board,
 is on [HIERARCHY.md](HIERARCHY.md) (made from a yosys elaboration).
@@ -14,8 +14,8 @@ is on [HIERARCHY.md](HIERARCHY.md) (made from a yosys elaboration).
 - [Decoder gate array (DGA)](#decoder-gate-array-dga) (11)
 - [CPU board 3202D](#cpu-board-3202d) (51)
 - [PAL chips](#pal-chips) (32)
-- [Shared chips and support logic](#shared-chips-and-support-logic) (99)
-- [ND-bus devices (floppy, Winchester, tape)](#nd-bus-devices-floppy-winchester-tape) (7)
+- [Shared chips and support logic](#shared-chips-and-support-logic) (100)
+- [ND-bus devices (floppy, Winchester, tape)](#nd-bus-devices-floppy-winchester-tape) (8)
 - [SD card and FAT file system](#sd-card-and-fat-file-system) (17)
 - [Terminals (TDV2200 screen and keyboard)](#terminals-tdv2200-screen-and-keyboard) (27)
 - [FPGA board: azure-x930613](#fpga-board-azure-x930613) (5)
@@ -300,6 +300,7 @@ is on [HIERARCHY.md](HIERARCHY.md) (made from a yosys elaboration).
 | [ND120_LATCH](Shared/ndlib/doc/ND120_LATCH.md) | Component LATCH | `Shared/ndlib/LATCH.v` |
 | [ND38GHP](Shared/ndlib/doc/ND38GHP.md) | Component : ND38GHP  (3-to-8 decoder) | `Shared/ndlib/ND38GHP.v` |
 | [ND38GLP](Shared/ndlib/doc/ND38GLP.md) | Component : ND38GLP   (3-to-8 decoder) | `Shared/ndlib/ND38GLP.v` |
+| [ND_BUS_TERMINATOR](Shared/support/doc/ND_BUS_TERMINATOR.md) | ND-100 BUS LINE TERMINATOR (backplane) | `Shared/support/ND_BUS_TERMINATOR.v` |
 | [NOR_GATE](Shared/logisim/doc/NOR_GATE.md) | Logisim-evolution goes FPGA automatic generated Verilog code | `Shared/logisim/NOR_GATE.v` |
 | [NOR_GATE_3_INPUTS](Shared/logisim/doc/NOR_GATE_3_INPUTS.md) | Logisim-evolution goes FPGA automatic generated Verilog code | `Shared/logisim/NOR_GATE_3_INPUTS.v` |
 | [NOR_GATE_4_INPUTS](Shared/logisim/doc/NOR_GATE_4_INPUTS.md) | Logisim-evolution goes FPGA automatic generated Verilog code | `Shared/logisim/NOR_GATE_4_INPUTS.v` |
@@ -349,6 +350,7 @@ is on [HIERARCHY.md](HIERARCHY.md) (made from a yosys elaboration).
 | Module | What it is | Source |
 |---|---|---|
 | [ND_BUS_SLAVE](ND-BUS-DEVICES/BUS-IF/circuit/doc/ND_BUS_SLAVE.md) | ND-100 BUS SLAVE ADAPTER | `ND-BUS-DEVICES/BUS-IF/circuit/ND_BUS_SLAVE.v` |
+| [ND_BUS_TESTDEV](ND-BUS-DEVICES/BUS-TESTDEV/circuit/doc/ND_BUS_TESTDEV.md) | ND-BUS TEST DEVICE (simulation only) | `ND-BUS-DEVICES/BUS-TESTDEV/circuit/ND_BUS_TESTDEV.v` |
 | [ND_DMA_MASTER](ND-BUS-DEVICES/DMA/circuit/doc/ND_DMA_MASTER.md) | ND-100 DMA BUS MASTER | `ND-BUS-DEVICES/DMA/circuit/ND_DMA_MASTER.v` |
 | [ND_FLOPPY_DMA](ND-BUS-DEVICES/FLOPPY-DMA/circuit/doc/ND_FLOPPY_DMA.md) | - | `ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v` |
 | [ND_FLOPPY_PIO](ND-BUS-DEVICES/FLOPPY/circuit/doc/ND_FLOPPY_PIO.md) | ND-100 FLOPPY DISK CONTROLLER, PIO INTERFACE (3027 style) | `ND-BUS-DEVICES/FLOPPY/circuit/ND_FLOPPY_PIO.v` |

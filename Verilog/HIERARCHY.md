@@ -15,16 +15,16 @@ How to read the trees:
 
 | Top | Module | Elaborated | Our modules | Instances | Depth |
 |---|---|---|---|---|---|
-| [Simulation (Verilator)](#simulation-verilator) | `ND120_TOP` | yes | 261 | 2906 | 13 |
-| [Tang Nano 20K](#tang-nano-20k) | `ND120_TANG20K_TOP` | yes | 262 | 2904 | 13 |
-| [Nexys 4 DDR](#nexys-4-ddr) | `nd120_nexys4ddr_top` | yes | 288 | 2946 | 13 |
-| [MiSTer](#mister) | `emu` | yes | 277 | 2877 | 13 |
-| [MEGA65 R4 R5 R6](#mega65-r4-r5-r6) | `nd120_mega65_machine` | yes | 277 | 2880 | 13 |
-| [MEGA65 R3](#mega65-r3) | `nd120_mega65_machine` | yes | 277 | 2880 | 13 |
-| [Azure card X930613](#azure-card-x930613) | `nd120_azure_top` | yes | 260 | 2862 | 13 |
-| [QMTECH XC7A35T](#qmtech-xc7a35t) | `nd120_qmtech_top` | yes | 263 | 2914 | 13 |
-| [Basys3](#basys3) | `ND120_TOP` | yes | 244 | 2844 | 13 |
-| [Cmod A7-35T](#cmod-a7-35t) | `nd120_cmod_top` | yes | 245 | 2845 | 14 |
+| [Simulation (Verilator)](#simulation-verilator) | `ND120_TOP` | yes | 262 | 2912 | 13 |
+| [Tang Nano 20K](#tang-nano-20k) | `ND120_TANG20K_TOP` | yes | 263 | 2910 | 13 |
+| [Nexys 4 DDR](#nexys-4-ddr) | `nd120_nexys4ddr_top` | yes | 289 | 2952 | 13 |
+| [MiSTer](#mister) | `emu` | yes | 278 | 2883 | 13 |
+| [MEGA65 R4 R5 R6](#mega65-r4-r5-r6) | `nd120_mega65_machine` | yes | 278 | 2886 | 13 |
+| [MEGA65 R3](#mega65-r3) | `nd120_mega65_machine` | yes | 278 | 2886 | 13 |
+| [Azure card X930613](#azure-card-x930613) | `nd120_azure_top` | yes | 261 | 2868 | 13 |
+| [QMTECH XC7A35T](#qmtech-xc7a35t) | `nd120_qmtech_top` | yes | 264 | 2920 | 13 |
+| [Basys3](#basys3) | `ND120_TOP` | yes | 245 | 2850 | 13 |
+| [Cmod A7-35T](#cmod-a7-35t) | `nd120_cmod_top` | yes | 246 | 2851 | 14 |
 
 ## Simulation (Verilator)
 
@@ -34,7 +34,7 @@ Defines: `VERILATOR_SIM`, `FPGA_FF_MODE`, `ND_SDRAM_PACK16`, `ND120_VERILOG_DEVI
 
 The simulation models in `SD-FAT/sim/` are behavioural test models yosys cannot elaborate ($random, file I/O); they contain no module instances and were read as black boxes (their own port list, empty body).
 
-261 of our modules, 2906 module instances, 13 levels deep. Vendor parts: none.
+262 of our modules, 2912 module instances, 13 levels deep. Vendor parts: none.
 
 <ul class="hier">
 <li><details open><summary><a href="doc/ND120_TOP.md">ND120_TOP</a></summary>
@@ -66,6 +66,7 @@ The simulation models in `SD-FAT/sim/` are behavioural test models yosys cannot 
   <li>nds_mem_model (simulation model in <code>SD-FAT/sim/</code>, read as a black box) <code>MEM_STOR</code></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -993,7 +994,7 @@ The simulation models in `SD-FAT/sim/` are behavioural test models yosys cannot 
 
 Build: `Verilog/fpga/tang-nano-20k/Makefile` (the OSS yosys flow, default VARIANT=slow, CACHE=0); its file list is `nd120_tang20k.gprj`, the same list the Gowin build reads.
 
-262 of our modules, 2904 module instances, 13 levels deep. Vendor parts: `rPLL`.
+263 of our modules, 2910 module instances, 13 levels deep. Vendor parts: `rPLL`.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/tang-nano-20k/src/doc/ND120_TANG20K_TOP.md">ND120_TANG20K_TOP</a></summary>
@@ -1014,6 +1015,7 @@ Build: `Verilog/fpga/tang-nano-20k/Makefile` (the OSS yosys flow, default VARIAN
   </details></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -1071,7 +1073,7 @@ Build: `Verilog/fpga/nexys4ddr/build.tcl`, default arguments.
 
 Defines: `TARGET_NEXYS4DDR`, `FPGA_FF_MODE`, `MAIN_RAM_DDR2`, `ND120_N4DDR_MMCM_DIV=60.0`, `BOARD_CLK_FREQ=16666667`, `UART_BAUD_RATE=115200`, `SKIP_WCS_LOAD`, `ND120_PANEL_CLOCK`, `ND120_CONSOLE_VGA`, `ND120_CONSOLE_BAUD=115200`, `ND120_MIPS_TAP`.
 
-288 of our modules, 2946 module instances, 13 levels deep. Vendor parts: `BUFG`, `BUFGMUX_CTRL`, `MMCME2_BASE`, `ddr`.
+289 of our modules, 2952 module instances, 13 levels deep. Vendor parts: `BUFG`, `BUFGMUX_CTRL`, `MMCME2_BASE`, `ddr`.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/nexys4ddr/doc/nd120_nexys4ddr_top.md">nd120_nexys4ddr_top</a></summary>
@@ -1123,6 +1125,7 @@ Defines: `TARGET_NEXYS4DDR`, `FPGA_FF_MODE`, `MAIN_RAM_DDR2`, `ND120_N4DDR_MMCM_
   <li><a href="Terminals/rtl/doc/console_uart_tx.md">console_uart_tx</a> <code>CONSOLE_TX</code></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a name="h157"></a><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -1197,7 +1200,7 @@ The SystemVerilog top was read by the yosys slang plugin (yosys' own reader cann
 
 Not followed (framework): 3 file(s).
 
-277 of our modules, 2877 module instances, 13 levels deep. Vendor parts: `altera_pll`.
+278 of our modules, 2883 module instances, 13 levels deep. Vendor parts: `altera_pll`.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/mister/doc/emu.md">emu</a></summary>
@@ -1238,6 +1241,7 @@ Not followed (framework): 3 file(s).
   </details></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -1331,7 +1335,7 @@ Defines: `FPGA_FF_MODE`, `BOARD_CLK_FREQ=20000000`, `UART_BAUD_RATE=115200`, `SK
 
 Not followed (framework): 7 file(s).
 
-277 of our modules, 2880 module instances, 13 levels deep. Vendor parts: none.
+278 of our modules, 2886 module instances, 13 levels deep. Vendor parts: none.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/mega65/rtl/doc/nd120_mega65_machine.md">nd120_mega65_machine</a></summary>
@@ -1358,6 +1362,7 @@ Not followed (framework): 7 file(s).
   </details></li>
   <li><details open><summary><a name="h180"></a><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -1387,7 +1392,7 @@ Defines: `FPGA_FF_MODE`, `BOARD_CLK_FREQ=13333333`, `UART_BAUD_RATE=115200`, `SK
 
 Not followed (framework): 7 file(s).
 
-277 of our modules, 2880 module instances, 13 levels deep. Vendor parts: none.
+278 of our modules, 2886 module instances, 13 levels deep. Vendor parts: none.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/mega65/rtl/doc/nd120_mega65_machine.md">nd120_mega65_machine</a></summary>
@@ -1400,6 +1405,7 @@ Not followed (framework): 7 file(s).
   <li><a href="fpga/mega65/rtl/doc/nd_avalon_port.md">nd_avalon_port</a> <code>MEMPORT</code></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code> - same as <a href="#h157">above</a></li>
     <li><a href="ND-BUS-DEVICES/BUS-IF/circuit/doc/ND_BUS_SLAVE.md">ND_BUS_SLAVE</a> <code>gen_bus_slave.BUS_SLAVE</code></li>
@@ -1419,7 +1425,7 @@ Build: `Verilog/fpga/azure-x930613/nd120_azure.qsf` (which sources `files.qip`, 
 
 Defines: `FPGA_FF_MODE=1`, `BOARD_CLK_FREQ=20000000`, `UART_BAUD_RATE=115200`, `SKIP_WCS_LOAD=1`, `ND120_PANEL_CLOCK=1`, `ND120_MIPS_TAP=1`, `QUARTUS_RAM_INFER=1`, `QUARTUS_LATCH_RENAME=1`, `MAIN_RAM_BLOCKRAM=1`, `ND120_BLOCKRAM_ADDR_BITS=20`, `ND120_BLOCKRAM_BANK_SLOTS=1`, `ND120_ONBOARD_2MB=1`.
 
-260 of our modules, 2862 module instances, 13 levels deep. Vendor parts: `nd120_azure_pcie_ip`.
+261 of our modules, 2868 module instances, 13 levels deep. Vendor parts: `nd120_azure_pcie_ip`.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/azure-x930613/rtl/doc/nd120_azure_top.md">nd120_azure_top</a></summary>
@@ -1437,6 +1443,7 @@ Defines: `FPGA_FF_MODE=1`, `BOARD_CLK_FREQ=20000000`, `UART_BAUD_RATE=115200`, `
   <li><a href="fpga/azure-x930613/rtl/doc/nd_pcie_storage.md">nd_pcie_storage</a> <code>DISKS</code></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -1480,7 +1487,7 @@ Build: `Verilog/fpga/qmtech-a35t/build.tcl`, default arguments.
 
 Defines: `FPGA_FF_MODE`, `MAIN_RAM_SDRAM`, `ND_SDRAM_PACK16`, `ND_SDRAM_DQ16`, `ND_SDRAM_REFRESH_US=7`, `ND_STORAGE_NO_CACHE`, `ND_STORAGE_DISCS_UNCACHED`, `SDFAT_NO_LFN`, `ND120_PANEL_CLOCK`, `BOARD_CLK_FREQ=20000000`, `UART_BAUD_RATE=115200`, `SKIP_WCS_LOAD`.
 
-263 of our modules, 2914 module instances, 13 levels deep. Vendor parts: `BUFG`, `MMCME2_BASE`.
+264 of our modules, 2920 module instances, 13 levels deep. Vendor parts: `BUFG`, `MMCME2_BASE`.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/qmtech-a35t/rtl/doc/nd120_qmtech_top.md">nd120_qmtech_top</a></summary>
@@ -1514,7 +1521,7 @@ Build: `Verilog/fpga/basys3/vivado_build.tcl` with `full_synth`. Its file list i
 
 Defines: `FPGA_FF_MODE`, `SKIP_WCS_LOAD`, `MAIN_RAM_BLOCKRAM`, `BOARD_CLK_FREQ=16666667`, `UART_BAUD_RATE=9600`.
 
-244 of our modules, 2844 module instances, 13 levels deep. Vendor parts: `BUFG`, `MMCME2_BASE`.
+245 of our modules, 2850 module instances, 13 levels deep. Vendor parts: `BUFG`, `MMCME2_BASE`.
 
 <ul class="hier">
 <li><details open><summary><a name="h193"></a><a href="doc/ND120_TOP.md">ND120_TOP</a></summary>
@@ -1524,6 +1531,7 @@ Defines: `FPGA_FF_MODE`, `SKIP_WCS_LOAD`, `MAIN_RAM_BLOCKRAM`, `BOARD_CLK_FREQ=1
   <li><a href="Shared/support/doc/SevenSegDebug.md">SevenSegDebug</a> <code>SEVEN_SEG</code></li>
   <li><details open><summary><a href="doc/ND120_CORE.md">ND120_CORE</a> <code>CORE</code></summary>
   <ul>
+    <li><a href="Shared/support/doc/ND_BUS_TERMINATOR.md">ND_BUS_TERMINATOR</a> x6: <code>TERM_BIOXE</code>, <code>TERM_BINACK</code>, <code>TERM_BERROR</code>, <code>TERM_BDRY_TOUT</code>, <code>TERM_BDRY_CPU</code>, <code>TERM_RUN</code></li>
     <li><a href="Shared/support/doc/BACKWIRING_PROM.md">BACKWIRING_PROM</a> <code>BACKPLANE_INR_PROM</code></li>
     <li><details><summary><a href="CPU-BOARD-3202/circuit/doc/ND3202D.md">ND3202D</a> <code>CPU_BOARD</code></summary>
     <ul>
@@ -1546,7 +1554,7 @@ Build: `Verilog/fpga/cmod-a7-35t/build.tcl`, default arguments.
 
 Defines: `TARGET_CMOD_A7`, `FPGA_FF_MODE`, `MAIN_RAM_BLOCKRAM`, `BOARD_CLK_FREQ=27000000`, `UART_BAUD_RATE=115200`, `SKIP_WCS_LOAD`.
 
-245 of our modules, 2845 module instances, 14 levels deep. Vendor parts: `BUFG`, `MMCME2_BASE`.
+246 of our modules, 2851 module instances, 14 levels deep. Vendor parts: `BUFG`, `MMCME2_BASE`.
 
 <ul class="hier">
 <li><details open><summary><a href="fpga/cmod-a7-35t/doc/nd120_cmod_top.md">nd120_cmod_top</a></summary>

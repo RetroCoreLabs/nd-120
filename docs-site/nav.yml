@@ -242,7 +242,7 @@ nav:
           - "PAL_45001B": "Verilog/PAL/doc/PAL_45001B.md"
           - "PAL_45008B": "Verilog/PAL/doc/PAL_45008B.md"
           - "PAL_45009B": "Verilog/PAL/doc/PAL_45009B.md"
-      - "Shared chips and support logic (99)":
+      - "Shared chips and support logic (100)":
           - "A02": "Verilog/Shared/ndlib/doc/A02.md"
           - "Adder": "Verilog/Shared/logisim/doc/Adder.md"
           - "AM29833A": "Verilog/Shared/support/doc/AM29833A.md"
@@ -299,6 +299,7 @@ nav:
           - "ND120_LATCH": "Verilog/Shared/ndlib/doc/ND120_LATCH.md"
           - "ND38GHP": "Verilog/Shared/ndlib/doc/ND38GHP.md"
           - "ND38GLP": "Verilog/Shared/ndlib/doc/ND38GLP.md"
+          - "ND_BUS_TERMINATOR": "Verilog/Shared/support/doc/ND_BUS_TERMINATOR.md"
           - "NOR_GATE": "Verilog/Shared/logisim/doc/NOR_GATE.md"
           - "NOR_GATE_3_INPUTS": "Verilog/Shared/logisim/doc/NOR_GATE_3_INPUTS.md"
           - "NOR_GATE_4_INPUTS": "Verilog/Shared/logisim/doc/NOR_GATE_4_INPUTS.md"
@@ -342,8 +343,9 @@ nav:
           - "TTL_74648": "Verilog/Shared/support/doc/TTL_74648.md"
           - "XNOR_GATE_ONEHOT": "Verilog/Shared/logisim/doc/XNOR_GATE_ONEHOT.md"
           - "XOR_GATE_ONEHOT": "Verilog/Shared/logisim/doc/XOR_GATE_ONEHOT.md"
-      - "ND-bus devices (floppy, Winchester, tape) (7)":
+      - "ND-bus devices (floppy, Winchester, tape) (8)":
           - "ND_BUS_SLAVE": "Verilog/ND-BUS-DEVICES/BUS-IF/circuit/doc/ND_BUS_SLAVE.md"
+          - "ND_BUS_TESTDEV": "Verilog/ND-BUS-DEVICES/BUS-TESTDEV/circuit/doc/ND_BUS_TESTDEV.md"
           - "ND_DMA_MASTER": "Verilog/ND-BUS-DEVICES/DMA/circuit/doc/ND_DMA_MASTER.md"
           - "ND_FLOPPY_DMA": "Verilog/ND-BUS-DEVICES/FLOPPY-DMA/circuit/doc/ND_FLOPPY_DMA.md"
           - "ND_FLOPPY_PIO": "Verilog/ND-BUS-DEVICES/FLOPPY/circuit/doc/ND_FLOPPY_PIO.md"
@@ -493,6 +495,7 @@ nav:
       - "ND-120 SD/FAT reader slimming plan": "Verilog/docs/fat-reader-slimming-plan.md"
       - "ND-120 signal dictionary": "Verilog/docs/SIGNALS.md"
       - "ND-120 Verilog build options - the one reference": "Verilog/docs/build-defines.md"
+      - "ND-bus termination and pull-ups on the 3202D CPU board": "Verilog/docs/nd-bus-termination.md"
       - "nd100x device semantics - reference for the Verilog device port": "Verilog/docs/nd100x-device-semantics.md"
       - "nd_storage - multi-client storage facade specification": "Verilog/docs/nd-storage-interface-spec.md"
       - "nd_storage - RTL design and implementation plan": "Verilog/docs/nd-storage-design.md"
@@ -501,6 +504,7 @@ nav:
       - "Panel clock: MC68705U3 + MM58274 emulation (sheet 40)": "Verilog/docs/panel-clock-68705.md"
       - "Plan - cache and operator panel: what is left": "Verilog/docs/PLAN-cache-and-panel.md"
       - "PLAN - MiSTer storage: floppy, Winchester and paper tape from OSD-mounted files": "Verilog/docs/PLAN-mister-storage.md"
+      - "Plan: bus-cycle signal pictures made from test runs (WaveDrom)": "Verilog/docs/bus-waveform-docs-plan.md"
       - "Plan: eliminate all 47 unconstrained-clock warnings (17 rogue clock nets)": "Verilog/docs/plan-fix-unconstrained-clocks.md"
       - "Prerequisites: every tool this repo needs, how to install it, how it is used": "Verilog/docs/PREREQUISITES.md"
       - "Retracted claims": "Verilog/docs/RETRACTED.md"
@@ -512,6 +516,7 @@ nav:
       - "SKIP_WCS_LOAD \u2014 Preload the WCS and Skip the Microcode Load Phase": "Verilog/docs/skip-wcs-load.md"
       - "SOLVED - the WCS read was one clock too slow on the MiSTer": "Verilog/docs/mister-microcode-loop.md"
       - "The Back-Wiring PROM (installation number) \u2014 mechanism, and how to bake it into a bitstream": "Verilog/docs/backwiring-prom-installation-number.md"
+      - "The ND-100 bus interface of the 3202D CPU board (C plug)": "Verilog/docs/nd-bus-interface-3202d.md"
       - "The ND-120 cache: status, root causes and how to test it": "Verilog/docs/CACHE-STATUS.md"
       - "USB flash-drive storage for the ND-120 boards: feasibility, options, effort": "Verilog/docs/usb-storage-options.md"
       - "Worklog 2026-08-31 - VT100 terminal, keyboard, and the SC2661 overrun bug": "Verilog/docs/worklog-2026-08-31-vt100-terminal-uart-overrun.md"

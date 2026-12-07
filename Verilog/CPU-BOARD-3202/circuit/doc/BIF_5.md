@@ -94,33 +94,14 @@ Ronny Hansen
 | output | `1` | `BDAP_n` *(active low)* | Bus Data Present |
 | output | `1` | `BDRY50_n` *(active low)* | Bus Data Ready (Delayed 50ns) |
 | output | `1` | `BDRY_n` *(active low)* | Bus Data Ready |
-| output | `1` | `BERROR_n` *(active low)* | Bus Error |
-| output | `1` | `BINACK_n` *(active low)* | Bus Input Acknowledge |
-| output | `1` | `BINPUT_n` *(active low)* | Bus Input |
-| output | `1` | `BIOXE_n` *(active low)* | Bus IOX Enabled |
-| output | `1` | `BMEM_n` *(active low)* | Bus MEM enabled |
-| output | `1` | `BREF_n` *(active low)* | Bus Refresh |
-| output | `1` | `CGNTCACT_n` *(active low)* | Combined CPU Grant/Active signal |
-| output | `1` | `DAP_n` *(active low)* | Data Present |
-| output | `1` | `DBAPR` | Data Bus Address Present |
-| output | `1` | `GNT_n` *(active low)* | Grant |
-| output | `1` | `IOXERR_n` *(active low)* | IOX Error |
-| output | `1` | `MOR_n` *(active low)* | Memory Error |
-| output | `1` | `MR_n` *(active low)* | Master Reset |
-| output | `1` | `OUTGRANT_n` *(active low)* | Bus OUTGRANT |
-| output | `1` | `OUTIDENT_n` *(active low)* | Bus OUTIDENT |
-| output | `1` | `PARERR_n` *(active low)* | Parity Error |
-| output | `1` | `REF_n` *(active low)* | Refresh |
-| output | `1` | `RERR_n` *(active low)* | Refresh Error |
-| output | `1` | `SEMRQ50_n` *(active low)* | Semaphore Request (Delayed 50ns) |
-| output | `1` | `SEMRQ_n` *(active low)* | Semaphore Request |
+| output | `1` | `BDRY_OE` | BDRY~ output enable (74F241 3A, sheet 7 |
 
 ## Verilog source
 
 [`Verilog/CPU-BOARD-3202/circuit/BIF_5.v`](https://github.com/RetroCoreLabs/nd-120/blob/main/Verilog/CPU-BOARD-3202/circuit/BIF_5.v) on GitHub.
 
 <details markdown="1">
-<summary>Show the Verilog of BIF_5 (435 lines)</summary>
+<summary>Show the Verilog of BIF_5 (451 lines)</summary>
 
 ```verilog
 /**************************************************************************
@@ -203,10 +184,14 @@ module BIF_5 (
     output BDAP_n,    //! Bus Data Present
     output BDRY50_n,  //! Bus Data Ready (Delayed 50ns)
     output BDRY_n,    //! Bus Data Ready
+    output BDRY_OE,   //! BDRY~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output BERROR_n,  //! Bus Error
+    output BERROR_OE, //! BERROR~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output BINACK_n,  //! Bus Input Acknowledge
+    output BINACK_OE, //! BINACK~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output BINPUT_n,  //! Bus Input
     output BIOXE_n,   //! Bus IOX Enabled
+    output BIOXE_OE,  //! BIOXE~ output enable (74F241 3A, sheet 7); 0 = let go to the backplane terminator
     output BMEM_n,    //! Bus MEM enabled
     output BREF_n,    //! Bus Refresh
 
@@ -251,15 +236,19 @@ module BIF_5 (
   wire        s_bdap_n;
   wire        s_bdap50_n;
   wire        s_bdry_n;
+  wire        s_bdry_oe;
   wire        s_bdry25_n;
   wire        s_bdry50_n;
   wire        s_berror_n;
+  wire        s_berror_oe;
   wire        s_bgnt_n;
   wire        s_bgnt50_n;
   wire        s_binack_n;
+  wire        s_binack_oe;
   wire        s_binput_n;
   wire        s_binput50_n;
   wire        s_bioxe_n;
+  wire        s_bioxe_oe;
   wire        s_bmem_n;
   wire        s_bref_n;
   wire        s_cact_n;
@@ -379,11 +368,15 @@ module BIF_5 (
   assign BDAP_n               = s_bdap_n;
   assign BDAP50_n             = s_bdap50_n;
   assign BDRY_n               = s_bdry_n;
+  assign BDRY_OE              = s_bdry_oe;
   assign BDRY50_n             = s_bdry50_n;
   assign BERROR_n             = s_berror_n;
+  assign BERROR_OE            = s_berror_oe;
   assign BINACK_n             = s_binack_n;
+  assign BINACK_OE            = s_binack_oe;
   assign BINPUT_n             = s_binput_n;
   assign BIOXE_n              = s_bioxe_n;
+  assign BIOXE_OE             = s_bioxe_oe;
   assign BMEM_n               = s_bmem_n;
   assign BREF_n               = s_bref_n;
   assign CGNTCACT_n           = s_cgntcact_n;
@@ -496,10 +489,14 @@ module BIF_5 (
       .BDRY25_n  (s_bdry25_n),    // Bus Data Ready (25ns delayed)
       .BDRY50_n  (s_bdry50_n),    // Bus Data Ready (50ns delayed)
       .BDRY_n    (s_bdry_n),      // Bus Data Ready
+      .BDRY_OE   (s_bdry_oe),     // BDRY~ output enable
       .BERROR_n  (s_berror_n),    // Bus Error
+      .BERROR_OE (s_berror_oe),   // BERROR~ output enable
       .BINACK_n  (s_binack_n),    // Bus Input Acknowledge
+      .BINACK_OE (s_binack_oe),   // BINACK~ output enable
       .BINPUT_n  (s_binput_n),    // Bus Input
       .BIOXE_n   (s_bioxe_n),     // Bus I/O Execute
+      .BIOXE_OE  (s_bioxe_oe),    // BIOXE~ output enable
       .BMEM_n    (s_bmem_n),      // Bus MEMory Reference
       .BREF_n    (s_bref_n),      // Bus Refresh
       .DAP_n     (s_dap_n),       // Data Present
