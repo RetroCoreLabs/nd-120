@@ -181,7 +181,8 @@ module nd120_console_mega65 #(
       .shift_active(),
       .ctrl_active (),
       .caps_active (),
-      .alt_active  ()
+      .alt_active  (),
+      .numlock_active()
   );
 
   key_tdv2200 KEYEXP (

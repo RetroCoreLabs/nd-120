@@ -69,6 +69,9 @@ SET2 = {
     "Q": [(0x15, 0)], "R": [(0x2D, 0)], "S": [(0x1B, 0)], "T": [(0x2C, 0)],
     "U": [(0x3C, 0)], "V": [(0x2A, 0)], "W": [(0x1D, 0)], "X": [(0x22, 0)],
     "Y": [(0x35, 0)], "Z": [(0x1A, 0)],
+    # The keypad, no E0: these run with Num Lock ON, the state the core's
+    # ps2_decoder_tdv.v starts in, so they send the 4580 keypad digits the
+    # spec expects. With Num Lock off the same codes are arrows (2026-12-07).
     "NumPad0": [(0x70, 0)], "NumPad1": [(0x69, 0)], "NumPad2": [(0x72, 0)],
     "NumPad3": [(0x7A, 0)], "NumPad4": [(0x6B, 0)], "NumPad5": [(0x73, 0)],
     "NumPad6": [(0x74, 0)], "NumPad7": [(0x6C, 0)], "NumPad8": [(0x75, 0)],

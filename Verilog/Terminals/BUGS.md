@@ -16,29 +16,25 @@ Result on 07-DEC-2026:
 
 | File | Cases | Pass | Fail |
 |---|---|---|---|
-| keys.json (through pc-keymap.json) | 1372 | 1336 | 36 |
+| keys.json (through pc-keymap.json) | 1372 | 1372 | 0 |
 | host-sequences.json | 653 | 563 | 90 |
 
 The causes below are what the failure lines show (spec value against core
 value). Where a line says GUESS, the mechanism on the real terminal has not
 been read or measured; only the bytes in the spec are known.
 
-### T1.1 - keypad 8, 2 and 4 send arrows (36 key cases) - NEEDS A DECISION
+### T1.1 - keypad 8, 2 and 4 send arrows - FIXED 07-DEC-2026
 
-The owner's PC map puts the PC keypad on the 4580 keypad (spec pc-keymap.json
-NumPad2 = B52, NumPad4 = C51, NumPad8 = D52). Their PS/2 codes without the E0
-prefix (72, 6B, 75) are the codes the Nexys 4 DDR's USB-to-PS/2 bridge sends
-for the Down, Left and Up ARROWS, because it drops E0 for those three keys
-(measured on the board 01/02-SEP-2026, `rtl/ps2_ascii_table_tdv.v`). The core
-keeps them as arrows so the Nexys arrows work; so the keypad 8, 2 and 4 send
-1C, 0B and 08 instead of 38, 32 and 34 on every board.
-
-Fixing it on every board but the Nexys needs a per-board setting; on the
-Nexys the two keys cannot be told apart at all. That choice is the owner's.
-
-Cases: every `NumPad2:B52:*`, `NumPad4:C51:*` and `NumPad8:D52:*` case,
-states A and B, modifiers plain, shift, ctrl, ctrl+shift, lock, caps
-(3 keys x 2 states x 6 = 36).
+Owner's decision 2026-12-07: the keypad follows PC Num Lock. Num Lock on
+(the start state, chosen because the spec's keypad cases are the digits and a
+PC starts with Num Lock on) sends the 4580 keypad digits; Num Lock off makes
+the keypad the PC's arrows, Home, End, Insert, Delete, Page Up and Page Down
+(`rtl/ps2_decoder_tdv.v`, `rtl/ps2_ascii_table_tdv.v`). The E0 arrow keys stay
+arrows. On the Nexys 4 DDR the Up, Down and Left arrows arrive without E0
+(measured on the board 01/02-SEP-2026, recorded in `rtl/ps2_ascii_table_tdv.v`;
+Digilent's reference manual does not mention it), so there they follow Num
+Lock too. The keyboard's Num Lock LED is not driven: the PS/2 receiver has no
+host-to-keyboard sender. All 36 keypad cases pass.
 
 ### T1.2 - the 9 S attribute codes from SGR (8 host cases)
 

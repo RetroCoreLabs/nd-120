@@ -174,7 +174,8 @@ module ps2_keyboard_tdv #(
       .shift_active(),
       .ctrl_active (),
       .caps_active (),
-      .alt_active  ()
+      .alt_active  (),
+      .numlock_active()
   );
 
 endmodule

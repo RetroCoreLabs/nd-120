@@ -59,6 +59,11 @@ module ps2_ascii_table_tdv (
     //! what they send plain.
     input  wire       lock,
 
+    //! PC Num Lock (owner's decision 2026-12-07). 1 = the keypad without E0
+    //! sends the 4580 keypad digits (spec keys.json); 0 = it acts as the PC's
+    //! arrows, Home, End, Insert, Delete, Page Up and Page Down.
+    input  wire       numlock,
+
     //! Typewriter keys: the character with and without Shift. 0x00 = this
     //! scancode is not a typewriter key.
     output wire [7:0] unshifted,
@@ -134,6 +139,9 @@ module ps2_ascii_table_tdv (
   localparam [5:0] K_NP9   = 6'd52;  // D53
   localparam [5:0] K_NPMIN = 6'd53;  // C54 keypad -
   localparam [5:0] K_NPDOT = 6'd54;  // A53 keypad .
+  localparam [5:0] K_NP2   = 6'd55;  // B52 keypad 2
+  localparam [5:0] K_NP4   = 6'd56;  // C51 keypad 4
+  localparam [5:0] K_NP8   = 6'd57;  // D52 keypad 8
 
   localparam [7:0] S000 = 8'hE0;  //! marker for the three bytes "000" (F5, mode Off)
   localparam [7:0] S00  = 8'hE1;  //! marker for the two bytes "00" (F6, mode Off)
@@ -204,10 +212,13 @@ module ps2_ascii_table_tdv (
         // CAPS, in both modes; nothing with Ctrl (spec keys.json, flags 07).
         K_NP0:   key_code = ct ? 8'h00 : 8'h30;
         K_NP1:   key_code = ct ? 8'h00 : 8'h31;
+        K_NP2:   key_code = ct ? 8'h00 : 8'h32;
         K_NP3:   key_code = ct ? 8'h00 : 8'h33;
+        K_NP4:   key_code = ct ? 8'h00 : 8'h34;
         K_NP5:   key_code = ct ? 8'h00 : 8'h35;
         K_NP6:   key_code = ct ? 8'h00 : 8'h36;
         K_NP7:   key_code = ct ? 8'h00 : 8'h37;
+        K_NP8:   key_code = ct ? 8'h00 : 8'h38;
         K_NP9:   key_code = ct ? 8'h00 : 8'h39;
         K_NPMIN: key_code = ct ? 8'h00 : 8'h2D;
         K_NPDOT: key_code = ct ? 8'h00 : 8'h2E;
@@ -303,27 +314,31 @@ module ps2_ascii_table_tdv (
   // reaches the 4580's F1-F8 now (their entries in key_code stay). SKRIV
   // and ANGRE are still on Alt+P and Alt+A.
   //
-  // The numeric pad without E0 = the 4580's pad (A51 ...), except 8, 2 and 4:
-  // see the Nexys note below - those three codes stay arrows, so the pad 8,
-  // 2 and 4 do NOT send their digits (Verilog/Terminals/BUGS.md).
+  // The numeric pad without E0 follows Num Lock (owner's decision
+  // 2026-12-07). Num Lock on: the 4580's pad (A51 ...), every digit
+  // including 8, 2 and 4 (spec keys.json). Num Lock off: the pad keys are
+  // what a PC makes of them - the same TDV keys as the E0 arrows, Home, End,
+  // Insert, Delete, Page Up and Page Down (s_ext_id of the same scancode);
+  // pad 5 and pad - keep their digit/minus, as a PC has no other meaning
+  // for them. Keypad Enter always has E0.
   //
   // Up/Down/Left without E0 (75/72/6B): measured live on the Nexys 4 DDR
   // 01/02-SEP-2026 via the 7-seg scancode tap (nd120_nexys4ddr_top.v sw[5]):
   // its onboard USB-to-PS/2 bridge DROPS THE E0 PREFIX for the Up, Down and
   // Left arrows (Right keeps it) - a documented Digilent quirk (forum
   // .digilent.com topic 16515). A PC reading the same keyboard sees proper
-  // extended keys. These map to the same TDV arrow keys, so the bytes sent
-  // are exactly those of the real arrows. The cost: the keypad 8, 2 and 4
-  // (same scancodes without E0) also act as arrows; no keypad digits are
-  // mapped. (An earlier note said Left came back as 0x66, Backspace's code -
+  // extended keys. On the Nexys those three arrows therefore arrive exactly
+  // as the keypad 8, 2 and 4 and FOLLOW NUM LOCK too: with Num Lock on they
+  // send 8, 2 and 4. Until 07-DEC-2026 the bare codes were always arrows and
+  // the pad 8, 2 and 4 never sent their digits. (An earlier note said Left came back as 0x66, Backspace's code -
   // that was a 6B/66 misread on the 7-seg, corrected 02-SEP-2026.)
   //--------------------------------------------------------------------------
 
   always @(*) begin
     case (code)
-      8'h75:   s_main_id = K_UP;     // Nexys bridge, see above
-      8'h72:   s_main_id = K_DOWN;   // Nexys bridge
-      8'h6B:   s_main_id = K_LEFT;   // Nexys bridge
+      8'h75:   s_main_id = numlock ? K_NP8 : K_UP;     // keypad 8 (Nexys: also Up)
+      8'h72:   s_main_id = numlock ? K_NP2 : K_DOWN;   // keypad 2 (Nexys: also Down)
+      8'h6B:   s_main_id = numlock ? K_NP4 : K_LEFT;   // keypad 4 (Nexys: also Left)
       8'h66:   s_main_id = K_LEFT;   // Backspace
       8'h0D:   s_main_id = K_TAB;    // Tab
       8'h76:   s_main_id = K_ESC;    // Esc
@@ -339,15 +354,15 @@ module ps2_ascii_table_tdv (
       8'h09:   s_main_id = K_FUNK;   // F10
       8'h78:   s_main_id = K_HJELP;  // F11
       8'h07:   s_main_id = K_SLUTT;  // F12
-      8'h70:   s_main_id = K_NP0;    // keypad 0
-      8'h69:   s_main_id = K_NP1;    // keypad 1
-      8'h7A:   s_main_id = K_NP3;    // keypad 3
-      8'h73:   s_main_id = K_NP5;    // keypad 5
-      8'h74:   s_main_id = K_NP6;    // keypad 6
-      8'h6C:   s_main_id = K_NP7;    // keypad 7
-      8'h7D:   s_main_id = K_NP9;    // keypad 9
-      8'h7B:   s_main_id = K_NPMIN;  // keypad -
-      8'h71:   s_main_id = K_NPDOT;  // keypad .
+      8'h70:   s_main_id = numlock ? K_NP0   : K_INNS;   // keypad 0 / Insert
+      8'h69:   s_main_id = numlock ? K_NP1   : K_SLUTT;  // keypad 1 / End
+      8'h7A:   s_main_id = numlock ? K_NP3   : K_ROLLD;  // keypad 3 / Page Down
+      8'h73:   s_main_id = K_NP5;                        // keypad 5
+      8'h74:   s_main_id = numlock ? K_NP6   : K_RIGHT;  // keypad 6 / Right
+      8'h6C:   s_main_id = numlock ? K_NP7   : K_HOME;   // keypad 7 / Home
+      8'h7D:   s_main_id = numlock ? K_NP9   : K_ROLLU;  // keypad 9 / Page Up
+      8'h7B:   s_main_id = K_NPMIN;                      // keypad -
+      8'h71:   s_main_id = numlock ? K_NPDOT : K_DEL;    // keypad . / Delete
       default: s_main_id = K_NONE;
     endcase
   end

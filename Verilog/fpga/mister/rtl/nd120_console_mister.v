@@ -167,7 +167,8 @@ module nd120_console_mister #(
       .shift_active(),
       .ctrl_active (),
       .caps_active (),
-      .alt_active  ()
+      .alt_active  (),
+      .numlock_active()
   );
 
   //! Marker expander. A TDV function/cursor key leaves the table above as a

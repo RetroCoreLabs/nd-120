@@ -46,7 +46,12 @@ module ps2_decoder_tdv (
     output wire shift_active,
     output wire ctrl_active,
     output wire caps_active,
-    output wire alt_active
+    output wire alt_active,
+    //! PC Num Lock. Toggled by the Num Lock key (77, no E0); starts ON. A
+    //! board may light a lamp with it. The keyboard's own Num Lock LED is
+    //! not driven: ps2_keyboard_tdv.v only receives, it has no host-to-
+    //! keyboard sender for the ED command.
+    output wire numlock_active
 );
 
   localparam [7:0] SC_LSHIFT = 8'h12;
@@ -61,8 +66,16 @@ module ps2_decoder_tdv (
   //! LOCK latches Shift and sends nothing; a Shift key going down releases
   //! it (spec keys.json specialKeys C0, 4580 ROM L0197 / L018D).
   localparam [7:0] SC_SCROLL = 8'h7E;
+  //! Num Lock: the keypad sends digits (on) or acts as arrows (off) - owner's
+  //! decision 2026-12-07, see ps2_ascii_table_tdv.v. STARTS ON: the spec's
+  //! keypad cases (keys.json) are the 4580 digits, and a PC boots with Num
+  //! Lock on too. Choice, not a measurement of anything.
+  localparam [7:0] SC_NUMLOCK = 8'h77;
 
   reg s_lshift, s_rshift, s_ctrl, s_caps, s_lalt, s_ralt, s_lock;
+  reg s_numlock;
+
+  assign numlock_active = s_numlock;
 
   assign shift_active = s_lshift | s_rshift;
   assign ctrl_active  = s_ctrl;
@@ -85,6 +98,7 @@ module ps2_decoder_tdv (
       .ctrl       (s_ctrl),
       .ext_ctrl   (ext_ctrl),
       .lock       (s_lock),
+      .numlock    (s_numlock),
       .unshifted  (s_ascii_unshifted),
       .shifted    (s_ascii_shifted),
       .main_is_key(s_main_is_key),
@@ -125,6 +139,7 @@ module ps2_decoder_tdv (
       s_lalt      <= 1'b0;
       s_ralt      <= 1'b0;
       s_lock      <= 1'b0;
+      s_numlock   <= 1'b1;
       ascii_valid <= 1'b0;
       ascii_data  <= 8'h00;
     end else begin
@@ -141,6 +156,7 @@ module ps2_decoder_tdv (
             if (!code_release) s_lock <= 1'b0;
           end
           SC_SCROLL: if (!code_release && !code_extended) s_lock <= 1'b1;
+          SC_NUMLOCK: if (!code_release && !code_extended) s_numlock <= !s_numlock;
           SC_CTRL:   s_ctrl   <= !code_release;
           SC_CAPS:   if (!code_release) s_caps <= !s_caps;
           SC_ALT: if (code_extended) s_ralt <= !code_release;

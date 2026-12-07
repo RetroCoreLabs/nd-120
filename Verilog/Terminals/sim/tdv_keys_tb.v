@@ -58,7 +58,8 @@ module tdv_keys_tb;
       .shift_active (),
       .ctrl_active  (),
       .caps_active  (),
-      .alt_active   ()
+      .alt_active   (),
+      .numlock_active()
   );
 
   //! A modelled UART: busy for 40 clocks after each byte (key_tdv2200_tb.v).
@@ -239,11 +240,33 @@ module tdv_keys_tb;
     same_key(8'h6C, 1'b1, 8'h1D, "Home = B48 1D");
     same_key(8'h71, 1'b1, 8'h7F, "Delete = E14 7F");
     same_key(8'h66, 1'b0, 8'h08, "Backspace = B47 left arrow 08");
-    // The Nexys USB bridge drops E0 on Up/Down/Left: the bare codes must
-    // send the same arrow bytes.
-    same_key(8'h75, 1'b0, 8'h1C, "bare 75 (Nexys bridge Up) = 1C");
-    same_key(8'h72, 1'b0, 8'h0B, "bare 72 (Nexys bridge Down) = 0B");
-    same_key(8'h6B, 1'b0, 8'h08, "bare 6B (Nexys bridge Left) = 08");
+    // The keypad follows Num Lock (owner's decision 2026-12-07). Num Lock
+    // starts ON: the bare codes 75/72/6B are the keypad 8, 2 and 4 and send
+    // their digits (spec keys.json D52, B52, C51), nothing with Ctrl. The
+    // Nexys USB bridge drops E0 on Up/Down/Left, so there those arrows
+    // follow Num Lock as well.
+    tap(NONE, 8'h75, 1'b0, {40'h0, 8'h38}, 1, "Num Lock on: keypad 8 = 38");
+    tap(NONE, 8'h72, 1'b0, {40'h0, 8'h32}, 1, "Num Lock on: keypad 2 = 32");
+    tap(NONE, 8'h6B, 1'b0, {40'h0, 8'h34}, 1, "Num Lock on: keypad 4 = 34");
+    tap(SH,   8'h75, 1'b0, {40'h0, 8'h38}, 1, "Num Lock on: Shift+keypad 8 = 38");
+    tap(CT,   8'h75, 1'b0, 48'h0, 0, "Num Lock on: Ctrl+keypad 8 = nothing");
+    tap(NONE, 8'h74, 1'b0, {40'h0, 8'h36}, 1, "Num Lock on: keypad 6 = 36");
+    // The E0 arrows do not follow Num Lock.
+    tap(NONE, 8'h75, 1'b1, {40'h0, 8'h1C}, 1, "Num Lock on: E0 Up = 1C");
+    // Num Lock off (press and release 77): the pad is the PC's arrows etc.
+    ev(8'h77, 1'b0, 1'b0);
+    ev(8'h77, 1'b0, 1'b1);
+    same_key(8'h75, 1'b0, 8'h1C, "Num Lock off: keypad 8 / bare 75 = Up 1C");
+    same_key(8'h72, 1'b0, 8'h0B, "Num Lock off: keypad 2 / bare 72 = Down 0B");
+    same_key(8'h6B, 1'b0, 8'h08, "Num Lock off: keypad 4 / bare 6B = Left 08");
+    same_key(8'h74, 1'b0, 8'h18, "Num Lock off: keypad 6 = Right 18");
+    same_key(8'h6C, 1'b0, 8'h1D, "Num Lock off: keypad 7 = Home 1D");
+    same_key(8'h71, 1'b0, 8'h7F, "Num Lock off: keypad . = Delete 7F");
+    tap(NONE, 8'h73, 1'b0, {40'h0, 8'h35}, 1, "Num Lock off: keypad 5 stays 35");
+    // Back on.
+    ev(8'h77, 1'b0, 1'b0);
+    ev(8'h77, 1'b0, 1'b1);
+    tap(NONE, 8'h75, 1'b0, {40'h0, 8'h38}, 1, "Num Lock on again: keypad 8 = 38");
 
     //------------------------------------------------------------------
     // Keys with the common pattern.

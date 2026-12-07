@@ -57,7 +57,8 @@ module tdv_spec_keys_tb;
       .shift_active (),
       .ctrl_active  (),
       .caps_active  (),
-      .alt_active   ()
+      .alt_active   (),
+      .numlock_active()
   );
 
   //! A modelled UART: busy for 40 clocks after each byte (as tdv_keys_tb.v).
