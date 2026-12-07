@@ -76,7 +76,7 @@ module nd120_console_mister #(
     input wire        layout_no,
 
     //! The TDV 2200's set-up switch Extended Control Mode, from the OSD
-    //! (nd120.sv, status[10]): 0 = Off (the factory setting), 1 = On. Drives
+    //! (nd120.sv, inverted status[10]): 1 = On (the default), 0 = Off. Drives
     //! the keyboard decoder (what the special keys send) and the screen
     //! controller (whether ESC [ starts a sequence) from one bit.
     input wire        ext_ctrl,

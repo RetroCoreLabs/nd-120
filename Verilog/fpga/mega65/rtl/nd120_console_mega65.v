@@ -74,12 +74,13 @@ module nd120_console_mega65 #(
     //! both shows every character twice.
     parameter LOCAL_ECHO = 1,
 
-    //! The TDV 2200's set-up switch Extended Control Mode: 0 = Off (the
-    //! factory setting), 1 = On. Off: the special keys send one byte and
+    //! The TDV 2200's set-up switch Extended Control Mode: 1 = On (the
+    //! default, owner's decision 2026-12-07 - PED/LED at type 93 need it),
+    //! 0 = Off (TDV 2115 compatibility, the real terminal's factory setting). Off: the special keys send one byte and
     //! ESC [ from the host is printed; On: the keys send ESC [ nn _ and CSI
     //! sequences work. A build-time setting here: the MEGA65 framework's
     //! on-screen menu has no item for it yet.
-    parameter EXT_CTRL = 0
+    parameter EXT_CTRL = 1
 ) (
     input wire clk,    //! the console clock = the pixel clock, 25.197 MHz for 640x480@60 (clk.vhd)
     input wire rst_n,  //! async reset, active low, release synchronised to clk

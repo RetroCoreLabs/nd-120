@@ -62,8 +62,8 @@ module nd120_console_mega65_tb;
   nd120_console_mega65 #(
       .FONT_FILE ("../../../Terminals/font/font8x16.hex"),
       .LOCAL_ECHO(1),
-      //! Extended Control On: the SLUTT checks below expect ESC [ 48 _,
-      //! which SLUTT sends only with the mode On (Off: nothing).
+      //! Extended Control On (also the default): the SLUTT checks below
+      //! expect ESC [ 48 _, which SLUTT sends only with the mode On.
       .EXT_CTRL  (1)
   ) DUT (
       .clk  (clk),

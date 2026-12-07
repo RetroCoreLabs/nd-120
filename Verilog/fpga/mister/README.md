@@ -44,7 +44,7 @@ Shipping configuration of that build (stamp `e5bdea5+`):
 | Cache | off |
 | Console | TDV2200, on the MiSTer's own screen + keyboard; also on the HPS `/dev/ttyS1` at 115200 7E1 (7 data bits, even parity, 1 stop bit) |
 | Storage | floppy 0/1, Winchester 0/1, paper tape - mounted from the OSD |
-| TDV Extended Control | OSD item, Off (default, as the real terminal from the factory) / On - Off: special keys send one byte and host `ESC [` is printed; On: keys send `ESC [ nn _` and CSI works. Turn it On for SINTRAN PED/LED at type 93. See `Verilog/Terminals/README.md` |
+| TDV Extended Control | OSD item, On (default) / Off - On: keys send `ESC [ nn _` and CSI works, what SINTRAN PED/LED at type 93 need; Off (TDV 2115 compatibility, the real terminal's factory setting): special keys send one byte and host `ESC [` is printed. See `Verilog/Terminals/README.md` |
 | `output_files/nd120.rbf` | 3,173,376 bytes |
 
 Confirmed working on the board: boot to OPCOM, SINTRAN boot from a mounted

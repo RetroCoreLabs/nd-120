@@ -55,7 +55,7 @@ module nd120_nexys4ddr_top (
     input wire cpu_resetn,  // C12, red CPU RESET button (ACTIVE LOW)
     input wire btnc,        // N17, centre button
 
-    input  wire [15:0] sw,  // [0] 7-seg source  [1] US/Norwegian  [3] operator panel  [4] cache OFF  [7] console 9600 baud  [8] TDV Extended Control Mode
+    input  wire [15:0] sw,  // [0] 7-seg source  [1] US/Norwegian  [3] operator panel  [4] cache OFF  [7] console 9600 baud  [8] TDV Extended Control Mode OFF
     input  wire        uart_txd_in,   // C4, PC -> FPGA
     output wire        uart_rxd_out,  // D4, FPGA -> PC
 
@@ -537,8 +537,10 @@ module nd120_nexys4ddr_top (
   always @(posedge clk_pix) s_layout_sync <= {s_layout_sync[0], sw[1]};
   wire s_layout_no = s_layout_sync[1];
 
-  //! sw[8] = the TDV 2200's set-up switch Extended Control Mode: DOWN = Off
-  //! (the factory setting), UP = On. Off: the special keys send one byte
+  //! sw[8] = the TDV 2200's set-up switch Extended Control Mode, INVERTED so
+  //! the switch's resting position gives the default On (owner's decision
+  //! 2026-12-07: Off is TDV 2115 compatibility, and PED/LED at type 93 need
+  //! On): DOWN = On, UP = Off. Off: the special keys send one byte
   //! (STRYK 04, F1 1E ...) and ESC [ from the host is printed, not obeyed;
   //! On: the keys send ESC [ nn _ and CSI sequences work (RetroCore
   //! tdv2200-9s-hardware-facts.md). ONE bit drives the keyboard decoder and
@@ -546,7 +548,7 @@ module nd120_nexys4ddr_top (
   //! the VT100 build ignores it.
   reg [1:0] s_ext_ctrl_sync = 2'b00;
   always @(posedge clk_pix) s_ext_ctrl_sync <= {s_ext_ctrl_sync[0], sw[8]};
-  wire s_ext_ctrl = s_ext_ctrl_sync[1];
+  wire s_ext_ctrl = !s_ext_ctrl_sync[1];  // sw[8] down (0) = On
 
   // --- machine -> screen ---------------------------------------------------
   // Deserialize the console line the machine is already driving. Tapping the

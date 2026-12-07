@@ -72,7 +72,7 @@ module console_burst_tb;
       .rst_n(rst_n),
       .ps2_key(11'd0),
       .layout_no(1'b0),
-      .ext_ctrl (1'b0),   //! TDV Extended Control Off, the OSD default
+      .ext_ctrl (1'b1),   //! TDV Extended Control On, the OSD default
       .cpu_byte_valid(cpu_byte_valid),
       .cpu_byte_data (cpu_byte_data),
       .cpu_byte_ready(cpu_ready),

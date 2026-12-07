@@ -79,10 +79,11 @@ both modes"), measured on the real firmware with each key's own ROM code.
 ### The setting
 
 **Extended Control Mode** is the terminal's own set-up switch (Function
-Switches page). Here it is a board setting, **Off by default** as from the
-factory:
+Switches page). Here it is a board setting, **On by default** (owner's
+decision 2026-12-07): Off is TDV 2115 compatibility, and PED/LED at type 93
+need On. (The real terminal leaves the factory with it Off.)
 
-| | Off (default) | On |
+| | Off | On (default) |
 |---|---|---|
 | Special keys | one byte: STRYK `04`, ANGRE `15`, F1 `1E` ... (some send nothing) | `ESC [ nn _`, Shift `nn+1` |
 | `ESC [` from the host | NOT a sequence start: stored as one cell (character 02, attribute 40) and the rest printed, as the real 9 S does | CSI sequences work |
@@ -92,13 +93,13 @@ One bit drives both the keyboard and the screen. Where to set it:
 
 | Board | Setting | Help |
 |---|---|---|
-| Nexys 4 DDR | slide switch `sw[8]` (down = Off) | `fpga/nexys4ddr/README.md`, switch table |
-| MiSTer | OSD item "TDV Extended Control" Off / On (`status[10]`) | the OSD itself |
-| MEGA65 | build parameter `EXT_CTRL` of `nd120_console_mega65` (0 = Off) - no menu item yet | this README |
+| Nexys 4 DDR | slide switch `sw[8]`, inverted: down = On, up = Off | `fpga/nexys4ddr/README.md`, switch table |
+| MiSTer | OSD item "TDV Extended Control" On / Off (`status[10]`, 0 = On) | the OSD itself |
+| MEGA65 | build parameter `EXT_CTRL` of `nd120_console_mega65` (1 = On, the default) - no menu item yet | this README |
 
 **Note for SINTRAN's PED/LED at terminal type 93:** they send CSI sequences
-(`ESC[001;001H`, `ESC[2J`). With the factory setting Off the real terminal
-prints those, and so does this one; turn the setting On for them. Programs
+(`ESC[001;001H`, `ESC[2J`). With the setting Off the real terminal prints
+those, and so does this one; that is why the default here is On. Programs
 such as NOTIS-WP switch the real terminal On themselves - the host switching
 it (`CSI 66 l`, `ESC Q` with Graphic Rendition SGR) is not modelled.
 
