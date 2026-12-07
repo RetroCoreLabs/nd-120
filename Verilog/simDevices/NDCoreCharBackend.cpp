@@ -34,6 +34,11 @@ static void ndcore_check_verdict(NDCoreCharBackend *b)
         printf("[democore] captured the expected %u bytes\r\n", (unsigned)want);
         printf("[democore] RESULT: PASS\r\n");
         fflush(stdout);
+        /* The verdict is final, so end the run here. ND120_DEMOCORE_EXPECT is
+         * only set by the test-democore gate, and the runner otherwise runs
+         * forever (no default cycle budget), which hung that gate. exit()
+         * runs the atexit reports, including ndcore_char_backend_report. */
+        exit(0);
     }
 }
 

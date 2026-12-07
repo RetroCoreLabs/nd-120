@@ -240,8 +240,11 @@ test-democore:
 	python3 tests/gen_democore_img.py /tmp/nd120_democore.img $(DEMOCORE_TEXT)
 	$(MAKE) -C runSim clean >/dev/null
 	$(MAKE) -C runSim compile USE_LATCHES=0 VERILOG_TAPE=1 SD_STORAGE=0 DEVICECORE=1 EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_FBOOT" >/dev/null
+	# The run ends itself on PASS (NDCoreCharBackend.cpp); the cycle budget
+	# only ends a run that never passes, so it FAILs instead of hanging.
 	cd runSim && ND120_FLOPPY_IMG=/tmp/nd120_democore.img \
 	             ND120_DEMOCORE_EXPECT=$(DEMOCORE_TEXT) \
+	             ND120_SCRIPT_BUDGET=500000000 \
 	             ND120_BINLOAD_CHECK=002000:16 \
 	             ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_democore.log 2>&1
 	grep -a "democore" /tmp/nd120_democore.log

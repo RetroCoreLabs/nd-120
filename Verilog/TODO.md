@@ -63,28 +63,32 @@ written in commit cd9b94f7.
   before re-recording the golden. Until then the gate stays red, and
   test-full's later gates only run when started by hand.
 
-## OPEN: two runSim gates never end (console golden, democore)
+## OPEN: the runSim console golden gate - INSTRUCTION-B prints nothing after `0!`
 
-The `make test-full` gates that run `runSim/obj_dir/VND120_TOP </dev/null`
-and wait for it to stop - "runSim FF console vs golden" and `test-democore` -
-never stop. Measured: the console run sat after `#124002 0!` for 18 hours
-with no more output; the democore run printed `[democore] RESULT: PASS` and
-then went on for an hour until it was killed by hand.
-- **Cause:** commit cd9b94f7 changed `Run120.cpp` so that after boot the
-  runner runs forever unless `ND120_SCRIPT_BUDGET` (cycles after boot) or
-  `ND120_MAX_CNT` is set (the comment at the "post-boot cycle budget" block
-  says so). The same commit kept the gates in `Verilog/Makefile` without
-  either variable. The golden file `runSim/golden/console_ff_golden.log`
-  ends in `[instrumented] cycle budget reached, stopping`, so it was
-  recorded with a budget the Makefile does not give.
-- **The console golden ALSO differs before the hang:** byte 53, line 3 - the
-  run now prints the `[ND120] BPUN pre-deposit into RAM: DEBUG.BPUN ...`
-  notice, which the golden does not have.
-- **To do:** find the budget the golden was recorded with, give each gate an
-  explicit `ND120_SCRIPT_BUDGET` (or have the runner stop on its own verdict
-  line), and decide whether the pre-deposit notice belongs in the golden.
-  Not caused by the bus-termination change. Until fixed, both gates hang
-  `make test-full` and only run when started by hand with a limit.
+The `make test-full` gate "runSim FF console vs golden" runs the console
+script `22/054321`, `22/`, `0!`, `20!` against the C device models and
+compares the console with `runSim/golden/console_ff_golden.log`. The golden
+shows the INSTRUCTION-VERIFY banner and the device IDENT checks after `0!`.
+Measured now:
+- **The program prints nothing after `0!`**, not in 50 million and not in
+  500 million cycles after boot (`ND120_SCRIPT_BUDGET`; the 500M run took
+  22 minutes). The `20!` is never typed, since the CPU never returns to MOPC.
+- **The program is in memory:** examining at the console gives word 20 =
+  045006 and word 22 = 125005 (22 matches the golden's own examine).
+- **Not caused by the bus-termination change:** with that change taken out
+  of the design files the run is silent in the same way.
+- **The gate also never ends:** commit cd9b94f7 made the runner run forever
+  unless `ND120_SCRIPT_BUDGET` or `ND120_MAX_CNT` is set, and the gate sets
+  neither. The golden ends in `[instrumented] cycle budget reached`; the
+  budget it was recorded with is not recorded anywhere (the branch history
+  was squashed into cd9b94f7).
+- **The golden also differs at line 3:** the run now prints the
+  `[ND120] BPUN pre-deposit into RAM: DEBUG.BPUN ...` notice.
+- **Cause: not found.** The golden was right at cd9b94f7; some later commit
+  broke the run after `0!`. Finding it means building older commits.
+- The same hang in `test-democore` is fixed: the run now exits when the
+  democore verdict is PASS (`simDevices/NDCoreCharBackend.cpp`), and the
+  gate gives a cycle budget so a run that never passes ends in FAIL.
 
 ## Azure whole-machine testbenches kept out of the unit registry
 
