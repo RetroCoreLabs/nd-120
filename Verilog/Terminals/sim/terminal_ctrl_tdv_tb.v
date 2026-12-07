@@ -195,10 +195,12 @@ module terminal_ctrl_tdv_tb;
     wait_ready;
 
     //------------------------------------------------------------------
-    // 1. Power-up: screen is blank
+    // 1. Power-up: screen is blank - character 00, attribute 00, the 9 S
+    // erased cell (spec host-sequences.json clearedScreen); a space until
+    // 07-DEC-2026
     //------------------------------------------------------------------
     read_cell(8'd0, 8'd0, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "power-up s_cell (0,0) is not blank");
+    check(s_cell == {8'h00, 8'h00}, "power-up s_cell (0,0) is not blank");
     check(cursor_row == 0 && cursor_col == 0, "power-up cursor not at (0,0)");
 
     //------------------------------------------------------------------
@@ -333,16 +335,16 @@ module terminal_ctrl_tdv_tb;
     send(8'h04);                                     // EOT - erase current line
     wait_ready;
     read_cell(8'd2, 8'd0, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "EOT did not erase (2,0)");
+    check(s_cell == {8'h00, 8'h00}, "EOT did not erase (2,0)");
     read_cell(8'd2, 8'd1, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "EOT did not erase (2,1)");
+    check(s_cell == {8'h00, 8'h00}, "EOT did not erase (2,1)");
 
     send(8'h10); send(8'd7); send(8'd0);
     send("W");
     send(8'h19);                                     // EM - erase page
     wait_ready;
     read_cell(8'd7, 8'd0, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "EM did not erase the page");
+    check(s_cell == {8'h00, 8'h00}, "EM did not erase the page");
 
     //------------------------------------------------------------------
     // 5. THE REAL CAPTURED PED-AT-TYPE-93 STARTUP, byte-exact.
@@ -364,7 +366,7 @@ module terminal_ctrl_tdv_tb;
     // still whatever it was before this block started (it was cleared by
     // EM just above, so still blank).
     read_cell(8'd0, 8'd0, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "DCS payload leaked onto the screen (s_cell 0,0 not blank)");
+    check(s_cell == {8'h00, 8'h00}, "DCS payload leaked onto the screen (s_cell 0,0 not blank)");
 
     // Parser is back in ground state, not stuck skipping - a plain byte
     // right after must print normally, at wherever the cursor actually is
@@ -390,9 +392,9 @@ module terminal_ctrl_tdv_tb;
     send(ESC); send("["); send("2"); send("J");                // ESC[2J
     wait_ready;
     read_cell(8'd0, 8'd0, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "ED[2J did not clear s_cell (0,0)");
+    check(s_cell == {8'h00, 8'h00}, "ED[2J did not clear s_cell (0,0)");
     read_cell(ROWS[7:0]-8'd1, COLS[7:0]-8'd1, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "ED[2J did not clear the last s_cell");
+    check(s_cell == {8'h00, 8'h00}, "ED[2J did not clear the last s_cell");
 
 
     //------------------------------------------------------------------
@@ -414,7 +416,7 @@ module terminal_ctrl_tdv_tb;
       read_screen(8'd2, 8'd0, s_cell);
       check(s_cell[7:0] == "A", "FF: the picture did not roll UP one line ('A' not on screen row 2)");
       read_screen(8'd24, 8'd0, s_cell);
-      check(s_cell == {8'h00, 8'h20}, "FF: the line rolled in at the bottom is not blank");
+      check(s_cell == {8'h00, 8'h00}, "FF: the line rolled in at the bottom is not blank");
 
       // ETB (17): the picture rolls DOWN one line, the cursor stays.
       send(8'h17); wait_ready;
@@ -442,14 +444,14 @@ module terminal_ctrl_tdv_tb;
     send(8'h04); wait_ready;
     check(cursor_row == 6 && cursor_col == 0, "EOT did not move the cursor to column 0");
     read_screen(8'd6, 8'd7, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "EOT did not erase the line");
+    check(s_cell == {8'h00, 8'h00}, "EOT did not erase the line");
 
     // EM (19): erase the page AND cursor home.
     send(8'h10); send(8'd9); send(8'd9); send("M"); wait_ready;
     send(8'h19); wait_ready;
     check(cursor_row == 0 && cursor_col == 0, "EM did not move the cursor home");
     read_screen(8'd9, 8'd9, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "EM did not erase the page");
+    check(s_cell == {8'h00, 8'h00}, "EM did not erase the page");
 
     // DLE out of range: the whole command is ignored, the cursor stays.
     send(8'h10); send(8'd8); send(8'd8); wait_ready;
@@ -469,7 +471,7 @@ module terminal_ctrl_tdv_tb;
     read_screen(8'd4, 8'd79, s_cell);
     check(s_cell[7:0] == "Q", "the second character did not overwrite column 79");
     read_screen(8'd5, 8'd0, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "a character wrapped to the next line");
+    check(s_cell == {8'h00, 8'h00}, "a character wrapped to the next line");
 
     // HT (09), factory set-up: the cursor does not move.
     send(8'h10); send(8'd4); send(8'd10); wait_ready;
@@ -480,13 +482,13 @@ module terminal_ctrl_tdv_tb;
     send(8'h7F); wait_ready;
     check(cursor_row == 4 && cursor_col == 10, "DEL moved the cursor");
     read_screen(8'd4, 8'd10, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "DEL wrote a cell");
+    check(s_cell == {8'h00, 8'h00}, "DEL wrote a cell");
 
     //------------------------------------------------------------------
     // 6b. Extended Control Mode Off (the factory set-up). MEASURED on the
     // 9 S firmware (RetroCore tdv2200-9s-hardware-facts.md, "Control codes
     // from the host", 2026-12-06): ESC is not acted on. ESC [ is ONE cell,
-    // character 02 with attribute 40 (cell bit 13 here), and the rest is
+    // character 02 with attribute 40 (cell bit 14 here, so the attribute byte reads 40), and the rest is
     // printed; ESC ^ = 36/40, ESC \ = 03/40, ESC # = 00/40; ESC before
     // A-L, 1-9, c, H, O is dropped and the letter printed; ESC Q does not
     // turn the mode on (a following ESC [ A is still printed).
@@ -497,7 +499,7 @@ module terminal_ctrl_tdv_tb;
     send(ESC); send("["); send("2"); send("J"); wait_ready;
     check(cursor_row == 10 && cursor_col == 3, "mode Off: ESC [ 2 J did not take three cells");
     read_screen(8'd10, 8'd0, s_cell);
-    check(s_cell[7:0] == 8'h02 && s_cell[13] == 1'b1, "mode Off: ESC [ is not stored as character 02 with attribute 40");
+    check(s_cell[7:0] == 8'h02 && s_cell[14] == 1'b1, "mode Off: ESC [ is not stored as character 02 with attribute 40");
     read_screen(8'd10, 8'd1, s_cell);
     check(s_cell[7:0] == "2" && s_cell[13] == 1'b0, "mode Off: the 2 after ESC [ was not printed");
     read_screen(8'd10, 8'd2, s_cell);
@@ -507,11 +509,11 @@ module terminal_ctrl_tdv_tb;
 
     send(ESC); send("^"); send(ESC); send(8'h5C); send(ESC); send("#"); wait_ready;
     read_screen(8'd10, 8'd3, s_cell);
-    check(s_cell[7:0] == 8'h36 && s_cell[13] == 1'b1, "mode Off: ESC ^ is not 36 with attribute 40");
+    check(s_cell[7:0] == 8'h36 && s_cell[14] == 1'b1, "mode Off: ESC ^ is not 36 with attribute 40");
     read_screen(8'd10, 8'd4, s_cell);
-    check(s_cell[7:0] == 8'h03 && s_cell[13] == 1'b1, "mode Off: ESC \\ is not 03 with attribute 40");
+    check(s_cell[7:0] == 8'h03 && s_cell[14] == 1'b1, "mode Off: ESC \\ is not 03 with attribute 40");
     read_screen(8'd10, 8'd5, s_cell);
-    check(s_cell[7:0] == 8'h00 && s_cell[13] == 1'b1, "mode Off: ESC # is not 00 with attribute 40");
+    check(s_cell[7:0] == 8'h00 && s_cell[14] == 1'b1, "mode Off: ESC # is not 00 with attribute 40");
 
     send(ESC); send("A"); send(ESC); send("6"); send(ESC); send("c");
     send(ESC); send("H"); send(ESC); send("O"); send(ESC); send("L"); wait_ready;
@@ -536,7 +538,7 @@ module terminal_ctrl_tdv_tb;
     ext_ctrl = 1'b1;
     send(ESC); send("["); send("2"); send("J"); wait_ready;
     read_screen(8'd12, 8'd40, s_cell);
-    check(s_cell == {8'h00, 8'h20}, "mode On: ESC [ 2 J did not erase the page");
+    check(s_cell == {8'h00, 8'h00}, "mode On: ESC [ 2 J did not erase the page");
 
     //------------------------------------------------------------------
     // 7. The blink phase: 20 frames a period, high for frames 8-15

@@ -249,13 +249,13 @@ module tdv_keys_tb;
     // Keys with the common pattern.
     //------------------------------------------------------------------
     std_key(NONE, 8'h0D, 1'b0, 8'h09, 16, "Tab = F47 TAB");
-    std_key(NONE, 8'h05, 1'b0, 8'h1E, 50, "F1 = F51");
-    std_key(NONE, 8'h0A, 1'b0, 8'h2B, 66, "F8 = E54");
-    std_key(NONE, 8'h83, 1'b0, 8'h3D, 64, "F7 = E53");
-    std_key(NONE, 8'h07, 1'b0, 8'h15, 30, "F12 = D48 ANGRE");
-    std_key(NONE, 8'h78, 1'b0, 8'h00, 44, "F11 = G52 SKRIV");
-    std_key(NONE, 8'h7D, 1'b1, 8'h05, 32, "Page Up = D49 RollDown");
-    std_key(NONE, 8'h7A, 1'b1, 8'h06, 28, "Page Down = D47 RollUp");
+    // The owner's PC map of 07-DEC-2026 (spec pc-keymap.json): F11 = HJELP,
+    // F12 = SLUTT, Page Up = D47 RollUp, Page Down = D49 RollDown. Until
+    // then F12 was ANGRE, F11 SKRIV and Page Up/Down the other way round.
+    std_key(NONE, 8'h07, 1'b0, 8'h00, 48, "F12 = G54 SLUTT");
+    std_key(NONE, 8'h78, 1'b0, 8'h00, 46, "F11 = G53 HJELP");
+    std_key(NONE, 8'h7D, 1'b1, 8'h06, 28, "Page Up = D47 RollUp");
+    std_key(NONE, 8'h7A, 1'b1, 8'h05, 32, "Page Down = D49 RollDown");
     std_key(NONE, 8'h70, 1'b1, 8'h07, 82, "Insert = D99 EKSP INNS");
     std_key(NONE, 8'h1F, 1'b1, 8'h16, 42, "Windows key = G51 FUNK");
     std_key(NONE, 8'h09, 1'b0, 8'h16, 42, "F10 = G51 FUNK");
@@ -290,43 +290,45 @@ module tdv_keys_tb;
     //------------------------------------------------------------------
     // Keys with their own pattern.
     //------------------------------------------------------------------
-    // F2 (F52) and F3 (F53): Ctrl sends nothing with the mode Off, but
-    // ESC [ 54 _ / ESC [ 57 _ with it On.
+    // PC F1-F8 = the programmable keys P1-P8 (G1-G8), owner's map of
+    // 07-DEC-2026 (spec pc-keymap.json). Empty after power-on: nothing in
+    // both modes with every modifier (spec keys.json G1-G8). Until then PC
+    // F1-F8 were the 4580's F1-F8 (F51-F54, E51-E54), which no PC key
+    // reaches now.
     ext_ctrl = 1'b0;
-    tap(NONE, 8'h06, 1'b0, {40'h0, 8'h1F}, 1, "F2 Off");
-    tap(SH,   8'h06, 1'b0, {40'h0, 8'h1F}, 1, "F2 Off+Shift");
-    tap(CT,   8'h06, 1'b0, 48'h0, 0, "F2 Off+Ctrl");
-    tap(NONE, 8'h04, 1'b0, {40'h0, 8'h1B}, 1, "F3 Off");
-    tap(CT,   8'h04, 1'b0, 48'h0, 0, "F3 Off+Ctrl");
+    tap(NONE, 8'h05, 1'b0, 48'h0, 0, "F1 = P1 mode Off");
+    tap(SH,   8'h05, 1'b0, 48'h0, 0, "Shift+F1 = P1 mode Off");
+    tap(NONE, 8'h06, 1'b0, 48'h0, 0, "F2 = P2 mode Off");
+    tap(SH,   8'h06, 1'b0, 48'h0, 0, "Shift+F2 = P2 mode Off");
+    tap(NONE, 8'h04, 1'b0, 48'h0, 0, "F3 = P3 mode Off");
+    tap(SH,   8'h04, 1'b0, 48'h0, 0, "Shift+F3 = P3 mode Off");
+    tap(NONE, 8'h0C, 1'b0, 48'h0, 0, "F4 = P4 mode Off");
+    tap(SH,   8'h0C, 1'b0, 48'h0, 0, "Shift+F4 = P4 mode Off");
+    tap(NONE, 8'h03, 1'b0, 48'h0, 0, "F5 = P5 mode Off");
+    tap(SH,   8'h03, 1'b0, 48'h0, 0, "Shift+F5 = P5 mode Off");
+    tap(NONE, 8'h0B, 1'b0, 48'h0, 0, "F6 = P6 mode Off");
+    tap(SH,   8'h0B, 1'b0, 48'h0, 0, "Shift+F6 = P6 mode Off");
+    tap(NONE, 8'h83, 1'b0, 48'h0, 0, "F7 = P7 mode Off");
+    tap(SH,   8'h83, 1'b0, 48'h0, 0, "Shift+F7 = P7 mode Off");
+    tap(NONE, 8'h0A, 1'b0, 48'h0, 0, "F8 = P8 mode Off");
+    tap(SH,   8'h0A, 1'b0, 48'h0, 0, "Shift+F8 = P8 mode Off");
     ext_ctrl = 1'b1;
-    tap(NONE, 8'h06, 1'b0, csi(52), 5, "F2 On");
-    tap(SH,   8'h06, 1'b0, csi(53), 5, "F2 On+Shift");
-    tap(CT,   8'h06, 1'b0, csi(54), 5, "F2 On+Ctrl");
-    tap(CT|SH,8'h06, 1'b0, csi(54), 5, "F2 On+Ctrl+Shift = Ctrl");
-    tap(NONE, 8'h04, 1'b0, csi(55), 5, "F3 On");
-    tap(SH,   8'h04, 1'b0, csi(56), 5, "F3 On+Shift");
-    tap(CT,   8'h04, 1'b0, csi(57), 5, "F3 On+Ctrl");
-
-    // F4 (F54): nothing at all with the mode Off; 58/59 On, Ctrl nothing.
-    ext_ctrl = 1'b0;
-    tap(NONE, 8'h0C, 1'b0, 48'h0, 0, "F4 Off");
-    tap(SH,   8'h0C, 1'b0, 48'h0, 0, "F4 Off+Shift");
-    ext_ctrl = 1'b1;
-    tap(NONE, 8'h0C, 1'b0, csi(58), 5, "F4 On");
-    tap(SH,   8'h0C, 1'b0, csi(59), 5, "F4 On+Shift");
-    tap(CT,   8'h0C, 1'b0, 48'h0, 0, "F4 On+Ctrl");
-
-    // F5 (E51) and F6 (E52): "000" and "00" with the mode Off.
-    ext_ctrl = 1'b0;
-    tap(NONE, 8'h03, 1'b0, {24'h0, "000"}, 3, "F5 Off = 30 30 30");
-    tap(SH,   8'h03, 1'b0, {24'h0, "000"}, 3, "F5 Off+Shift = 30 30 30");
-    tap(CT,   8'h03, 1'b0, 48'h0, 0, "F5 Off+Ctrl");
-    tap(NONE, 8'h0B, 1'b0, {32'h0, "00"}, 2, "F6 Off = 30 30");
-    ext_ctrl = 1'b1;
-    tap(NONE, 8'h03, 1'b0, csi(60), 5, "F5 On");
-    tap(SH,   8'h03, 1'b0, csi(61), 5, "F5 On+Shift");
-    tap(NONE, 8'h0B, 1'b0, csi(62), 5, "F6 On");
-    tap(SH,   8'h0B, 1'b0, csi(63), 5, "F6 On+Shift");
+    tap(NONE, 8'h05, 1'b0, 48'h0, 0, "F1 = P1 mode On");
+    tap(SH,   8'h05, 1'b0, 48'h0, 0, "Shift+F1 = P1 mode On");
+    tap(NONE, 8'h06, 1'b0, 48'h0, 0, "F2 = P2 mode On");
+    tap(SH,   8'h06, 1'b0, 48'h0, 0, "Shift+F2 = P2 mode On");
+    tap(NONE, 8'h04, 1'b0, 48'h0, 0, "F3 = P3 mode On");
+    tap(SH,   8'h04, 1'b0, 48'h0, 0, "Shift+F3 = P3 mode On");
+    tap(NONE, 8'h0C, 1'b0, 48'h0, 0, "F4 = P4 mode On");
+    tap(SH,   8'h0C, 1'b0, 48'h0, 0, "Shift+F4 = P4 mode On");
+    tap(NONE, 8'h03, 1'b0, 48'h0, 0, "F5 = P5 mode On");
+    tap(SH,   8'h03, 1'b0, 48'h0, 0, "Shift+F5 = P5 mode On");
+    tap(NONE, 8'h0B, 1'b0, 48'h0, 0, "F6 = P6 mode On");
+    tap(SH,   8'h0B, 1'b0, 48'h0, 0, "Shift+F6 = P6 mode On");
+    tap(NONE, 8'h83, 1'b0, 48'h0, 0, "F7 = P7 mode On");
+    tap(SH,   8'h83, 1'b0, 48'h0, 0, "Shift+F7 = P7 mode On");
+    tap(NONE, 8'h0A, 1'b0, 48'h0, 0, "F8 = P8 mode On");
+    tap(SH,   8'h0A, 1'b0, 48'h0, 0, "Shift+F8 = P8 mode On");
 
     // ESC (G0): 1B both modes, nothing with Ctrl.
     ext_ctrl = 1'b0;
@@ -365,7 +367,8 @@ module tdv_keys_tb;
     tap(AL,   8'h22, 1'b0, 48'h0, 0, "Alt+X SLUTT Off");
     ext_ctrl = 1'b1;
     tap(NONE, 8'h69, 1'b1, csi(48), 5, "End SLUTT On (not measured, as before)");
-    tap(SH,   8'h69, 1'b1, csi(48), 5, "End SLUTT On+Shift (as before)");
+    // MEASURED since: the spec (keys.json G54) gives ESC [ 49 _ with Shift.
+    tap(SH,   8'h69, 1'b1, csi(49), 5, "End SLUTT On+Shift (spec keys.json G54)");
     tap(AL,   8'h22, 1'b0, csi(48), 5, "Alt+X SLUTT On");
     tap(CT,   8'h69, 1'b1, 48'h0, 0, "End SLUTT On+Ctrl");
 

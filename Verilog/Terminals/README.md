@@ -116,18 +116,23 @@ keyboard send nothing here.
 | Tab | F47 TAB | `09` | `ESC [ 16 _` |
 | Esc | G0 ESC | `1B` | `1B` |
 | Enter / keypad Enter | carriage return / B54 ENTER | `0D` | `0D` |
-| F1-F8 | F1-F8 | `1E` `1F` `1B` - `000` `00` `3D` `2B` | `ESC [ 50/52/55/58/60/62/64/66 _` |
-| F9 | G53 HJELP | nothing | `ESC [ 46 _` (not measured, kept) |
+| F1-F8 | G1-G8 P1-P8 | nothing | nothing |
+| F9, F11 | G53 HJELP | nothing | `ESC [ 46 _` |
 | F10, Windows key | G51 FUNK | `16` | `ESC [ 42 _` |
-| F11 | G52 SKRIV | nothing | `ESC [ 44 _` |
-| F12 | D48 ANGRE | `15` | `ESC [ 30 _` |
-| Page Up / Page Down | D49 RollDown / D47 RollUp | `05` / `06` | `ESC [ 32 _` / `ESC [ 28 _` |
+| F12, End | G54 SLUTT | nothing | `ESC [ 48 _` |
+| Page Up / Page Down | D47 RollUp / D49 RollDown | `06` / `05` | `ESC [ 28 _` / `ESC [ 32 _` |
 | Insert | D99 EKSP INNS | `07` | `ESC [ 82 _` |
-| End | G54 SLUTT | nothing | `ESC [ 48 _` (not measured, kept) |
+| keypad 0 1 3 5 6 7 9 - . | the 4580 keypad | the digit, `2D`, `2E` | same |
+| Scroll Lock | C0 LOCK | latches Shift; Shift releases it | same |
 
-F2 and F3 with Ctrl send `ESC [ 54 _` / `ESC [ 57 _` with the mode On (nothing
-Off). On the Nexys the USB bridge drops E0 from Up/Down/Left, so keypad 8, 2,
-4 also act as arrows (same bytes); no keypad digits are mapped.
+The map is the owner's decision of 07-DEC-2026 ("RetroCore's map + nd-120's
+Alt keys"), the shared spec's `pc-keymap.json`: F1-F8 = P1-P8 (empty after
+power-on), F11 = HJELP, F12 = SLUTT, Page Up = RollUp, Page Down = RollDown.
+Before that F1-F8 were the 4580's F1-F8, F11 SKRIV and F12 ANGRE (SKRIV and
+ANGRE are still on Alt+P and Alt+A). Under LOCK the special keys with the
+`ESC [ nn _` pattern send nothing, the typewriter keys their shifted
+character. On the Nexys the USB bridge drops E0 from Up/Down/Left, so keypad
+8, 2, 4 act as arrows on every board - an open decision, `BUGS.md` T1.1.
 
 ### Alt + letter: the TDV keys a PC keyboard lacks
 
@@ -162,10 +167,15 @@ other key sends nothing.
 | Q | F49 `/aaa aaa` | `14` | `ESC [ 20 _` |
 | Z | C99 squiggle | `05` | `ESC [ 84 _` |
 
-Not mapped: the programmable keys P1-P8 (send nothing after power-on), the
-unmarked keys, LOKAL, and the numeric pad digits. Testbench:
-`sim/tdv_keys_tb.v` (`make test-tdv-keys`) checks every key above in both
-modes.
+Not mapped: the unmarked keys and the 4580's F1-F8. LOKAL (PC Pause) sends
+nothing, as the real key. Testbenches: `sim/tdv_keys_tb.v`
+(`make test-tdv-keys`) checks the keys above in both modes, and
+`sim/tdv_spec_keys_tb.v` (`make test-tdv-spec-keys`) checks every key case of
+the shared TDV 2200/9 S spec (RetroTermWeb `spec/tdv2200/`), with
+`sim/tdv_spec_host_tb.v` (`make test-tdv-spec-host`) doing the same for every
+host-sequence case. `sim/tdv_spec_vectors.py` turns the spec JSON into
+`sim/tdv_spec/*.vec`. Cases the core does not pass yet are listed in
+`BUGS.md`.
 
 ## Layout
 

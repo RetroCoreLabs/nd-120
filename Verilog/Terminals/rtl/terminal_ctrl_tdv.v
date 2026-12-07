@@ -125,7 +125,11 @@ module terminal_ctrl_tdv #(
 );
   assign dbg_box_mode = s_g0_gfx;
 
-  localparam [15:0] BLANK_CELL = {8'h00, 8'h20};
+  //! An erased cell: character 00, attribute 00 - what the real 9 S stores
+  //! (spec host-sequences.json clearedScreen, measured on its firmware).
+  //! Glyph 00 of the U63 character ROM is blank (font/font_tdv_u63.hex).
+  //! It was a space (20) until 07-DEC-2026.
+  localparam [15:0] BLANK_CELL = {8'h00, 8'h00};
 
   //--------------------------------------------------------------------------
   // Engine states - identical shape to terminal_ctrl.v (terminal-type-
@@ -392,13 +396,13 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
-  //! put_char with the upper attribute value 40 as a choice. Cell bit 13
+  //! put_char with the upper attribute value 40 as a choice. Cell bit 14
   //! holds it: the 9 S, Extended Control Off, stores ESC [ as character 02
   //! with attribute 40, ESC ^ as 36/40, ESC \ as 03/40 and ESC # as 00/40
   //! (MEASURED, RetroCore tdv2200-9s-hardware-facts.md, 2026-12-06). The
   //! upper attribute bits 40/80/C0 pick another character set on the real
   //! board ("ESC A .. ESC L" in the SGR table there). NOT DRAWN YET:
-  //! text_screen.v does not read bit 13, so such a cell shows the page-0
+  //! text_screen.v does not read bit 14, so such a cell shows the page-0
   //! glyph of its character code. The cell holds the right value; only the
   //! drawing of the attribute-40 set is missing.
   task automatic put_cell;
@@ -416,14 +420,16 @@ module terminal_ctrl_tdv #(
       //     locking designation that stays until the program changes it.
       // s_ss2_armed wins and is cleared here, unconditionally, the instant
       // this character is consumed - true single-shift semantics (one
-      // character only). Bit 13 is the upper attribute 40 (put_cell); bits
-      // 15:14 are spare.
+      // character only). Bit 14 is the upper attribute 40 (put_cell): bit
+      // 14, so that the attribute byte holds 40 exactly as the 9 S stores it
+      // (spec host-sequences.json; it was bit 13 = 20 until 07-DEC-2026).
+      // Bits 15 and 13 are spare.
       //
       // This is the build-24 structure, which synthesised and rendered
       // correctly on the Nexys; a two-bit / five-page variant (SS2 on its own
       // page) was dropped by Vivado's optimiser and aliased to page 0 - see
       // font_rom.v's header.
-      ram_wdata <= {2'b00, upper40, (s_ss2_armed ? 1'b1 : (s_shift ? s_g1_gfx : s_g0_gfx)),
+      ram_wdata <= {1'b0, upper40, 1'b0, (s_ss2_armed ? 1'b1 : (s_shift ? s_g1_gfx : s_g0_gfx)),
                     s_at_blink, s_at_ul, s_at_bold, s_at_rev, ch};
       s_ss2_armed <= 1'b0;
       // No wrap: in the last column the cursor stays, and the next character
@@ -527,28 +533,52 @@ module terminal_ctrl_tdv #(
   //--------------------------------------------------------------------------
   // Functions of the byte, called inside the sequencer on byte_data itself
   // (as every other parser decision is), not continuous wires.
+  //! Extended Control Mode Off: the ESC pairs the 9 S stores as ONE cell
+  //! with attribute 40, and the character code it stores (spec
+  //! host-sequences.json, every A-esc-XX case, measured on the firmware).
   function automatic esc_off_stored;
     input [7:0] b;
     begin
-      esc_off_stored = (b == "[" || b == "^" || b == 8'h5C || b == "#");
+      case (b)
+        "#", "$", "%", "&", 8'h27, "@", "[", 8'h5C, "]", "^", "_", 8'h60,
+        "{", "|", "}", "~": esc_off_stored = 1'b1;
+        default:            esc_off_stored = 1'b0;
+      endcase
     end
   endfunction
 
   function automatic [7:0] esc_off_code;
     input [7:0] b;
     begin
-      esc_off_code = (b == "[")   ? 8'h02
-                   : (b == "^")   ? 8'h36
-                   : (b == 8'h5C) ? 8'h03
-                   :                8'h00;  // "#"
+      case (b)
+        "$":     esc_off_code = 8'h2B;
+        "%":     esc_off_code = 8'h33;
+        "&":     esc_off_code = 8'h34;
+        8'h27:   esc_off_code = 8'h35;  // '
+        "@":     esc_off_code = 8'h01;
+        "[":     esc_off_code = 8'h02;
+        8'h5C:   esc_off_code = 8'h03;  // backslash (8'hXX, not "\\" - Quartus lexer)
+        "]":     esc_off_code = 8'h04;
+        "^":     esc_off_code = 8'h36;
+        "_":     esc_off_code = 8'h37;
+        8'h60:   esc_off_code = 8'h05;  // `
+        "{":     esc_off_code = 8'h06;
+        "|":     esc_off_code = 8'h07;
+        "}":     esc_off_code = 8'h08;
+        "~":     esc_off_code = 8'h09;
+        default: esc_off_code = 8'h00;  // "#"
+      endcase
     end
   endfunction
 
+  //! Extended Control Mode Off: every other ESC pair from 20 to 7E drops the
+  //! ESC and prints the second byte, except ESC Q, which is swallowed (spec
+  //! host-sequences.json A-esc-XX; until 07-DEC-2026 only A-L, 1-9, c, H
+  //! and O were known to do this).
   function automatic esc_off_dropped;
     input [7:0] b;
     begin
-      esc_off_dropped = (b >= "A" && b <= "L") || (b >= "1" && b <= "9") ||
-                        b == "c" || b == "H" || b == "O";
+      esc_off_dropped = (b >= 8'h20) && (b <= 8'h7E) && (b != "Q") && !esc_off_stored(b);
     end
   endfunction
 
@@ -832,10 +862,10 @@ module terminal_ctrl_tdv #(
                   // from the host"): ESC [ is stored as ONE cell, character
                   // 02 with attribute 40, and the rest is printed - so
                   // ESC [ 2 J shows 02, "2", "J". ESC ^ stores 36/40, ESC (backslash)
-                  // 03/40, ESC # 00/40. ESC before A-L, 1-9, c, H or O is
-                  // dropped and the letter printed. Every other ESC pair was
-                  // not measured with the mode Off and keeps the handling
-                  // below (ESC P, ESC N, ESC Q ...).
+                  // 03/40, ESC # 00/40. The full list (16 stored pairs,
+                  // ESC Q swallowed, every other pair printed without the
+                  // ESC) is in the spec, host-sequences.json A-esc-XX - see
+                  // esc_off_stored / esc_off_dropped.
                   if (!ext_ctrl && esc_off_stored(byte_data)) begin
                     put_cell(esc_off_code(byte_data), 1'b1);
                   end else if (!ext_ctrl && esc_off_dropped(byte_data)) begin
@@ -844,7 +874,13 @@ module terminal_ctrl_tdv #(
                   case (byte_data)
                     "[": p_state <= P_CSI;
                     "P": p_state <= P_DCS;             // DCS - see above
-                    8'h20, "#", "(", ")", "*", "+", "%": begin
+                    // Only ESC # takes a third byte. ESC SP, ESC %, ESC (,
+                    // ESC ), ESC * and ESC + are two-byte sequences on the
+                    // 9 S: the byte after them is printed (spec
+                    // host-sequences.json B-esc-20/25/28/29/2A/2B, measured
+                    // with Extended Control On). Until 07-DEC-2026 they were
+                    // treated as VT100 intermediates and ate that byte.
+                    "#": begin
                       s_escint <= byte_data;
                       p_state  <= P_ESCINT;
                     end

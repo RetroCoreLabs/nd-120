@@ -174,16 +174,16 @@ module ps2_keyboard_tdv_tb;
     // F-keys DO need the marker (they expand to 5 bytes downstream).
     //------------------------------------------------------------------
     mark = ascii_count;
-    ps2_send(8'h05);                              // F1
-    check(ascii_count == mark + 1, "F1 produced no byte");
-    check(last_ascii == (8'h80 | 8'd50), "F1 should send marker for ESC[50_");
-    ps2_send(8'hF0); ps2_send(8'h05);
+    ps2_send(8'h01);                              // F9 = HJELP (PC F1 is P1 since 07-DEC-2026, sends nothing)
+    check(ascii_count == mark + 1, "F9 produced no byte");
+    check(last_ascii == (8'h80 | 8'd46), "F9 should send marker for ESC[46_");
+    ps2_send(8'hF0); ps2_send(8'h01);
 
-    // Shifted F1 must be the +1 variant, not the same marker (unlike VT100).
+    // Shifted F9 must be the +1 variant, not the same marker (unlike VT100).
     ps2_send(8'h12);                              // shift down
-    ps2_send(8'h05);
-    check(last_ascii == (8'h80 | 8'd51), "shift-F1 must send the +1 marker (ESC[51_)");
-    ps2_send(8'hF0); ps2_send(8'h05);
+    ps2_send(8'h01);
+    check(last_ascii == (8'h80 | 8'd47), "shift-F9 must send the +1 marker (ESC[47_)");
+    ps2_send(8'hF0); ps2_send(8'h01);
     ps2_send(8'hF0); ps2_send(8'h12);
 
     // Windows/GUI key (E0 1F) -> FUNK, same marker as F10 (01-SEP-2026,

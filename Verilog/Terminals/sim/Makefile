@@ -15,6 +15,12 @@
 #   make test-key-vt100      every keyboard marker against its byte sequence
 #   make test-key-tdv2200    every TDV2200 ESC[nn_ marker against its byte sequence
 #   make test-tdv-keys       every TDV key: PC key to host bytes, Extended Control Off and On
+#   make test-tdv-spec-keys  every key case of the shared TDV 2200/9 S spec (keys.json via
+#                            pc-keymap.json) through the PS/2 decoder - see BUGS.md
+#   make test-tdv-spec-host  every host-sequence case of the shared spec through the
+#                            TDV controller: cells, cursor, replies - see BUGS.md
+#   make tdv-spec-vectors    write tdv_spec/*.vec again from the spec JSON
+#                            (TDV_SPEC=<spec folder>, default ~/repos/RetroTermWeb/spec/tdv2200)
 #   make lint       Verilator lint over the whole terminal core
 #   make clean
 #
@@ -33,9 +39,9 @@ RTL       = ../rtl
 # elsewhere in this repo; -Wall to catch width mistakes early.
 IVFLAGS = -g2012 -Wall -I$(RTL)
 
-.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys lint clean
+.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host tdv-spec-vectors lint clean
 
-all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys
+all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host
 	@echo "terminal core: all testbenches passed"
 
 test-vga-timing: vga_timing_tb.vvp
@@ -131,6 +137,28 @@ test-tdv-keys: tdv_keys_tb.vvp
 	@grep -q "TB_RESULT: PASS" tdv_keys_tb.log || { echo "tdv_keys_tb FAILED"; exit 1; }
 
 tdv_keys_tb.vvp: tdv_keys_tb.v $(RTL)/ps2_decoder_tdv.v $(RTL)/ps2_ascii_table_tdv.v $(RTL)/key_tdv2200.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
+# The shared TDV 2200/9 S spec (RetroTermWeb spec/tdv2200/, measured on the
+# real firmware). tdv_spec_vectors.py turns its JSON into tdv_spec/*.vec; the
+# .vec files are committed so the suite runs without the spec repository.
+TDV_SPEC ?= $(HOME)/repos/RetroTermWeb/spec/tdv2200
+
+tdv-spec-vectors:
+	python3 tdv_spec_vectors.py $(TDV_SPEC) tdv_spec
+
+test-tdv-spec-keys: tdv_spec_keys_tb.vvp tdv_spec/tdv_spec_keys.vec
+	@$(VVP) $< | tee tdv_spec_keys_tb.log
+	@grep -q "TB_RESULT: PASS" tdv_spec_keys_tb.log || { echo "tdv_spec_keys_tb FAILED"; exit 1; }
+
+tdv_spec_keys_tb.vvp: tdv_spec_keys_tb.v $(RTL)/ps2_decoder_tdv.v $(RTL)/ps2_ascii_table_tdv.v $(RTL)/key_tdv2200.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
+test-tdv-spec-host: tdv_spec_host_tb.vvp tdv_spec/tdv_spec_host.vec
+	@$(VVP) $< | tee tdv_spec_host_tb.log
+	@grep -q "TB_RESULT: PASS" tdv_spec_host_tb.log || { echo "tdv_spec_host_tb FAILED"; exit 1; }
+
+tdv_spec_host_tb.vvp: tdv_spec_host_tb.v $(RTL)/terminal_ctrl_tdv.v $(RTL)/char_ram.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
 test-terminal-ctrl-tdv: terminal_ctrl_tdv_tb.vvp

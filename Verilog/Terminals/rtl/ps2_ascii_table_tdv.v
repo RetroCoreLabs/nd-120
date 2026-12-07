@@ -53,6 +53,11 @@ module ps2_ascii_table_tdv (
     input  wire       shift,     //! a Shift key is held (caps lock does not count)
     input  wire       ctrl,      //! a Ctrl key is held; Ctrl+Shift = Ctrl
     input  wire       ext_ctrl,  //! Extended Control Mode: 0 Off (factory), 1 On
+    //! The 4580's LOCK key is latched (PC Scroll Lock). Under LOCK a special
+    //! key with the standard pattern sends NOTHING (spec keys.json: lock = no
+    //! code for every such key); arrows, Home, Del, ESC and the keypad send
+    //! what they send plain.
+    input  wire       lock,
 
     //! Typewriter keys: the character with and without Shift. 0x00 = this
     //! scancode is not a typewriter key.
@@ -119,6 +124,16 @@ module ps2_ascii_table_tdv (
   localparam [5:0] K_F48   = 6'd42;  // F48 (... ...)
   localparam [5:0] K_F49   = 6'd43;  // F49 /aaa aaa
   localparam [5:0] K_C99   = 6'd44;  // C99 squiggle
+  localparam [5:0] K_PKEY  = 6'd45;  // G1-G8 the programmable keys P1-P8
+  localparam [5:0] K_NP0   = 6'd46;  // A51 keypad 0
+  localparam [5:0] K_NP1   = 6'd47;  // B51
+  localparam [5:0] K_NP3   = 6'd48;  // B53
+  localparam [5:0] K_NP5   = 6'd49;  // C52
+  localparam [5:0] K_NP6   = 6'd50;  // C53
+  localparam [5:0] K_NP7   = 6'd51;  // D51
+  localparam [5:0] K_NP9   = 6'd52;  // D53
+  localparam [5:0] K_NPMIN = 6'd53;  // C54 keypad -
+  localparam [5:0] K_NPDOT = 6'd54;  // A53 keypad .
 
   localparam [7:0] S000 = 8'hE0;  //! marker for the three bytes "000" (F5, mode Off)
   localparam [7:0] S00  = 8'hE1;  //! marker for the two bytes "00" (F6, mode Off)
@@ -133,19 +148,20 @@ module ps2_ascii_table_tdv (
 
   //! The pattern most keys follow in the facts table: Off and Off+Shift
   //! send `off` (00 = nothing), On sends ESC [ n _, On+Shift ESC [ n+1 _,
-  //! Ctrl sends nothing in both modes ("no code").
+  //! Ctrl sends nothing in both modes ("no code"), and so does LOCK
+  //! (spec keys.json, every such key: lock = no code).
   function automatic [7:0] std;
     input [7:0] off;
     input [6:0] n;
-    input       sh, ct, ec;
+    input       sh, ct, ec, lk;
     begin
-      std = ct ? 8'h00 : ec ? csi(n + {6'd0, sh}) : off;
+      std = (ct || lk) ? 8'h00 : ec ? csi(n + {6'd0, sh}) : off;
     end
   endfunction
 
   function automatic [7:0] key_code;
     input [5:0] id;
-    input       sh, ct, ec;
+    input       sh, ct, ec, lk;
     begin
       case (id)
         // Same byte in both modes and with every modifier.
@@ -158,51 +174,67 @@ module ps2_ascii_table_tdv (
         // Same byte in both modes, nothing with Ctrl.
         K_ESC:   key_code = ct ? 8'h00 : 8'h1B;
         K_KPENT: key_code = ct ? 8'h00 : 8'h0D;
-        K_TAB:   key_code = std(8'h09, 7'd16, sh, ct, ec);
-        K_F1:    key_code = std(8'h1E, 7'd50, sh, ct, ec);
+        K_TAB:   key_code = std(8'h09, 7'd16, sh, ct, ec, lk);
+        K_F1:    key_code = std(8'h1E, 7'd50, sh, ct, ec, lk);
         // F2, F3: Ctrl sends nothing Off, ESC [ 54 _ / 57 _ On.
-        K_F2:    key_code = ct ? (ec ? csi(7'd54) : 8'h00) : std(8'h1F, 7'd52, sh, 1'b0, ec);
-        K_F3:    key_code = ct ? (ec ? csi(7'd57) : 8'h00) : std(8'h1B, 7'd55, sh, 1'b0, ec);
-        K_F4:    key_code = std(8'h00, 7'd58, sh, ct, ec);  // Off: nothing
-        K_F5:    key_code = std(S000,  7'd60, sh, ct, ec);  // Off: 30 30 30
-        K_F6:    key_code = std(S00,   7'd62, sh, ct, ec);  // Off: 30 30
-        K_F7:    key_code = std(8'h3D, 7'd64, sh, ct, ec);
-        K_F8:    key_code = std(8'h2B, 7'd66, sh, ct, ec);
+        K_F2:    key_code = ct ? (ec ? csi(7'd54) : 8'h00) : std(8'h1F, 7'd52, sh, 1'b0, ec, lk);
+        K_F3:    key_code = ct ? (ec ? csi(7'd57) : 8'h00) : std(8'h1B, 7'd55, sh, 1'b0, ec, lk);
+        K_F4:    key_code = std(8'h00, 7'd58, sh, ct, ec, lk);  // Off: nothing
+        K_F5:    key_code = std(S000,  7'd60, sh, ct, ec, lk);  // Off: 30 30 30
+        K_F6:    key_code = std(S00,   7'd62, sh, ct, ec, lk);  // Off: 30 30
+        K_F7:    key_code = std(8'h3D, 7'd64, sh, ct, ec, lk);
+        K_F8:    key_code = std(8'h2B, 7'd66, sh, ct, ec, lk);
         // HJELP: nothing Off (a local key); Ctrl+HJELP is MODE (local,
         // opens set-up), nothing to the host. On is NOT in the facts
         // tables: kept as it was, ESC [ 46 _ / 47 _.
-        K_HJELP: key_code = std(8'h00, 7'd46, sh, ct, ec);
-        K_FUNK:  key_code = std(8'h16, 7'd42, sh, ct, ec);
-        K_SKRIV: key_code = std(8'h00, 7'd44, sh, ct, ec);  // Off: nothing
-        K_ANGRE: key_code = std(8'h15, 7'd30, sh, ct, ec);
+        K_HJELP: key_code = std(8'h00, 7'd46, sh, ct, ec, lk);
+        K_FUNK:  key_code = std(8'h16, 7'd42, sh, ct, ec, lk);
+        K_SKRIV: key_code = std(8'h00, 7'd44, sh, ct, ec, lk);  // Off: nothing
+        K_ANGRE: key_code = std(8'h15, 7'd30, sh, ct, ec, lk);
         // SLUTT: nothing Off, with or without Shift or Ctrl (it is BREAK on
-        // the real terminal, not a byte - not modelled). On is NOT in the
-        // facts tables: kept as it was, ESC [ 48 _ with or without Shift.
-        K_SLUTT: key_code = (ct || !ec) ? 8'h00 : csi(7'd48);
-        K_ROLLD: key_code = std(8'h05, 7'd32, sh, ct, ec);
-        K_ROLLU: key_code = std(8'h06, 7'd28, sh, ct, ec);
-        K_INNS:  key_code = std(8'h07, 7'd82, sh, ct, ec);
-        K_STRYK: key_code = std(8'h04, 7'd10, sh, ct, ec);
-        K_MERK:  key_code = std(8'h0E, 7'd0,  sh, ct, ec);
-        K_FELT:  key_code = std(8'h02, 7'd2,  sh, ct, ec);
-        K_AVSN:  key_code = std(8'h01, 7'd4,  sh, ct, ec);
-        K_SETN:  key_code = std(8'h03, 7'd6,  sh, ct, ec);
-        K_ORD:   key_code = std(8'h00, 7'd8,  sh, ct, ec);  // Off: nothing
-        K_JUST:  key_code = std(8'h12, 7'd24, sh, ct, ec);
+        // the real terminal, not a byte - not modelled). On: ESC [ 48 _,
+        // Shift ESC [ 49 _ - MEASURED, spec keys.json G54 (it was 48 with
+        // or without Shift here before, not measured then).
+        K_SLUTT: key_code = std(8'h00, 7'd48, sh, ct, ec, lk);
+        // P1-P8: empty after power-on, they send nothing in both modes with
+        // every modifier (spec keys.json G1-G8). Programming them over the
+        // host line is not modelled.
+        K_PKEY:  key_code = 8'h00;
+        // The numeric pad: its digit with or without Shift, under LOCK and
+        // CAPS, in both modes; nothing with Ctrl (spec keys.json, flags 07).
+        K_NP0:   key_code = ct ? 8'h00 : 8'h30;
+        K_NP1:   key_code = ct ? 8'h00 : 8'h31;
+        K_NP3:   key_code = ct ? 8'h00 : 8'h33;
+        K_NP5:   key_code = ct ? 8'h00 : 8'h35;
+        K_NP6:   key_code = ct ? 8'h00 : 8'h36;
+        K_NP7:   key_code = ct ? 8'h00 : 8'h37;
+        K_NP9:   key_code = ct ? 8'h00 : 8'h39;
+        K_NPMIN: key_code = ct ? 8'h00 : 8'h2D;
+        K_NPDOT: key_code = ct ? 8'h00 : 8'h2E;
+        K_ROLLD: key_code = std(8'h05, 7'd32, sh, ct, ec, lk);
+        K_ROLLU: key_code = std(8'h06, 7'd28, sh, ct, ec, lk);
+        K_INNS:  key_code = std(8'h07, 7'd82, sh, ct, ec, lk);
+        K_STRYK: key_code = std(8'h04, 7'd10, sh, ct, ec, lk);
+        K_MERK:  key_code = std(8'h0E, 7'd0,  sh, ct, ec, lk);
+        K_FELT:  key_code = std(8'h02, 7'd2,  sh, ct, ec, lk);
+        K_AVSN:  key_code = std(8'h01, 7'd4,  sh, ct, ec, lk);
+        K_SETN:  key_code = std(8'h03, 7'd6,  sh, ct, ec, lk);
+        K_ORD:   key_code = std(8'h00, 7'd8,  sh, ct, ec, lk);  // Off: nothing
+        K_JUST:  key_code = std(8'h12, 7'd24, sh, ct, ec, lk);
         // KOPI Off: 10 ("arriving late" on the real terminal - the delay is
         // not modelled, the byte is sent at once).
-        K_KOPI:  key_code = std(8'h10, 7'd12, sh, ct, ec);
-        K_FLYTT: key_code = std(8'h19, 7'd14, sh, ct, ec);
-        K_TABR:  key_code = std(8'h09, 7'd40, sh, ct, ec);
-        K_TABL:  key_code = std(8'h15, 7'd38, sh, ct, ec);
-        K_FLDR:  key_code = std(8'h17, 7'd36, sh, ct, ec);
-        K_FLDL:  key_code = std(8'h0C, 7'd34, sh, ct, ec);
-        K_NEWP:  key_code = std(8'h08, 7'd86, sh, ct, ec);
-        K_E47:   key_code = std(8'h1A, 7'd22, sh, ct, ec);
-        K_E49:   key_code = std(8'h13, 7'd26, sh, ct, ec);
-        K_F48:   key_code = std(8'h11, 7'd18, sh, ct, ec);
-        K_F49:   key_code = std(8'h14, 7'd20, sh, ct, ec);
-        K_C99:   key_code = std(8'h05, 7'd84, sh, ct, ec);
+        K_KOPI:  key_code = std(8'h10, 7'd12, sh, ct, ec, lk);
+        K_FLYTT: key_code = std(8'h19, 7'd14, sh, ct, ec, lk);
+        K_TABR:  key_code = std(8'h09, 7'd40, sh, ct, ec, lk);
+        K_TABL:  key_code = std(8'h15, 7'd38, sh, ct, ec, lk);
+        K_FLDR:  key_code = std(8'h17, 7'd36, sh, ct, ec, lk);
+        K_FLDL:  key_code = std(8'h0C, 7'd34, sh, ct, ec, lk);
+        K_NEWP:  key_code = std(8'h08, 7'd86, sh, ct, ec, lk);
+        K_E47:   key_code = std(8'h1A, 7'd22, sh, ct, ec, lk);
+        K_E49:   key_code = std(8'h13, 7'd26, sh, ct, ec, lk);
+        K_F48:   key_code = std(8'h11, 7'd18, sh, ct, ec, lk);
+        K_F49:   key_code = std(8'h14, 7'd20, sh, ct, ec, lk);
+        K_C99:   key_code = std(8'h05, 7'd84, sh, ct, ec, lk);
         default: key_code = 8'h00;
       endcase
     end
@@ -211,9 +243,9 @@ module ps2_ascii_table_tdv (
   reg [5:0] s_main_id, s_ext_id, s_alt_id;
 
   assign main_is_key = (s_main_id != K_NONE);
-  assign main_code   = key_code(s_main_id, shift, ctrl, ext_ctrl);
-  assign ext_code    = key_code(s_ext_id,  shift, ctrl, ext_ctrl);
-  assign alt_code    = key_code(s_alt_id,  shift, ctrl, ext_ctrl);
+  assign main_code   = key_code(s_main_id, shift, ctrl, ext_ctrl, lock);
+  assign ext_code    = key_code(s_ext_id,  shift, ctrl, ext_ctrl, lock);
+  assign alt_code    = key_code(s_alt_id,  shift, ctrl, ext_ctrl, lock);
 
   //--------------------------------------------------------------------------
   // Extended (E0-prefixed) keys.
@@ -222,13 +254,12 @@ module ps2_ascii_table_tdv (
   // escape sequence, the same in both modes (facts table rows A48 B47 B48
   // B49 C48 E14 B54).
   //
-  // PageUp -> D49 RollDown, PageDown -> D47 RollUp, as before (the RetroTerm
-  // registry: "D49 ROLLDN (Page Up, physically)"). NOTE: RetroCore's
-  // Tdv4580Keyboard.cs maps them the other way round (PageUp -> D47); the
-  // owner's 2026-12-07 decision did not cover these two keys, so the
-  // Verilog keeps its own. Measured live against PED that ROLLDN scrolls
-  // to LATER lines and ROLLUP to EARLIER ones - real ND behaviour (the
-  // names describe which way the paper rolls).
+  // PageUp -> D47 RollUp, PageDown -> D49 RollDown: the owner's PC key map
+  // (spec pc-keymap.json, 2026-12-07, the clash with nd-120 decided for
+  // RetroCore). Until 07-DEC-2026 the Verilog had them the other way round
+  // (the RetroTerm registry: "D49 ROLLDN (Page Up, physically)"). Measured
+  // live against PED back then: ROLLDN scrolls to LATER lines and ROLLUP to
+  // EARLIER ones - the names describe which way the paper rolls.
   //   Insert   -> D99 EKSP INNS, the TDV's own Insert-mode toggle
   //   End      -> G54 SLUTT ("slutt" is Norwegian for "end")
   //   Windows  -> G51 FUNK (01-SEP-2026 second entry point beside F10).
@@ -246,8 +277,8 @@ module ps2_ascii_table_tdv (
       8'h6C:   s_ext_id = K_HOME;
       8'h71:   s_ext_id = K_DEL;
       8'h5A:   s_ext_id = K_KPENT;
-      8'h7D:   s_ext_id = K_ROLLD;   // Page Up
-      8'h7A:   s_ext_id = K_ROLLU;   // Page Down
+      8'h7D:   s_ext_id = K_ROLLU;   // Page Up   -> D47 RollUp
+      8'h7A:   s_ext_id = K_ROLLD;   // Page Down -> D49 RollDown
       8'h70:   s_ext_id = K_INNS;    // Insert
       8'h69:   s_ext_id = K_SLUTT;   // End
       8'h1F:   s_ext_id = K_FUNK;    // Windows key
@@ -263,11 +294,18 @@ module ps2_ascii_table_tdv (
   // destructive backspace was wanted in PED; PC Delete sends 7F (E14 DEL).
   // PC Tab = F47 TAB (09 Off, ESC [ 16 _ On). Esc = G0.
   //
-  // F1-F8 = the 4580's F1-F8 (F51 F52 F53 F54 E51 E52 E53 E54). RetroCore
-  // puts the programmable keys P1-P8 on PC F1-F8 instead; P1-P8 send
-  // nothing after power-on (facts table), so the Verilog keeps F1-F8 here.
-  // F9 = HJELP G53, F10 = FUNK G51, F11 = SKRIV G52, F12 = ANGRE D48, as
-  // before (RetroCore: F11 HJELP, F12 SLUTT).
+  // The owner's PC key map (spec pc-keymap.json, 2026-12-07: "RetroCore's
+  // map + nd-120's Alt keys", every clash decided for RetroCore):
+  // F1-F8 = the programmable keys P1-P8 (G1-G8), which send nothing after
+  // power-on; F11 = HJELP G53; F12 = SLUTT G54. F9 = HJELP and F10 = FUNK
+  // stay (nd-120 keys that clash with nothing). Until 07-DEC-2026 F1-F8 were
+  // the 4580's F1-F8 (F51-F54, E51-E54), F11 SKRIV and F12 ANGRE; no PC key
+  // reaches the 4580's F1-F8 now (their entries in key_code stay). SKRIV
+  // and ANGRE are still on Alt+P and Alt+A.
+  //
+  // The numeric pad without E0 = the 4580's pad (A51 ...), except 8, 2 and 4:
+  // see the Nexys note below - those three codes stay arrows, so the pad 8,
+  // 2 and 4 do NOT send their digits (Verilog/Terminals/BUGS.md).
   //
   // Up/Down/Left without E0 (75/72/6B): measured live on the Nexys 4 DDR
   // 01/02-SEP-2026 via the 7-seg scancode tap (nd120_nexys4ddr_top.v sw[5]):
@@ -289,18 +327,27 @@ module ps2_ascii_table_tdv (
       8'h66:   s_main_id = K_LEFT;   // Backspace
       8'h0D:   s_main_id = K_TAB;    // Tab
       8'h76:   s_main_id = K_ESC;    // Esc
-      8'h05:   s_main_id = K_F1;
-      8'h06:   s_main_id = K_F2;
-      8'h04:   s_main_id = K_F3;
-      8'h0C:   s_main_id = K_F4;
-      8'h03:   s_main_id = K_F5;
-      8'h0B:   s_main_id = K_F6;
-      8'h83:   s_main_id = K_F7;
-      8'h0A:   s_main_id = K_F8;
+      8'h05:   s_main_id = K_PKEY;   // F1 -> P1
+      8'h06:   s_main_id = K_PKEY;   // F2 -> P2
+      8'h04:   s_main_id = K_PKEY;   // F3 -> P3
+      8'h0C:   s_main_id = K_PKEY;   // F4 -> P4
+      8'h03:   s_main_id = K_PKEY;   // F5 -> P5
+      8'h0B:   s_main_id = K_PKEY;   // F6 -> P6
+      8'h83:   s_main_id = K_PKEY;   // F7 -> P7
+      8'h0A:   s_main_id = K_PKEY;   // F8 -> P8
       8'h01:   s_main_id = K_HJELP;  // F9
       8'h09:   s_main_id = K_FUNK;   // F10
-      8'h78:   s_main_id = K_SKRIV;  // F11
-      8'h07:   s_main_id = K_ANGRE;  // F12
+      8'h78:   s_main_id = K_HJELP;  // F11
+      8'h07:   s_main_id = K_SLUTT;  // F12
+      8'h70:   s_main_id = K_NP0;    // keypad 0
+      8'h69:   s_main_id = K_NP1;    // keypad 1
+      8'h7A:   s_main_id = K_NP3;    // keypad 3
+      8'h73:   s_main_id = K_NP5;    // keypad 5
+      8'h74:   s_main_id = K_NP6;    // keypad 6
+      8'h6C:   s_main_id = K_NP7;    // keypad 7
+      8'h7D:   s_main_id = K_NP9;    // keypad 9
+      8'h7B:   s_main_id = K_NPMIN;  // keypad -
+      8'h71:   s_main_id = K_NPDOT;  // keypad .
       default: s_main_id = K_NONE;
     endcase
   end
@@ -381,7 +428,12 @@ module ps2_ascii_table_tdv (
       8'h4A: begin no_unshifted = "-";   no_shifted = 8'h5F; end
       8'h61: begin no_unshifted = "<";   no_shifted = ">";   end
 
-      8'h5B: begin no_unshifted = 8'h00; no_shifted = 8'h5E; end  // dead diaeresis / ^
+      // D12 "^ ~": ^ plain, ~ with Shift (spec keys.json D12). It was a dead
+      // key here (nothing plain) until 07-DEC-2026.
+      8'h5B: begin no_unshifted = 8'h5E; no_shifted = 8'h7E; end
+      // E12 "@ `", the key left of 1 (spec keys.json E12, pc-keymap
+      // NordicPipeSection).
+      8'h0E: begin no_unshifted = 8'h40; no_shifted = 8'h60; end
 
       default: no_override = 1'b0;
     endcase

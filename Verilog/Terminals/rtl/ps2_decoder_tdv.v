@@ -57,8 +57,12 @@ module ps2_decoder_tdv (
   //! Both held to the same modifier bit - there is no separate AltGr
   //! behaviour implemented, matching Ctrl's single bit above.
   localparam [7:0] SC_ALT    = 8'h11;
+  //! Scroll Lock = the 4580's LOCK key (spec pc-keymap.json "Scroll" -> C0).
+  //! LOCK latches Shift and sends nothing; a Shift key going down releases
+  //! it (spec keys.json specialKeys C0, 4580 ROM L0197 / L018D).
+  localparam [7:0] SC_SCROLL = 8'h7E;
 
-  reg s_lshift, s_rshift, s_ctrl, s_caps, s_lalt, s_ralt;
+  reg s_lshift, s_rshift, s_ctrl, s_caps, s_lalt, s_ralt, s_lock;
 
   assign shift_active = s_lshift | s_rshift;
   assign ctrl_active  = s_ctrl;
@@ -80,6 +84,7 @@ module ps2_decoder_tdv (
       .shift      (s_shifted),
       .ctrl       (s_ctrl),
       .ext_ctrl   (ext_ctrl),
+      .lock       (s_lock),
       .unshifted  (s_ascii_unshifted),
       .shifted    (s_ascii_shifted),
       .main_is_key(s_main_is_key),
@@ -88,16 +93,28 @@ module ps2_decoder_tdv (
       .alt_code   (s_alt_code)
   );
 
-  //! Caps lock affects letters only - not digits, not punctuation.
-  wire s_is_letter   = (s_ascii_unshifted >= "a") && (s_ascii_unshifted <= "z");
-  wire s_use_shifted = s_shifted ^ (s_caps && s_is_letter);
+  //! Caps lock affects letters only - not digits, not punctuation. On the
+  //! Norwegian layout the letters include ae, o-slash and a-ring (7B-7D),
+  //! which CAPS turns into 5B-5D (spec keys.json C10, C11, D11: caps).
+  wire s_is_letter   = ((s_ascii_unshifted >= "a") && (s_ascii_unshifted <= "z"))
+                     || (layout_no && (s_ascii_unshifted >= 8'h7B) && (s_ascii_unshifted <= 8'h7D));
+  //! LOCK gives the shifted character on every typewriter key (spec
+  //! keys.json, lock = the shift column on every one of them).
+  wire s_use_shifted = (s_shifted | s_lock) ^ (s_caps && s_is_letter);
 
   wire [7:0] s_ascii_plain = s_use_shifted ? s_ascii_shifted : s_ascii_unshifted;
 
-  //! Control characters: CTRL + @A-Z[\]^_ gives 0x00-0x1F. Applied to the
-  //! UNSHIFTED letter so ctrl-C and ctrl-shift-C are the same, as on a real
-  //! terminal.
-  wire [7:0] s_ascii_ctrl = {3'b000, s_ascii_unshifted[4:0]};
+  //! Control characters, as the 4580 sends them (spec keys.json, the ctrl
+  //! column of every typewriter key): a key whose plain character is in
+  //! 40-7F sends that character's low five bits (letters 01-1A, @ 00, ^ 1E,
+  //! ae/o-slash/a-ring 1B-1D); otherwise a key whose SHIFTED character is in
+  //! 40-7F sends the shifted one's low five bits (- _ gives 1F); every other
+  //! typewriter key sends 00 (digits, + , . ' <). Space and Enter (20 and
+  //! below) send what they send plain. Ctrl+Shift is Ctrl.
+  wire [7:0] s_ascii_ctrl = (s_ascii_unshifted <= 8'h20) ? s_ascii_unshifted
+                          : s_ascii_unshifted[6] ? {3'b000, s_ascii_unshifted[4:0]}
+                          : s_ascii_shifted[6]   ? {3'b000, s_ascii_shifted[4:0]}
+                          : 8'h00;
 
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -107,6 +124,7 @@ module ps2_decoder_tdv (
       s_caps      <= 1'b0;
       s_lalt      <= 1'b0;
       s_ralt      <= 1'b0;
+      s_lock      <= 1'b0;
       ascii_valid <= 1'b0;
       ascii_data  <= 8'h00;
     end else begin
@@ -114,8 +132,15 @@ module ps2_decoder_tdv (
 
       if (code_valid) begin
         case (code_data)
-          SC_LSHIFT: s_lshift <= !code_release;
-          SC_RSHIFT: s_rshift <= !code_release;
+          SC_LSHIFT: begin
+            s_lshift <= !code_release;
+            if (!code_release) s_lock <= 1'b0;
+          end
+          SC_RSHIFT: begin
+            s_rshift <= !code_release;
+            if (!code_release) s_lock <= 1'b0;
+          end
+          SC_SCROLL: if (!code_release && !code_extended) s_lock <= 1'b1;
           SC_CTRL:   s_ctrl   <= !code_release;
           SC_CAPS:   if (!code_release) s_caps <= !s_caps;
           SC_ALT: if (code_extended) s_ralt <= !code_release;
