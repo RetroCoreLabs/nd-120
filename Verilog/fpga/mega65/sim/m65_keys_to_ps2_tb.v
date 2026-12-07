@@ -64,6 +64,9 @@ module m65_keys_to_ps2_tb;
       .code_release (code_release),
       .code_extended(code_extended),
       .layout_no    (1'b0),
+      //! Extended Control On: the F-key, HELP and EXIT checks below are of
+      //! the ESC [ nn _ markers, sent only with the mode On.
+      .ext_ctrl     (1'b1),
       .ascii_valid  (ascii_valid),
       .ascii_data   (ascii_data),
       .shift_active (),
@@ -167,7 +170,9 @@ module m65_keys_to_ps2_tb;
     tap(K_RETURN);   expect1(8'h0D, "RETURN");
     tap(K_INS_DEL);  expect1(8'h7F, "INST/DEL -> DEL");
     tap(K_ESC);      expect1(8'h1B, "ESC");
-    tap(K_TAB);      expect1(8'h09, "TAB");
+    // TAB = the TDV TAB key F47: ESC [ 16 _ (marker 0x80|16) with the
+    // Extended Control Mode On that this testbench runs in (09 with it Off).
+    tap(K_TAB);      expect1(8'h80 | 8'd16, "TAB");
 
     // --- the C64 keycaps the PS/2 table does not have ---------------------
     tap(K_COLON);    expect1(":", "colon key");
@@ -230,10 +235,10 @@ module m65_keys_to_ps2_tb;
     down[K_LSHIFT] = 1'b1; sweep(); expect_none("shift down for RUN/STOP");
     tap(K_RUNSTOP);  expect1(8'h80 | 8'd48, "shift RUN/STOP = still EXIT");
     down[K_LSHIFT] = 1'b0; sweep(); expect_none("shift up after RUN/STOP");
-    // Alt+X: the decoder's Alt map emits the ALTM_EXIT marker 0xE3, which
-    // key_tdv2200 expands to the same ESC[48_.
+    // Alt+X: the decoder's Alt map reaches SLUTT, the same marker 0x80|48
+    // (07-DEC-2026; it was its own Alt marker 0xE3 before).
     down[K_ALT] = 1'b1; sweep(); expect_none("alt down");
-    tap(K_X);        expect1(8'hE3, "alt X = EXIT marker");
+    tap(K_X);        expect1(8'h80 | 8'd48, "alt X = EXIT (SLUTT)");
     down[K_ALT] = 1'b0; sweep(); expect_none("alt up");
     tap(K_X);        expect1("x", "x after alt released");
 

@@ -112,6 +112,9 @@ REGISTRY=(
   # startup sequence replayed byte-exact (DCS soft-key blocks skipped
   # without leaking to the screen, zero-padded CUP, ED)
   "Terminals/sim :: test-terminal-ctrl-tdv :: TB_RESULT: PASS"
+  # TDV 2200/9 S keyboard (07-DEC-2026): every special key, PC key -> host
+  # bytes, with Extended Control Mode Off and On, as measured on the real 9 S
+  "Terminals/sim :: test-tdv-keys :: TB_RESULT: PASS"
   # --- MiSTer core ----------------------------------------------------------
   # The board-specific console glue, NOT the terminal core (that is above). The
   # three things tested here exist only on this board and each fails in a way

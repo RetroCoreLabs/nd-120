@@ -14,7 +14,7 @@ module kbd_chain_tb;
 
   nd120_console_mister #(.FONT_FILE("../../../Terminals/font/font8x16.hex"),
                          .LOCAL_ECHO(0)) DUT (
-      .clk(clk), .rst_n(rst_n), .ps2_key(ps2_key), .layout_no(1'b0),
+      .clk(clk), .rst_n(rst_n), .ps2_key(ps2_key), .layout_no(1'b0), .ext_ctrl(1'b0),
       .cpu_byte_valid(1'b0), .cpu_byte_data(8'h00), .cpu_byte_ready(cpu_ready),
       .panel_enable(1'b0), .panel_pil(4'd0), .panel_actlv(16'd0), .panel_mips(16'd0),
       .panel_cpu_red(1'b0), .panel_cpu_green(1'b0), .panel_lev0(1'b0), .panel_hit(1'b0),

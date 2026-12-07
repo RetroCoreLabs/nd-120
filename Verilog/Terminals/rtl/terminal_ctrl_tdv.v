@@ -86,6 +86,18 @@ module terminal_ctrl_tdv #(
     input  wire [7:0] byte_data,
     output wire       ready,
 
+    //! The set-up switch Extended Control Mode (Function Switches page):
+    //! 0 = Off, the factory setting; 1 = On. A board setting, the same one
+    //! the keyboard decoder gets (ps2_decoder_tdv.ext_ctrl). With it Off the
+    //! real 9 S does NOT take ESC [ as the start of a sequence: it stores
+    //! ESC [ as one cell and prints the rest (MEASURED, RetroCore
+    //! tdv2200-9s-hardware-facts.md "Control codes from the host",
+    //! 2026-12-06). With it On, CSI sequences work.
+    //! Not modelled: the host switching it (CSI 66 l turns it off, ESC Q
+    //! turns it on when Graphic Rendition is SGR) - this input is the
+    //! switch as set up, nothing changes it at run time.
+    input  wire       ext_ctrl,
+
     output reg               ram_we,
     output reg  [AWIDTH-1:0] ram_waddr,
     output reg  [      15:0] ram_wdata,
@@ -376,6 +388,23 @@ module terminal_ctrl_tdv #(
   task automatic put_char;
     input [7:0] ch;
     begin
+      put_cell(ch, 1'b0);
+    end
+  endtask
+
+  //! put_char with the upper attribute value 40 as a choice. Cell bit 13
+  //! holds it: the 9 S, Extended Control Off, stores ESC [ as character 02
+  //! with attribute 40, ESC ^ as 36/40, ESC \ as 03/40 and ESC # as 00/40
+  //! (MEASURED, RetroCore tdv2200-9s-hardware-facts.md, 2026-12-06). The
+  //! upper attribute bits 40/80/C0 pick another character set on the real
+  //! board ("ESC A .. ESC L" in the SGR table there). NOT DRAWN YET:
+  //! text_screen.v does not read bit 13, so such a cell shows the page-0
+  //! glyph of its character code. The cell holds the right value; only the
+  //! drawing of the attribute-40 set is missing.
+  task automatic put_cell;
+    input [7:0] ch;
+    input       upper40;
+    begin
       ram_we    <= 1'b1;
       ram_waddr <= cell_addr(stored_row(top_row, cursor_row), cursor_col);
       // ONE graphics bit (cell bit 12 -> font page 3, the TDV2200 character
@@ -387,13 +416,14 @@ module terminal_ctrl_tdv #(
       //     locking designation that stays until the program changes it.
       // s_ss2_armed wins and is cleared here, unconditionally, the instant
       // this character is consumed - true single-shift semantics (one
-      // character only). Bits 15:13 are spare.
+      // character only). Bit 13 is the upper attribute 40 (put_cell); bits
+      // 15:14 are spare.
       //
       // This is the build-24 structure, which synthesised and rendered
       // correctly on the Nexys; a two-bit / five-page variant (SS2 on its own
       // page) was dropped by Vivado's optimiser and aliased to page 0 - see
       // font_rom.v's header.
-      ram_wdata <= {3'b000, (s_ss2_armed ? 1'b1 : (s_shift ? s_g1_gfx : s_g0_gfx)),
+      ram_wdata <= {2'b00, upper40, (s_ss2_armed ? 1'b1 : (s_shift ? s_g1_gfx : s_g0_gfx)),
                     s_at_blink, s_at_ul, s_at_bold, s_at_rev, ch};
       s_ss2_armed <= 1'b0;
       // No wrap: in the last column the cursor stays, and the next character
@@ -490,6 +520,37 @@ module terminal_ctrl_tdv #(
       endcase
     end
   endtask
+
+  //--------------------------------------------------------------------------
+  // ESC with Extended Control Mode Off - which second byte is stored as one
+  // cell, and which is printed with the ESC dropped. See the P_ESC case.
+  //--------------------------------------------------------------------------
+  // Functions of the byte, called inside the sequencer on byte_data itself
+  // (as every other parser decision is), not continuous wires.
+  function automatic esc_off_stored;
+    input [7:0] b;
+    begin
+      esc_off_stored = (b == "[" || b == "^" || b == 8'h5C || b == "#");
+    end
+  endfunction
+
+  function automatic [7:0] esc_off_code;
+    input [7:0] b;
+    begin
+      esc_off_code = (b == "[")   ? 8'h02
+                   : (b == "^")   ? 8'h36
+                   : (b == 8'h5C) ? 8'h03
+                   :                8'h00;  // "#"
+    end
+  endfunction
+
+  function automatic esc_off_dropped;
+    input [7:0] b;
+    begin
+      esc_off_dropped = (b >= "A" && b <= "L") || (b >= "1" && b <= "9") ||
+                        b == "c" || b == "H" || b == "O";
+    end
+  endfunction
 
   //--------------------------------------------------------------------------
   // Main sequencer
@@ -765,6 +826,21 @@ module terminal_ctrl_tdv #(
                 //--------------------------------------------------------
                 P_ESC: begin
                   p_state <= P_GROUND;
+                  // Extended Control Mode Off (the factory set-up): ESC is
+                  // not acted on. MEASURED on the 9 S firmware, 2026-12-06
+                  // (RetroCore tdv2200-9s-hardware-facts.md, "Control codes
+                  // from the host"): ESC [ is stored as ONE cell, character
+                  // 02 with attribute 40, and the rest is printed - so
+                  // ESC [ 2 J shows 02, "2", "J". ESC ^ stores 36/40, ESC (backslash)
+                  // 03/40, ESC # 00/40. ESC before A-L, 1-9, c, H or O is
+                  // dropped and the letter printed. Every other ESC pair was
+                  // not measured with the mode Off and keeps the handling
+                  // below (ESC P, ESC N, ESC Q ...).
+                  if (!ext_ctrl && esc_off_stored(byte_data)) begin
+                    put_cell(esc_off_code(byte_data), 1'b1);
+                  end else if (!ext_ctrl && esc_off_dropped(byte_data)) begin
+                    put_char(byte_data);
+                  end else
                   case (byte_data)
                     "[": p_state <= P_CSI;
                     "P": p_state <= P_DCS;             // DCS - see above

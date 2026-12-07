@@ -65,6 +65,11 @@ module terminal_ctrl_tdv_tb;
 
   reg frame_end = 1'b0;  //! one-clock pulses from the blink test (section 7)
 
+  //! The set-up switch Extended Control Mode. On for sections 1-6: they
+  //! check CSI sequences (the PED startup), which the real 9 S only acts on
+  //! with the mode On. Section 6b turns it Off.
+  reg ext_ctrl = 1'b1;
+
   integer errors = 0;
   integer checks = 0;  //! every check() call - the summary line used to print a
                        //! hard-coded 0 here, which hid nothing but proved nothing
@@ -82,6 +87,7 @@ module terminal_ctrl_tdv_tb;
       .byte_valid(byte_valid),
       .byte_data (byte_data),
       .ready     (ready),
+      .ext_ctrl  (ext_ctrl),
 
       .ram_we    (we),
       .ram_waddr (waddr),
@@ -475,6 +481,62 @@ module terminal_ctrl_tdv_tb;
     check(cursor_row == 4 && cursor_col == 10, "DEL moved the cursor");
     read_screen(8'd4, 8'd10, s_cell);
     check(s_cell == {8'h00, 8'h20}, "DEL wrote a cell");
+
+    //------------------------------------------------------------------
+    // 6b. Extended Control Mode Off (the factory set-up). MEASURED on the
+    // 9 S firmware (RetroCore tdv2200-9s-hardware-facts.md, "Control codes
+    // from the host", 2026-12-06): ESC is not acted on. ESC [ is ONE cell,
+    // character 02 with attribute 40 (cell bit 13 here), and the rest is
+    // printed; ESC ^ = 36/40, ESC \ = 03/40, ESC # = 00/40; ESC before
+    // A-L, 1-9, c, H, O is dropped and the letter printed; ESC Q does not
+    // turn the mode on (a following ESC [ A is still printed).
+    //------------------------------------------------------------------
+    ext_ctrl = 1'b0;
+    send(8'h10); send(8'd12); send(8'd40); send("Z"); wait_ready;   // a mark ESC [ 2 J must not erase
+    send(8'h10); send(8'd10); send(8'd0); wait_ready;
+    send(ESC); send("["); send("2"); send("J"); wait_ready;
+    check(cursor_row == 10 && cursor_col == 3, "mode Off: ESC [ 2 J did not take three cells");
+    read_screen(8'd10, 8'd0, s_cell);
+    check(s_cell[7:0] == 8'h02 && s_cell[13] == 1'b1, "mode Off: ESC [ is not stored as character 02 with attribute 40");
+    read_screen(8'd10, 8'd1, s_cell);
+    check(s_cell[7:0] == "2" && s_cell[13] == 1'b0, "mode Off: the 2 after ESC [ was not printed");
+    read_screen(8'd10, 8'd2, s_cell);
+    check(s_cell[7:0] == "J", "mode Off: the J after ESC [ 2 was not printed");
+    read_screen(8'd12, 8'd40, s_cell);
+    check(s_cell[7:0] == "Z", "mode Off: ESC [ 2 J erased the screen");
+
+    send(ESC); send("^"); send(ESC); send(8'h5C); send(ESC); send("#"); wait_ready;
+    read_screen(8'd10, 8'd3, s_cell);
+    check(s_cell[7:0] == 8'h36 && s_cell[13] == 1'b1, "mode Off: ESC ^ is not 36 with attribute 40");
+    read_screen(8'd10, 8'd4, s_cell);
+    check(s_cell[7:0] == 8'h03 && s_cell[13] == 1'b1, "mode Off: ESC \\ is not 03 with attribute 40");
+    read_screen(8'd10, 8'd5, s_cell);
+    check(s_cell[7:0] == 8'h00 && s_cell[13] == 1'b1, "mode Off: ESC # is not 00 with attribute 40");
+
+    send(ESC); send("A"); send(ESC); send("6"); send(ESC); send("c");
+    send(ESC); send("H"); send(ESC); send("O"); send(ESC); send("L"); wait_ready;
+    check(cursor_row == 10 && cursor_col == 12, "mode Off: ESC + letter did not print exactly the letter (or ESC c reset)");
+    read_screen(8'd10, 8'd6, s_cell);
+    check(s_cell[7:0] == "A" && s_cell[13] == 1'b0, "mode Off: ESC A did not print A");
+    read_screen(8'd10, 8'd7, s_cell);
+    check(s_cell[7:0] == "6" && s_cell[12] == 1'b0, "mode Off: ESC 6 did not print 6 (or switched to the box set)");
+    read_screen(8'd10, 8'd8, s_cell);
+    check(s_cell[7:0] == "c", "mode Off: ESC c did not print c");
+    read_screen(8'd10, 8'd9, s_cell);
+    check(s_cell[7:0] == "H", "mode Off: ESC H did not print H");
+    read_screen(8'd12, 8'd40, s_cell);
+    check(s_cell[7:0] == "Z", "mode Off: ESC c reset the screen");
+
+    send(ESC); send("Q"); send(ESC); send("["); send("A"); wait_ready;
+    check(cursor_row == 10 && cursor_col == 14, "mode Off: ESC Q turned CSI on (ESC [ A moved the cursor)");
+    read_screen(8'd10, 8'd13, s_cell);
+    check(s_cell[7:0] == "A", "mode Off: the A of ESC [ A after ESC Q was not printed");
+
+    // Back On: the same ESC [ 2 J erases the page.
+    ext_ctrl = 1'b1;
+    send(ESC); send("["); send("2"); send("J"); wait_ready;
+    read_screen(8'd12, 8'd40, s_cell);
+    check(s_cell == {8'h00, 8'h20}, "mode On: ESC [ 2 J did not erase the page");
 
     //------------------------------------------------------------------
     // 7. The blink phase: 20 frames a period, high for frames 8-15

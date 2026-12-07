@@ -531,9 +531,10 @@ They have accumulated; this is the map.
 | `sw[2]` | 800x600 @ 40 MHz | **1920x1080 @ 148.4 MHz** |
 | `sw[3]` | operator panel hidden | **operator panel shown** |
 | `sw[4]` | **CPU cache ON** (console SW1) | cache OFF - every access to main memory, CSR reports it disabled |
+| `sw[8]` | **TDV Extended Control Mode Off** (factory): special keys send one byte, host `ESC [` is printed | On: special keys send `ESC [ nn _`, CSI sequences work - see `Verilog/Terminals/README.md` |
 | `sw[15:14]` | 7-segment right-hand source select | |
 
-`sw[13:4]` are free.
+`sw[13:9]` are free (`sw[5]`-`sw[7]` are debug and baud switches, see the top level).
 
 **`sw[1]` switches the keyboard AND the font together, from one bit.** That is
 deliberate: a national variant is not a font choice and not a keyboard choice,

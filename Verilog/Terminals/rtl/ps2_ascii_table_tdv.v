@@ -28,6 +28,17 @@
 //! documented behaviour."
 //!
 //! Written 31-AUG-2026.
+//!
+//! REWORKED 07-DEC-2026 to the REAL 9 S with its 4580 keyboard. The source
+//! of truth for every special key is now RetroCore
+//! Nuget/_shared/docs/tdv2200-9s-hardware-facts.md, "Every key's host bytes,
+//! both modes" and "More keys, Extended Control Off": each 4580 key's own
+//! ROM code fed to the real 9 S firmware and the host-line bytes read back.
+//! What a special key sends depends on the set-up switch Extended Control
+//! Mode (input ext_ctrl): Off (the factory setting) sends one byte (STRYK
+//! 04, ANGRE 15, F1 1E ...), On sends ESC [ nn _ (Shift nn+1). Ctrl+Shift is
+//! Ctrl. The ESC [ nn _ numbers agree with the RetroTerm registry the text
+//! above names; the single bytes of the Off mode were not in it.
 //============================================================================
 
 `default_nettype none
@@ -37,77 +48,304 @@ module ps2_ascii_table_tdv (
 
     //! 0 = US ANSI, 1 = Norwegian (NS 4551-1). Same table as ps2_ascii_table.v.
     input  wire       layout_no,
+
+    //! Modifier state and the set-up switch, for the special keys only.
+    input  wire       shift,     //! a Shift key is held (caps lock does not count)
+    input  wire       ctrl,      //! a Ctrl key is held; Ctrl+Shift = Ctrl
+    input  wire       ext_ctrl,  //! Extended Control Mode: 0 Off (factory), 1 On
+
+    //! Typewriter keys: the character with and without Shift. 0x00 = this
+    //! scancode is not a typewriter key.
     output wire [7:0] unshifted,
     output wire [7:0] shifted,
 
-    //! Byte for the same scancode when it arrived with the E0 (extended)
-    //! prefix. 0x00 = sends nothing.
-    output reg  [7:0] extended,
-
-    //! Alt+key marker for TDV application/editing functions (Insert-mode
-    //! toggle aside, these have no PC-keyboard analog at all) - 0x00 = no
-    //! Alt binding for this key. See the ALT+KEY table below.
-    output reg  [7:0] alt_marker
+    //! Special keys (the TDV keys outside the typewriter block). Each is the
+    //! byte or marker the key sends with the modifiers and mode given above;
+    //! 0x00 = sends nothing. Markers (bit 7 set) are expanded by
+    //! key_tdv2200.v: 0x80-0xDF = ESC [ nn _ with nn = bits 6:0, 0xE0 = the
+    //! three bytes "000", 0xE1 = the two bytes "00".
+    output wire       main_is_key,  //! this scancode (no E0) is a special key
+    output wire [7:0] main_code,    //! ... and what it sends
+    output wire [7:0] ext_code,     //! the same scancode with the E0 prefix
+    output wire [7:0] alt_code      //! the same scancode with Alt held (no E0)
 );
 
   //--------------------------------------------------------------------------
-  // Extended (E0-prefixed) keys
+  // The TDV special keys, by their 4580 position, and what each one sends.
+  // MEASURED unless a line says otherwise (facts file named in the header).
+  //--------------------------------------------------------------------------
+  localparam [5:0] K_NONE  = 6'd0;
+  localparam [5:0] K_UP    = 6'd1;   // C48
+  localparam [5:0] K_DOWN  = 6'd2;   // A48
+  localparam [5:0] K_LEFT  = 6'd3;   // B47
+  localparam [5:0] K_RIGHT = 6'd4;   // B49
+  localparam [5:0] K_HOME  = 6'd5;   // B48
+  localparam [5:0] K_DEL   = 6'd6;   // E14
+  localparam [5:0] K_ESC   = 6'd7;   // G0
+  localparam [5:0] K_KPENT = 6'd8;   // B54 ENTER on the numeric pad
+  localparam [5:0] K_TAB   = 6'd9;   // F47 TAB+ TAB-
+  localparam [5:0] K_F1    = 6'd10;  // F51
+  localparam [5:0] K_F2    = 6'd11;  // F52
+  localparam [5:0] K_F3    = 6'd12;  // F53
+  localparam [5:0] K_F4    = 6'd13;  // F54
+  localparam [5:0] K_F5    = 6'd14;  // E51
+  localparam [5:0] K_F6    = 6'd15;  // E52
+  localparam [5:0] K_F7    = 6'd16;  // E53
+  localparam [5:0] K_F8    = 6'd17;  // E54
+  localparam [5:0] K_HJELP = 6'd18;  // G53
+  localparam [5:0] K_FUNK  = 6'd19;  // G51
+  localparam [5:0] K_SKRIV = 6'd20;  // G52
+  localparam [5:0] K_ANGRE = 6'd21;  // D48
+  localparam [5:0] K_SLUTT = 6'd22;  // G54
+  localparam [5:0] K_ROLLD = 6'd23;  // D49 RollDown RollRight
+  localparam [5:0] K_ROLLU = 6'd24;  // D47 RollUp RollLeft
+  localparam [5:0] K_INNS  = 6'd25;  // D99 EKSP INNS
+  localparam [5:0] K_STRYK = 6'd26;  // G47
+  localparam [5:0] K_MERK  = 6'd27;  // G9
+  localparam [5:0] K_FELT  = 6'd28;  // G10
+  localparam [5:0] K_AVSN  = 6'd29;  // G11
+  localparam [5:0] K_SETN  = 6'd30;  // G12
+  localparam [5:0] K_ORD   = 6'd31;  // G13
+  localparam [5:0] K_JUST  = 6'd32;  // E48
+  localparam [5:0] K_KOPI  = 6'd33;  // G48
+  localparam [5:0] K_FLYTT = 6'd34;  // G49
+  localparam [5:0] K_TABR  = 6'd35;  // A49 tab right
+  localparam [5:0] K_TABL  = 6'd36;  // A47 tab left
+  localparam [5:0] K_FLDR  = 6'd37;  // C49 field right
+  localparam [5:0] K_FLDL  = 6'd38;  // C47 field left
+  localparam [5:0] K_NEWP  = 6'd39;  // E13 new paragraph
+  localparam [5:0] K_E47   = 6'd40;  // E47 << >>
+  localparam [5:0] K_E49   = 6'd41;  // E49 <> ><
+  localparam [5:0] K_F48   = 6'd42;  // F48 (... ...)
+  localparam [5:0] K_F49   = 6'd43;  // F49 /aaa aaa
+  localparam [5:0] K_C99   = 6'd44;  // C99 squiggle
+
+  localparam [7:0] S000 = 8'hE0;  //! marker for the three bytes "000" (F5, mode Off)
+  localparam [7:0] S00  = 8'hE1;  //! marker for the two bytes "00" (F6, mode Off)
+
+  //! ESC [ nn _ marker.
+  function automatic [7:0] csi;
+    input [6:0] n;
+    begin
+      csi = {1'b1, n};
+    end
+  endfunction
+
+  //! The pattern most keys follow in the facts table: Off and Off+Shift
+  //! send `off` (00 = nothing), On sends ESC [ n _, On+Shift ESC [ n+1 _,
+  //! Ctrl sends nothing in both modes ("no code").
+  function automatic [7:0] std;
+    input [7:0] off;
+    input [6:0] n;
+    input       sh, ct, ec;
+    begin
+      std = ct ? 8'h00 : ec ? csi(n + {6'd0, sh}) : off;
+    end
+  endfunction
+
+  function automatic [7:0] key_code;
+    input [5:0] id;
+    input       sh, ct, ec;
+    begin
+      case (id)
+        // Same byte in both modes and with every modifier.
+        K_UP:    key_code = 8'h1C;
+        K_DOWN:  key_code = 8'h0B;
+        K_LEFT:  key_code = 8'h08;
+        K_RIGHT: key_code = 8'h18;
+        K_HOME:  key_code = 8'h1D;
+        K_DEL:   key_code = 8'h7F;
+        // Same byte in both modes, nothing with Ctrl.
+        K_ESC:   key_code = ct ? 8'h00 : 8'h1B;
+        K_KPENT: key_code = ct ? 8'h00 : 8'h0D;
+        K_TAB:   key_code = std(8'h09, 7'd16, sh, ct, ec);
+        K_F1:    key_code = std(8'h1E, 7'd50, sh, ct, ec);
+        // F2, F3: Ctrl sends nothing Off, ESC [ 54 _ / 57 _ On.
+        K_F2:    key_code = ct ? (ec ? csi(7'd54) : 8'h00) : std(8'h1F, 7'd52, sh, 1'b0, ec);
+        K_F3:    key_code = ct ? (ec ? csi(7'd57) : 8'h00) : std(8'h1B, 7'd55, sh, 1'b0, ec);
+        K_F4:    key_code = std(8'h00, 7'd58, sh, ct, ec);  // Off: nothing
+        K_F5:    key_code = std(S000,  7'd60, sh, ct, ec);  // Off: 30 30 30
+        K_F6:    key_code = std(S00,   7'd62, sh, ct, ec);  // Off: 30 30
+        K_F7:    key_code = std(8'h3D, 7'd64, sh, ct, ec);
+        K_F8:    key_code = std(8'h2B, 7'd66, sh, ct, ec);
+        // HJELP: nothing Off (a local key); Ctrl+HJELP is MODE (local,
+        // opens set-up), nothing to the host. On is NOT in the facts
+        // tables: kept as it was, ESC [ 46 _ / 47 _.
+        K_HJELP: key_code = std(8'h00, 7'd46, sh, ct, ec);
+        K_FUNK:  key_code = std(8'h16, 7'd42, sh, ct, ec);
+        K_SKRIV: key_code = std(8'h00, 7'd44, sh, ct, ec);  // Off: nothing
+        K_ANGRE: key_code = std(8'h15, 7'd30, sh, ct, ec);
+        // SLUTT: nothing Off, with or without Shift or Ctrl (it is BREAK on
+        // the real terminal, not a byte - not modelled). On is NOT in the
+        // facts tables: kept as it was, ESC [ 48 _ with or without Shift.
+        K_SLUTT: key_code = (ct || !ec) ? 8'h00 : csi(7'd48);
+        K_ROLLD: key_code = std(8'h05, 7'd32, sh, ct, ec);
+        K_ROLLU: key_code = std(8'h06, 7'd28, sh, ct, ec);
+        K_INNS:  key_code = std(8'h07, 7'd82, sh, ct, ec);
+        K_STRYK: key_code = std(8'h04, 7'd10, sh, ct, ec);
+        K_MERK:  key_code = std(8'h0E, 7'd0,  sh, ct, ec);
+        K_FELT:  key_code = std(8'h02, 7'd2,  sh, ct, ec);
+        K_AVSN:  key_code = std(8'h01, 7'd4,  sh, ct, ec);
+        K_SETN:  key_code = std(8'h03, 7'd6,  sh, ct, ec);
+        K_ORD:   key_code = std(8'h00, 7'd8,  sh, ct, ec);  // Off: nothing
+        K_JUST:  key_code = std(8'h12, 7'd24, sh, ct, ec);
+        // KOPI Off: 10 ("arriving late" on the real terminal - the delay is
+        // not modelled, the byte is sent at once).
+        K_KOPI:  key_code = std(8'h10, 7'd12, sh, ct, ec);
+        K_FLYTT: key_code = std(8'h19, 7'd14, sh, ct, ec);
+        K_TABR:  key_code = std(8'h09, 7'd40, sh, ct, ec);
+        K_TABL:  key_code = std(8'h15, 7'd38, sh, ct, ec);
+        K_FLDR:  key_code = std(8'h17, 7'd36, sh, ct, ec);
+        K_FLDL:  key_code = std(8'h0C, 7'd34, sh, ct, ec);
+        K_NEWP:  key_code = std(8'h08, 7'd86, sh, ct, ec);
+        K_E47:   key_code = std(8'h1A, 7'd22, sh, ct, ec);
+        K_E49:   key_code = std(8'h13, 7'd26, sh, ct, ec);
+        K_F48:   key_code = std(8'h11, 7'd18, sh, ct, ec);
+        K_F49:   key_code = std(8'h14, 7'd20, sh, ct, ec);
+        K_C99:   key_code = std(8'h05, 7'd84, sh, ct, ec);
+        default: key_code = 8'h00;
+      endcase
+    end
+  endfunction
+
+  reg [5:0] s_main_id, s_ext_id, s_alt_id;
+
+  assign main_is_key = (s_main_id != K_NONE);
+  assign main_code   = key_code(s_main_id, shift, ctrl, ext_ctrl);
+  assign ext_code    = key_code(s_ext_id,  shift, ctrl, ext_ctrl);
+  assign alt_code    = key_code(s_alt_id,  shift, ctrl, ext_ctrl);
+
+  //--------------------------------------------------------------------------
+  // Extended (E0-prefixed) keys.
   //
   // Arrows, Home, Delete, keypad Enter: BARE C0 BYTES on a TDV, never an
-  // escape sequence (TDV2200KeyRegistry.cs: AlwaysSameCode, same byte in
-  // every column). No marker/expander needed for these - they pass straight
-  // through key_tdv2200.v unchanged, same as a letter.
+  // escape sequence, the same in both modes (facts table rows A48 B47 B48
+  // B49 C48 E14 B54).
   //
-  // Insert/PageUp/PageDown/End sit on keys a real TDV keyboard does not have
-  // in these positions; there is no PC-keyboard-to-TDV-grid standard to
-  // follow, so these four are a deliberate, documented choice, picking the
-  // PC key whose PHYSICAL LABEL matches the TDV function most naturally:
-  //   PageUp   -> ROLLDN (registry: "D49 ROLLDN (Page Up, physically)")
-  //   PageDown -> ROLLUP (registry: "D47 ROLLUP (Page Down, physically)")
-  //   Insert   -> INNS/EXPS, the TDV's own Insert-mode toggle key (D99)
-  //   End      -> SLUTT/EXIT (G54) - "slutt" is Norwegian for "end"
-  //
-  // Confirmed against RetroTerm's own TDV2200KeyRegistry.cs directly
-  // (01-SEP-2026): PAGEUP/PGUP alias to D49 (ROLLDN), PAGEDOWN/PGDN alias
-  // to D47 (ROLLUP), and the Alt-map entries agree (_defaultAltMap[33] =
-  // D49 for Alt+PageUp, [34] = D47 for Alt+PageDown) - this mapping IS the
-  // authentic TDV2200 assignment, not a guess. Measured live against PED
-  // that ROLLDN scrolls to LATER lines and ROLLUP to EARLIER ones, which
-  // feels backward from PC PageUp/PageDown intuition - but that is real ND
-  // terminal behavior (the names describe which way the paper rolls, not
-  // which way a PC user expects the viewport to move), not a bug to fix by
-  // remapping against the trusted registry.
-  // These four need the ESC[nn_ expander (key_tdv2200.v), so they carry a
-  // MARKER (bit7 set) rather than a raw byte - see the marker scheme note
-  // on the main table below.
+  // PageUp -> D49 RollDown, PageDown -> D47 RollUp, as before (the RetroTerm
+  // registry: "D49 ROLLDN (Page Up, physically)"). NOTE: RetroCore's
+  // Tdv4580Keyboard.cs maps them the other way round (PageUp -> D47); the
+  // owner's 2026-12-07 decision did not cover these two keys, so the
+  // Verilog keeps its own. Measured live against PED that ROLLDN scrolls
+  // to LATER lines and ROLLUP to EARLIER ones - real ND behaviour (the
+  // names describe which way the paper rolls).
+  //   Insert   -> D99 EKSP INNS, the TDV's own Insert-mode toggle
+  //   End      -> G54 SLUTT ("slutt" is Norwegian for "end")
+  //   Windows  -> G51 FUNK (01-SEP-2026 second entry point beside F10).
+  //     FUNK is a prefix on the real keyboard: press it, then the NEXT key
+  //     is what it modifies (FINDINGS-2026-08-20.md) - a stray press
+  //     swallowing the next key is expected, not a bug.
   //--------------------------------------------------------------------------
 
   always @(*) begin
     case (code)
-      8'h75:   extended = 8'h1C;  // Up     -> FS
-      8'h72:   extended = 8'h0B;  // Down   -> VT
-      8'h6B:   extended = 8'h08;  // Left   -> BS
-      8'h74:   extended = 8'h18;  // Right  -> CAN
-      8'h6C:   extended = 8'h1D;  // Home   -> GS
-      8'h71:   extended = 8'h7F;  // Delete -> DEL
-      8'h5A:   extended = 8'h0D;  // keypad Enter -> CR
-
-      // ESC[nn_ family (unshifted n) - marker = 8'h80 | n, n fits 0..67 in 7 bits
-      8'h7D:   extended = 8'h80 | 8'd32;  // PageUp   -> ROLLDN  ESC[32_
-      8'h7A:   extended = 8'h80 | 8'd28;  // PageDown -> ROLLUP  ESC[28_
-      8'h70:   extended = 8'h80 | 8'd82;  // Insert   -> INNS/EXPS ESC[82_
-      8'h69:   extended = 8'h80 | 8'd48;  // End      -> SLUTT  ESC[48_
-
-      // Windows/GUI key (E0 1F) -> FUNK, same marker as F10 (01-SEP-2026,
-      // user-requested second entry point). FUNC-shift is the keyboard's
-      // documented design (FINDINGS-2026-08-20.md): press it, then the NEXT
-      // keystroke is what FUNC modifies - a stray press swallowing the
-      // next key is expected behavior, not a bug.
-      8'h1F:   extended = 8'h80 | 8'd42;  // Windows key -> FUNK ESC[42_
-
-      default: extended = 8'h00;  // no TDV equivalent: send NOTHING
+      8'h75:   s_ext_id = K_UP;
+      8'h72:   s_ext_id = K_DOWN;
+      8'h6B:   s_ext_id = K_LEFT;
+      8'h74:   s_ext_id = K_RIGHT;
+      8'h6C:   s_ext_id = K_HOME;
+      8'h71:   s_ext_id = K_DEL;
+      8'h5A:   s_ext_id = K_KPENT;
+      8'h7D:   s_ext_id = K_ROLLD;   // Page Up
+      8'h7A:   s_ext_id = K_ROLLU;   // Page Down
+      8'h70:   s_ext_id = K_INNS;    // Insert
+      8'h69:   s_ext_id = K_SLUTT;   // End
+      8'h1F:   s_ext_id = K_FUNK;    // Windows key
+      default: s_ext_id = K_NONE;    // no TDV equivalent: send NOTHING
     endcase
   end
+
+  //--------------------------------------------------------------------------
+  // Special keys without the E0 prefix.
+  //
+  // PC Backspace = the TDV left arrow B47 (08), as RetroCore maps it (owner's
+  // decision 2026-12-07). It sent DEL (7F) from 31-AUG-2026 because a
+  // destructive backspace was wanted in PED; PC Delete sends 7F (E14 DEL).
+  // PC Tab = F47 TAB (09 Off, ESC [ 16 _ On). Esc = G0.
+  //
+  // F1-F8 = the 4580's F1-F8 (F51 F52 F53 F54 E51 E52 E53 E54). RetroCore
+  // puts the programmable keys P1-P8 on PC F1-F8 instead; P1-P8 send
+  // nothing after power-on (facts table), so the Verilog keeps F1-F8 here.
+  // F9 = HJELP G53, F10 = FUNK G51, F11 = SKRIV G52, F12 = ANGRE D48, as
+  // before (RetroCore: F11 HJELP, F12 SLUTT).
+  //
+  // Up/Down/Left without E0 (75/72/6B): measured live on the Nexys 4 DDR
+  // 01/02-SEP-2026 via the 7-seg scancode tap (nd120_nexys4ddr_top.v sw[5]):
+  // its onboard USB-to-PS/2 bridge DROPS THE E0 PREFIX for the Up, Down and
+  // Left arrows (Right keeps it) - a documented Digilent quirk (forum
+  // .digilent.com topic 16515). A PC reading the same keyboard sees proper
+  // extended keys. These map to the same TDV arrow keys, so the bytes sent
+  // are exactly those of the real arrows. The cost: the keypad 8, 2 and 4
+  // (same scancodes without E0) also act as arrows; no keypad digits are
+  // mapped. (An earlier note said Left came back as 0x66, Backspace's code -
+  // that was a 6B/66 misread on the 7-seg, corrected 02-SEP-2026.)
+  //--------------------------------------------------------------------------
+
+  always @(*) begin
+    case (code)
+      8'h75:   s_main_id = K_UP;     // Nexys bridge, see above
+      8'h72:   s_main_id = K_DOWN;   // Nexys bridge
+      8'h6B:   s_main_id = K_LEFT;   // Nexys bridge
+      8'h66:   s_main_id = K_LEFT;   // Backspace
+      8'h0D:   s_main_id = K_TAB;    // Tab
+      8'h76:   s_main_id = K_ESC;    // Esc
+      8'h05:   s_main_id = K_F1;
+      8'h06:   s_main_id = K_F2;
+      8'h04:   s_main_id = K_F3;
+      8'h0C:   s_main_id = K_F4;
+      8'h03:   s_main_id = K_F5;
+      8'h0B:   s_main_id = K_F6;
+      8'h83:   s_main_id = K_F7;
+      8'h0A:   s_main_id = K_F8;
+      8'h01:   s_main_id = K_HJELP;  // F9
+      8'h09:   s_main_id = K_FUNK;   // F10
+      8'h78:   s_main_id = K_SKRIV;  // F11
+      8'h07:   s_main_id = K_ANGRE;  // F12
+      default: s_main_id = K_NONE;
+    endcase
+  end
+
+  //--------------------------------------------------------------------------
+  // ALT + letter: the TDV keys a PC keyboard does not have (owner's decision
+  // 2026-12-07). Each sends exactly what the real key sends in the current
+  // mode, with Shift and Ctrl as on the real key. Letters picked from the
+  // key's Norwegian name where free, else from its place; the same table is
+  // in Verilog/Terminals/README.md. Alt on any other key sends NOTHING (no
+  // stray text). The old Alt codes that matched no TDV key (DO, COMMAND,
+  // FIND, SELECT, PUSH1-8 as ESC P N<n> ESC \) are gone.
+  //--------------------------------------------------------------------------
+
+  always @(*) begin
+    case (code)
+      8'h1B:   s_alt_id = K_STRYK;  // Alt+S  STRYK
+      8'h1C:   s_alt_id = K_ANGRE;  // Alt+A  ANGRE
+      8'h3A:   s_alt_id = K_MERK;   // Alt+M  MERK
+      8'h2B:   s_alt_id = K_FELT;   // Alt+F  FELT
+      8'h2A:   s_alt_id = K_AVSN;   // Alt+V  AVSN (aVsnitt)
+      8'h31:   s_alt_id = K_SETN;   // Alt+N  SETN (setNing)
+      8'h44:   s_alt_id = K_ORD;    // Alt+O  ORD
+      8'h3B:   s_alt_id = K_JUST;   // Alt+J  JUST
+      8'h42:   s_alt_id = K_KOPI;   // Alt+K  KOPI
+      8'h35:   s_alt_id = K_FLYTT;  // Alt+Y  FLYTT
+      8'h4D:   s_alt_id = K_SKRIV;  // Alt+P  SKRIV (print)
+      8'h3C:   s_alt_id = K_FUNK;   // Alt+U  FUNK
+      8'h33:   s_alt_id = K_HJELP;  // Alt+H  HJELP
+      8'h22:   s_alt_id = K_SLUTT;  // Alt+X  SLUTT (eXit; the MEGA65 build uses it)
+      8'h43:   s_alt_id = K_INNS;   // Alt+I  EKSP INNS
+      8'h2C:   s_alt_id = K_TABR;   // Alt+T  A49 tab right
+      8'h2D:   s_alt_id = K_TABL;   // Alt+R  A47 tab left
+      8'h34:   s_alt_id = K_FLDR;   // Alt+G  C49 field right
+      8'h23:   s_alt_id = K_FLDL;   // Alt+D  C47 field left
+      8'h24:   s_alt_id = K_NEWP;   // Alt+E  E13 new paragraph
+      8'h32:   s_alt_id = K_E47;    // Alt+B  E47 << >>
+      8'h21:   s_alt_id = K_E49;    // Alt+C  E49 <> ><
+      8'h1D:   s_alt_id = K_F48;    // Alt+W  F48 (... ...)
+      8'h15:   s_alt_id = K_F49;    // Alt+Q  F49 /aaa aaa
+      8'h1A:   s_alt_id = K_C99;    // Alt+Z  C99 squiggle
+      default: s_alt_id = K_NONE;
+    endcase
+  end
+
 
   //--------------------------------------------------------------------------
   // Norwegian (NS 4551-1) override - identical data to ps2_ascii_table.v.
@@ -156,25 +394,8 @@ module ps2_ascii_table_tdv (
 
   //--------------------------------------------------------------------------
   // Main table: letters/digits/punctuation identical to ps2_ascii_table.v.
-  // Function keys F1-F8 differ completely from VT100: TDV2200KeyRegistry.cs
-  // has NO F1=ESC[11~ (that is the disowned VT220-shaped table) - the real
-  // sequence is ESC[nn_, shift = nn+1, per key:
-  //   F1=ESC[50_/51_  F2=ESC[52_/53_  F3=ESC[55_/56_  F4=ESC[58_/59_
-  //   F5=ESC[60_/61_  F6=ESC[62_/63_  F7=ESC[64_/65_  F8=ESC[66_/67_
-  // F9-F12 have no TDV2200/9S keyboard equivalent (an 8-function-key
-  // keyboard) - mapped here to the TDV's other dedicated function keys that
-  // a PC keyboard has no natural key for, so they are not wasted:
-  //   F9 = HJELP (Help, G53)  ESC[46_/47_
-  //   F10= FUNK  (Func-shift prefix, G51) ESC[42_/43_ - VTM then waits for
-  //        the key FUNK modifies; a stray press swallows the next keystroke,
-  //        which is the keyboard's design (FINDINGS-2026-08-20.md), not a bug.
-  //   F11= SKRIV (Print, G52) ESC[44_/45_
-  //   F12= ANGRE (Undo/Cancel, D48) ESC[30_/31_
-  // The marker scheme: bit7=1 flags a TDV[nn_ sequence (safe - the ND-120
-  // is 7-bit, no ASCII character has bit7 set); bits[6:0] carry n directly
-  // (0..67 fits in 7 bits) - key_tdv2200.v expands marker -> ESC [ nn _.
+  // Only the typewriter block: every special key is in the key tables above.
   //--------------------------------------------------------------------------
-
   always @(*) begin
     case (code)
       // --- letters ---------------------------------------------------------
@@ -230,143 +451,11 @@ module ps2_ascii_table_tdv (
       8'h49: begin us_unshifted = ".";  us_shifted = ">"; end
       8'h4A: begin us_unshifted = "/";  us_shifted = "?"; end
 
-      // --- Up/Down arrows, bare (no E0 prefix) ------------------------------
-      // Measured live on real hardware 01-SEP-2026 via the 7-seg scancode
-      // debug tap (nd120_nexys4ddr_top.v sw[5]): this keyboard's Up and Down
-      // keys both send their bare numpad-dual-label code (0x75, 0x72) with
-      // NO E0 prefix, while Right correctly arrives E0-prefixed (extended
-      // table above, unaffected, confirmed still working). Standard PS/2
-      // Set 2 has the dedicated arrow-cluster keys always E0-prefixed -
-      // The Nexys 4 DDR's onboard USB-to-PS/2 bridge DROPS THE E0 PREFIX for
-      // the Up, Down AND Left arrows (Right keeps it) - a documented Digilent
-      // quirk, reproduced on multiple keyboards against Digilent's own demo
-      // (forum.digilent.com topic 16515). So those three arrive here as the
-      // BARE base code (0x75/0x72/0x6B) instead of the E0-prefixed form the
-      // extended table above handles. This keyboard is fine - a PC reading it
-      // directly sees the proper extended keys; it is the bridge that strips
-      // the E0. Purely additive: none of these bare codes had a main-table
-      // entry before (they sent nothing), so this cannot regress anything.
-      //
-      // CORRECTED 02-SEP-2026: an earlier note here said Left came back as
-      // 0x66 (Backspace's code) and left it out to protect the Backspace->DEL
-      // fix. That was a 6B/66 misread on the 7-seg. Re-measured on the raw-
-      // scancode tap: Left is bare 0x6B, DISTINCT from Backspace 0x66, so it
-      // is added safely below - same as Up/Down, no conflict.
-      8'h75: begin us_unshifted = 8'h1C; us_shifted = 8'h1C; end  // Up   (bare) -> FS
-      8'h72: begin us_unshifted = 8'h0B; us_shifted = 8'h0B; end  // Down (bare) -> VT
-      8'h6B: begin us_unshifted = 8'h08; us_shifted = 8'h08; end  // Left (bare) -> BS
-
       // --- the control keys a console needs --------------------------------
       8'h29: begin us_unshifted = 8'h20; us_shifted = 8'h20; end  // space
       8'h5A: begin us_unshifted = 8'h0D; us_shifted = 8'h0D; end  // Enter -> CR
-      // Backspace -> DEL (0x7F), NOT BS. On a TDV, BS (0x08) is pure
-      // cursor-left with no delete - it is the exact same byte the Left
-      // arrow sends (see the extended table above). A destructive
-      // backward-delete needs DEL, same as the PC Delete key already
-      // sends. Found wrong 31-AUG-2026 on real PED: Backspace produced a
-      // cursor move, not a delete - confirmed by the user's own
-      // expectation of 127 dec before this was fixed.
-      8'h66: begin us_unshifted = 8'h7F; us_shifted = 8'h7F; end
-      8'h0D: begin us_unshifted = 8'h09; us_shifted = 8'h09; end  // Tab -> HT
-      8'h76: begin us_unshifted = 8'h1B; us_shifted = 8'h1B; end  // Esc
-
-      // --- function keys: ESC[nn_ / ESC[(nn+1)_ marker pair -----------------
-      8'h05: begin us_unshifted = 8'h80|8'd50; us_shifted = 8'h80|8'd51; end  // F1
-      8'h06: begin us_unshifted = 8'h80|8'd52; us_shifted = 8'h80|8'd53; end  // F2
-      8'h04: begin us_unshifted = 8'h80|8'd55; us_shifted = 8'h80|8'd56; end  // F3
-      8'h0C: begin us_unshifted = 8'h80|8'd58; us_shifted = 8'h80|8'd59; end  // F4
-      8'h03: begin us_unshifted = 8'h80|8'd60; us_shifted = 8'h80|8'd61; end  // F5
-      8'h0B: begin us_unshifted = 8'h80|8'd62; us_shifted = 8'h80|8'd63; end  // F6
-      8'h83: begin us_unshifted = 8'h80|8'd64; us_shifted = 8'h80|8'd65; end  // F7
-      8'h0A: begin us_unshifted = 8'h80|8'd66; us_shifted = 8'h80|8'd67; end  // F8
-      8'h01: begin us_unshifted = 8'h80|8'd46; us_shifted = 8'h80|8'd47; end  // F9  -> HJELP
-      8'h09: begin us_unshifted = 8'h80|8'd42; us_shifted = 8'h80|8'd43; end  // F10 -> FUNK
-      8'h78: begin us_unshifted = 8'h80|8'd44; us_shifted = 8'h80|8'd45; end  // F11 -> SKRIV
-      8'h07: begin us_unshifted = 8'h80|8'd30; us_shifted = 8'h80|8'd31; end  // F12 -> ANGRE
 
       default: begin us_unshifted = 8'h00; us_shifted = 8'h00; end
-    endcase
-  end
-
-  //--------------------------------------------------------------------------
-  // ALT+KEY - user-requested application/editing shortcuts (31-AUG-2026),
-  // not a PC keyboard/TDV standard - there is no PC key for most of these
-  // functions at all, same situation as the F9-F12 remap above. Markers use
-  // 0xE0 upward. The ESC[nn_ family above is NOT capped at n=67 - Insert
-  // alone already uses n=82 (marker 0x80|82=0xD2), and the registry's own
-  // n range runs to 86 (NEWPARA) - so this range starts well past the
-  // highest n-based marker actually in use, with headroom to spare (up to
-  // n=95 before a collision, comfortably above the registry's max of 86).
-  // Found this exact collision 31-AUG-2026: an earlier cut used 0xC4,
-  // which put Insert's own marker (0xD2) on top of Alt+E's SENT marker -
-  // Insert silently sent SENT instead. key_tdv2200.v expands each Alt
-  // marker into its own fixed byte sequence.
-  //
-  // SOURCE, per key - two different trust levels, both stated so nobody
-  // mistakes one for the other later:
-  //   TRUSTED (TDV2200KeyRegistry.cs, same registry as the F-key table
-  //   above): HELP=HJELP(46) FUNC=FUNK(42) EXIT=SLUTT(48) CANCEL=ANGRE(30)
-  //   COPY=KOPI(12) MOVE=FLYTT(14) JUST(24) MARK=MERK(00) FIELD=FELT(02)
-  //   PARA=AVSH(04) SENT=SETN(06) WORD=ORD(08).
-  //   USER-SPECIFIED, NOT IN THE REGISTRY - no confirmed TDV2200 sequence
-  //   exists for these at all (DO, COMMAND, FIND, SELECT are not TDV2200
-  //   registry keys; PUSH1-8 are host-programmable with no fixed sequence
-  //   per the registry's own IsProgrammable flag): DO=ESC[29~
-  //   COMMAND=ESC[26~ FIND=ESC[1;2R SELECT=ESC[4;2~
-  //   PUSH1-8=ESC P N<1-8> ESC \. Treat these as unverified until a live
-  //   capture or a real TDV settles them.
-  //   APPROXIMATE, no registry key matches the name: INSERT HERE mapped to
-  //   D99 INNS/EXPS (n=82), the TDV's own Insert-mode toggle - the closest
-  //   real function, not a confirmed match for "insert at cursor."
-  //--------------------------------------------------------------------------
-
-  localparam [7:0] ALTM_HELP    = 8'hE0;
-  localparam [7:0] ALTM_DO      = 8'hE1;  // user-specified, unconfirmed
-  localparam [7:0] ALTM_FUNC    = 8'hE2;
-  localparam [7:0] ALTM_EXIT    = 8'hE3;
-  localparam [7:0] ALTM_CANCEL  = 8'hE4;
-  localparam [7:0] ALTM_COMMAND = 8'hE5;  // user-specified, unconfirmed
-  localparam [7:0] ALTM_FIND    = 8'hE6;  // user-specified, unconfirmed
-  localparam [7:0] ALTM_SELECT  = 8'hE7;  // user-specified, unconfirmed
-  localparam [7:0] ALTM_COPY    = 8'hE8;
-  localparam [7:0] ALTM_MOVE    = 8'hE9;
-  localparam [7:0] ALTM_JUST    = 8'hEA;
-  localparam [7:0] ALTM_MARK    = 8'hEB;
-  localparam [7:0] ALTM_FIELD   = 8'hEC;
-  localparam [7:0] ALTM_PARA    = 8'hED;
-  localparam [7:0] ALTM_SENT    = 8'hEE;
-  localparam [7:0] ALTM_WORD    = 8'hEF;
-  localparam [7:0] ALTM_INSHERE = 8'hF0;  // approximate - see header
-  localparam [7:0] ALTM_PUSH1   = 8'hF1;  // user-specified, unconfirmed (x8)
-
-  always @(*) begin
-    case (code)
-      8'h33: alt_marker = ALTM_HELP;      // Alt+H
-      8'h23: alt_marker = ALTM_DO;        // Alt+D
-      8'h3C: alt_marker = ALTM_FUNC;      // Alt+U
-      8'h22: alt_marker = ALTM_EXIT;      // Alt+X
-      8'h21: alt_marker = ALTM_CANCEL;    // Alt+C
-      8'h3A: alt_marker = ALTM_COMMAND;   // Alt+M
-      8'h2B: alt_marker = ALTM_FIND;      // Alt+F
-      8'h1B: alt_marker = ALTM_SELECT;    // Alt+S
-      8'h42: alt_marker = ALTM_COPY;      // Alt+K
-      8'h2A: alt_marker = ALTM_MOVE;      // Alt+V
-      8'h3B: alt_marker = ALTM_JUST;      // Alt+J
-      8'h1C: alt_marker = ALTM_MARK;      // Alt+A
-      8'h4B: alt_marker = ALTM_FIELD;     // Alt+L
-      8'h4D: alt_marker = ALTM_PARA;      // Alt+P
-      8'h24: alt_marker = ALTM_SENT;      // Alt+E
-      8'h1D: alt_marker = ALTM_WORD;      // Alt+W
-      8'h43: alt_marker = ALTM_INSHERE;   // Alt+I
-      8'h16: alt_marker = ALTM_PUSH1 + 8'd0;  // Alt+1
-      8'h1E: alt_marker = ALTM_PUSH1 + 8'd1;  // Alt+2
-      8'h26: alt_marker = ALTM_PUSH1 + 8'd2;  // Alt+3
-      8'h25: alt_marker = ALTM_PUSH1 + 8'd3;  // Alt+4
-      8'h2E: alt_marker = ALTM_PUSH1 + 8'd4;  // Alt+5
-      8'h36: alt_marker = ALTM_PUSH1 + 8'd5;  // Alt+6
-      8'h3D: alt_marker = ALTM_PUSH1 + 8'd6;  // Alt+7
-      8'h3E: alt_marker = ALTM_PUSH1 + 8'd7;  // Alt+8
-      default: alt_marker = 8'h00;
     endcase
   end
 

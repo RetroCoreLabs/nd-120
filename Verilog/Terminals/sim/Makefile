@@ -14,6 +14,7 @@
 #   make test-mips-counter   the panel's MIPS counter arithmetic
 #   make test-key-vt100      every keyboard marker against its byte sequence
 #   make test-key-tdv2200    every TDV2200 ESC[nn_ marker against its byte sequence
+#   make test-tdv-keys       every TDV key: PC key to host bytes, Extended Control Off and On
 #   make lint       Verilator lint over the whole terminal core
 #   make clean
 #
@@ -32,9 +33,9 @@ RTL       = ../rtl
 # elsewhere in this repo; -Wall to catch width mistakes early.
 IVFLAGS = -g2012 -Wall -I$(RTL)
 
-.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv lint clean
+.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys lint clean
 
-all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv
+all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys
 	@echo "terminal core: all testbenches passed"
 
 test-vga-timing: vga_timing_tb.vvp
@@ -123,6 +124,13 @@ term_banner_tb.vvp: term_banner_tb.v $(RTL)/term_banner.v $(RTL)/term_banner_rom
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
 vga_timing_tb.vvp: vga_timing_tb.v $(RTL)/vga_timing.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
+test-tdv-keys: tdv_keys_tb.vvp
+	@$(VVP) $< | tee tdv_keys_tb.log
+	@grep -q "TB_RESULT: PASS" tdv_keys_tb.log || { echo "tdv_keys_tb FAILED"; exit 1; }
+
+tdv_keys_tb.vvp: tdv_keys_tb.v $(RTL)/ps2_decoder_tdv.v $(RTL)/ps2_ascii_table_tdv.v $(RTL)/key_tdv2200.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
 test-terminal-ctrl-tdv: terminal_ctrl_tdv_tb.vvp

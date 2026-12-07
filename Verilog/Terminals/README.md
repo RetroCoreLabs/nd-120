@@ -39,11 +39,11 @@ events and a video sink - and the board folder owns that wiring.
 | `rtl/term_banner.v` | power-on self-test message sender | every board |
 | `rtl/term_banner_rom.v` | the message itself - **GENERATED**, see below | every board |
 | `rtl/ps2_decoder.v` | scancode -> byte, VT100 marker scheme: modifiers, caps, ctrl; arrows/HOME emit sequence markers | Nexys **and** MiSTer |
-| `rtl/ps2_decoder_tdv.v` | sibling of the above for the TDV2200 table - same logic, different `ps2_ascii_table_*` instance | Nexys (default) |
+| `rtl/ps2_decoder_tdv.v` | scancode -> byte for the TDV 2200/9 S with its 4580 keyboard: modifiers, caps, ctrl, Alt; special keys follow the Extended Control Mode setting (see below) | every board (TDV build) |
 | `rtl/key_vt100.v` | expands VT100 markers to `ESC [ x` toward the UART, with the FIFO that makes 3-5 bytes per keypress survive | Nexys/MiSTer (via `-DND120_TERMINAL_VT100`) |
-| `rtl/key_tdv2200.v` | expands TDV2200 markers to `ESC [ nn _` (shift = n+1) toward the UART | Nexys (default) |
+| `rtl/key_tdv2200.v` | expands TDV2200 markers to `ESC [ nn _` (shift = n+1), and F5/F6's `000`/`00`, toward the UART | every board (TDV build) |
 | `rtl/ps2_ascii_table.v` | the VT100 scancode lookup tables | Nexys and MiSTer |
-| `rtl/ps2_ascii_table_tdv.v` | the TDV2200 scancode lookup tables - bare C0 bytes for arrows/Home/Delete, `ESC[nn_` markers for F-keys | Nexys (default) |
+| `rtl/ps2_ascii_table_tdv.v` | the TDV2200 scancode tables: typewriter keys, and every special key's bytes in both Extended Control modes, measured on the real 9 S | every board (TDV build) |
 | `rtl/ps2_keyboard.v` | PS/2 **serial** front end (11-bit framing, prefixes) + VT100 decoder | Nexys only, via `-DND120_TERMINAL_VT100` |
 | `rtl/ps2_keyboard_tdv.v` | same framing, TDV2200 decoder | Nexys only, default |
 | `rtl/console_uart_rx.v` / `_tx.v` | the machine seam, 7/8 bits + optional parity | Nexys only |
@@ -68,6 +68,103 @@ and re-run it; do not edit the ROM. The generator exists so that the message
 and its length can never disagree - and in fact no length constant survives at
 all, because the ROM returns 0x00 past the end and the sender stops there.
 
+
+## TDV 2200 keyboard and the Extended Control Mode setting (07-DEC-2026)
+
+The TDV build sends what the real **TDV 2200/9 S with its 4580 keyboard**
+sends. Every special key's bytes come from RetroCore
+`Nuget/_shared/docs/tdv2200-9s-hardware-facts.md` ("Every key's host bytes,
+both modes"), measured on the real firmware with each key's own ROM code.
+
+### The setting
+
+**Extended Control Mode** is the terminal's own set-up switch (Function
+Switches page). Here it is a board setting, **Off by default** as from the
+factory:
+
+| | Off (default) | On |
+|---|---|---|
+| Special keys | one byte: STRYK `04`, ANGRE `15`, F1 `1E` ... (some send nothing) | `ESC [ nn _`, Shift `nn+1` |
+| `ESC [` from the host | NOT a sequence start: stored as one cell (character 02, attribute 40) and the rest printed, as the real 9 S does | CSI sequences work |
+| Other `ESC x` from the host | `ESC` + A-L, 1-9, c, H, O: the ESC is dropped and the letter printed; `ESC ^` / `ESC \` / `ESC #` stored as one cell | as before |
+
+One bit drives both the keyboard and the screen. Where to set it:
+
+| Board | Setting | Help |
+|---|---|---|
+| Nexys 4 DDR | slide switch `sw[8]` (down = Off) | `fpga/nexys4ddr/README.md`, switch table |
+| MiSTer | OSD item "TDV Extended Control" Off / On (`status[10]`) | the OSD itself |
+| MEGA65 | build parameter `EXT_CTRL` of `nd120_console_mega65` (0 = Off) - no menu item yet | this README |
+
+**Note for SINTRAN's PED/LED at terminal type 93:** they send CSI sequences
+(`ESC[001;001H`, `ESC[2J`). With the factory setting Off the real terminal
+prints those, and so does this one; turn the setting On for them. Programs
+such as NOTIS-WP switch the real terminal On themselves - the host switching
+it (`CSI 66 l`, `ESC Q` with Graphic Rendition SGR) is not modelled.
+
+### PC key -> TDV key
+
+Ctrl+Shift is Ctrl on every key. Keys that send nothing with Ctrl on the real
+keyboard send nothing here.
+
+| PC key | TDV key | Off | On (Shift = +1) |
+|---|---|---|---|
+| arrows, Home | arrows, Home | `1C` `0B` `08` `18` / `1D` | same |
+| Backspace | B47 left arrow | `08` | `08` |
+| Delete | E14 DEL | `7F` | `7F` |
+| Tab | F47 TAB | `09` | `ESC [ 16 _` |
+| Esc | G0 ESC | `1B` | `1B` |
+| Enter / keypad Enter | carriage return / B54 ENTER | `0D` | `0D` |
+| F1-F8 | F1-F8 | `1E` `1F` `1B` - `000` `00` `3D` `2B` | `ESC [ 50/52/55/58/60/62/64/66 _` |
+| F9 | G53 HJELP | nothing | `ESC [ 46 _` (not measured, kept) |
+| F10, Windows key | G51 FUNK | `16` | `ESC [ 42 _` |
+| F11 | G52 SKRIV | nothing | `ESC [ 44 _` |
+| F12 | D48 ANGRE | `15` | `ESC [ 30 _` |
+| Page Up / Page Down | D49 RollDown / D47 RollUp | `05` / `06` | `ESC [ 32 _` / `ESC [ 28 _` |
+| Insert | D99 EKSP INNS | `07` | `ESC [ 82 _` |
+| End | G54 SLUTT | nothing | `ESC [ 48 _` (not measured, kept) |
+
+F2 and F3 with Ctrl send `ESC [ 54 _` / `ESC [ 57 _` with the mode On (nothing
+Off). On the Nexys the USB bridge drops E0 from Up/Down/Left, so keypad 8, 2,
+4 also act as arrows (same bytes); no keypad digits are mapped.
+
+### Alt + letter: the TDV keys a PC keyboard lacks
+
+Each sends exactly what the real key sends in the current mode. Alt on any
+other key sends nothing.
+
+| Alt+ | TDV key | Off | On |
+|---|---|---|---|
+| S | G47 STRYK | `04` | `ESC [ 10 _` |
+| A | D48 ANGRE | `15` | `ESC [ 30 _` |
+| M | G9 MERK | `0E` | `ESC [ 00 _` |
+| F | G10 FELT | `02` | `ESC [ 02 _` |
+| V | G11 AVSN | `01` | `ESC [ 04 _` |
+| N | G12 SETN | `03` | `ESC [ 06 _` |
+| O | G13 ORD | nothing | `ESC [ 08 _` |
+| J | E48 JUST | `12` | `ESC [ 24 _` |
+| K | G48 KOPI | `10` | `ESC [ 12 _` |
+| Y | G49 FLYTT | `19` | `ESC [ 14 _` |
+| P | G52 SKRIV | nothing | `ESC [ 44 _` |
+| U | G51 FUNK | `16` | `ESC [ 42 _` |
+| H | G53 HJELP | nothing | `ESC [ 46 _` |
+| X | G54 SLUTT | nothing | `ESC [ 48 _` |
+| I | D99 EKSP INNS | `07` | `ESC [ 82 _` |
+| T | A49 tab right | `09` | `ESC [ 40 _` |
+| R | A47 tab left | `15` | `ESC [ 38 _` |
+| G | C49 field right | `17` | `ESC [ 36 _` |
+| D | C47 field left | `0C` | `ESC [ 34 _` |
+| E | E13 new paragraph | `08` | `ESC [ 86 _` |
+| B | E47 `<< >>` | `1A` | `ESC [ 22 _` |
+| C | E49 `<> ><` | `13` | `ESC [ 26 _` |
+| W | F48 `(... ...)` | `11` | `ESC [ 18 _` |
+| Q | F49 `/aaa aaa` | `14` | `ESC [ 20 _` |
+| Z | C99 squiggle | `05` | `ESC [ 84 _` |
+
+Not mapped: the programmable keys P1-P8 (send nothing after power-on), the
+unmarked keys, LOKAL, and the numeric pad digits. Testbench:
+`sim/tdv_keys_tb.v` (`make test-tdv-keys`) checks every key above in both
+modes.
 
 ## Layout
 

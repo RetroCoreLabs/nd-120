@@ -33,6 +33,11 @@ module ps2_keyboard_tdv_tb;
 
   integer errors = 0;
 
+  //! Extended Control Mode On: the F-key and Alt checks below are of the
+  //! ESC [ nn _ markers, which the keys send only with the mode On. Every
+  //! key in both modes is checked in tdv_keys_tb.v.
+  reg ext_ctrl = 1'b1;
+
   always #12.5 clk = ~clk;  // 40 MHz
 
   ps2_keyboard_tdv DUT (
@@ -42,6 +47,7 @@ module ps2_keyboard_tdv_tb;
       .ps2_clk_in (ps2_clk),
       .ps2_data_in(ps2_dat),
       .layout_no  (1'b0),
+      .ext_ctrl   (ext_ctrl),
 
       .ascii_valid  (ascii_valid),
       .ascii_data   (ascii_data),
@@ -195,27 +201,29 @@ module ps2_keyboard_tdv_tb;
     ps2_send(8'hE0); ps2_send(8'hF0); ps2_send(8'h77);
 
     //------------------------------------------------------------------
-    // Alt+key: a dedicated marker, not the plain letter underneath - and
-    // holding Alt over a key with NO binding sends nothing at all (not
-    // the plain letter either), so Alt+typing cannot leak stray text.
+    // Alt+key: a TDV key a PC keyboard lacks, not the plain letter
+    // underneath - and holding Alt over a key with NO binding sends nothing
+    // at all (not the plain letter either), so Alt+typing cannot leak stray
+    // text. (07-DEC-2026: Alt+H is HJELP, Alt+A is ANGRE, sending what the
+    // real key sends - the ESC [ nn _ marker with the mode On.)
     //------------------------------------------------------------------
     ps2_send(8'h11);                              // Alt down
     mark = ascii_count;
     ps2_send(8'h33);                              // 'h' scancode
     check(ascii_count == mark + 1, "Alt+H produced no byte");
-    check(last_ascii == 8'hE0, "Alt+H should send the HELP marker (0xE0), not 'h'");
+    check(last_ascii == (8'h80 | 8'd46), "Alt+H should send the HJELP marker (ESC[46_), not 'h'");
     ps2_send(8'hF0); ps2_send(8'h33);
 
     mark = ascii_count;
-    ps2_send(8'h1C);                              // 'a' scancode -> Alt+A MARK
-    check(last_ascii == 8'hEB, "Alt+A should send the MARK marker (0xEB)");
+    ps2_send(8'h1C);                              // 'a' scancode -> Alt+A ANGRE
+    check(last_ascii == (8'h80 | 8'd30), "Alt+A should send the ANGRE marker (ESC[30_)");
     ps2_send(8'hF0); ps2_send(8'h1C);
 
-    // A key with no Alt binding (e.g. 'z') sends nothing while Alt is held.
+    // A key with no Alt binding (e.g. 'l') sends nothing while Alt is held.
     mark = ascii_count;
-    ps2_send(8'h1A);                              // 'z', no Alt binding
-    check(ascii_count == mark, "Alt+Z (no binding) sent something");
-    ps2_send(8'hF0); ps2_send(8'h1A);
+    ps2_send(8'h4B);                              // 'l', no Alt binding
+    check(ascii_count == mark, "Alt+L (no binding) sent something");
+    ps2_send(8'hF0); ps2_send(8'h4B);
 
     ps2_send(8'hF0); ps2_send(8'h11);             // Alt up
 

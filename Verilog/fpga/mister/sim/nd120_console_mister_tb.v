@@ -75,6 +75,7 @@ module nd120_console_mister_tb;
       .ps2_key(ps2_key),
 
       .layout_no(1'b0),   //! US ANSI for this test
+      .ext_ctrl (1'b0),   //! TDV Extended Control Off, the OSD default
 
       .cpu_byte_valid(1'b0),
       .cpu_byte_data (8'h00),

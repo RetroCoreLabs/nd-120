@@ -95,7 +95,7 @@ module key_tdv2200_tb;
 
   task expect_seq;
     input [7:0]  marker;
-    input [47:0] seq;  //! up to 6 bytes - the Alt+key PUSH/FIND/SELECT sequences
+    input [47:0] seq;  //! up to 6 bytes
     input integer len;
     input [1023:0] what;
     integer start, i;
@@ -191,16 +191,18 @@ module key_tdv2200_tb;
       end
     end
 
-    // Alt+key family (0xE0-0xF8) - each marker has its OWN fixed sequence,
-    // not the ESC[nn_ shape. Found and fixed a real collision here
-    // 31-AUG-2026: an earlier cut placed this range at 0xC4, landing
-    // directly on Insert's own marker (0x80|82=0xD2) - Insert silently
-    // sent SENT instead. That collision is what the Insert test above
-    // (n=82, the highest n-based marker in use) now guards against.
-    expect_seq(8'hE0, {8'h0, ESC, "[", "4", "6", "_"}, 5, "Alt+H HELP -> ESC[46_");
-    expect_seq(8'hE6, {ESC, "[", "1", ";", "2", "R"}, 6, "Alt+F FIND -> ESC[1;2R (user-specified, 6 bytes)");
-    expect_seq(8'hF1, {ESC, "P", "N", "1", ESC, "\\"}, 6, "Alt+1 PUSH1 -> ESC P N1 ESC \\ (embedded ESC as data)");
-    expect_seq(8'hF8, {ESC, "P", "N", "8", ESC, "\\"}, 6, "Alt+8 PUSH8 -> ESC P N8 ESC \\");
+    // 07-DEC-2026: the Alt+key family that used 0xE0-0xF8 (DO, COMMAND,
+    // FIND, SELECT, PUSH1-8) is gone; 0xE0/0xE1 are now the digit strings
+    // F5 and F6 send with Extended Control Mode Off (MEASURED on the real
+    // 9 S, RetroCore tdv2200-9s-hardware-facts.md), and the rest of the
+    // range sends nothing. The highest ESC[nn_ marker is n=87 (E13 new
+    // paragraph with Shift) - it must not run into 0xE0.
+    expect_seq(8'h80|8'd87, {8'h0, ESC, "[", "8", "7", "_"}, 5, "n=87 (highest) ESC[87_");
+    expect_seq(8'hE0, {24'h0, "0", "0", "0"}, 3, "F5 mode Off -> 30 30 30");
+    expect_seq(8'hE1, {32'h0, "0", "0"}, 2, "F6 mode Off -> 30 30");
+    expect_seq(8'hE6, 48'h0, 0, "0xE6 (was Alt+F FIND) -> nothing");
+    expect_seq(8'hF1, 48'h0, 0, "0xF1 (was Alt+1 PUSH1) -> nothing");
+    expect_seq(8'h41, {40'h0, "A"}, 1, "a plain byte after them still passes");
 
     if (errors == 0) $display("TB_RESULT: PASS (every marker byte-exact, incl. zero-padding)");
     else $display("TB_RESULT: FAIL (%0d errors)", errors);

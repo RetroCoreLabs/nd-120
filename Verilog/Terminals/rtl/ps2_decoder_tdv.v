@@ -11,6 +11,10 @@
 //! to keep VT100 and TDV2200 as two separate, compile-time-selected
 //! modules (not a shared/branching implementation), this is the sibling.
 //!
+//! 07-DEC-2026: no longer identical to ps2_decoder.v - the special keys
+//! take Shift, Ctrl and the Extended Control Mode setting from the table
+//! (ps2_ascii_table_tdv.v), and Alt reaches TDV keys only.
+//!
 //! Written 31-AUG-2026.
 //============================================================================
 
@@ -28,6 +32,12 @@ module ps2_decoder_tdv (
 
     //! 0 = US ANSI, 1 = Norwegian. See ps2_ascii_table_tdv.v.
     input wire       layout_no,
+
+    //! The set-up switch Extended Control Mode: 0 = Off (the factory
+    //! setting), 1 = On. Decides what the special keys send - one byte Off,
+    //! ESC [ nn _ On (see ps2_ascii_table_tdv.v). A board setting; drive it
+    //! from the same source as terminal_top.ext_ctrl.
+    input wire       ext_ctrl,
 
     output reg       ascii_valid,  //! one clock per character produced
     output reg [7:0] ascii_data,
@@ -59,16 +69,23 @@ module ps2_decoder_tdv (
 
   wire [7:0] s_ascii_unshifted;
   wire [7:0] s_ascii_shifted;
-  wire [7:0] s_ascii_extended;
-  wire [7:0] s_alt_marker;
+  wire       s_main_is_key;
+  wire [7:0] s_main_code;
+  wire [7:0] s_ext_code;
+  wire [7:0] s_alt_code;
 
   ps2_ascii_table_tdv TABLE (
-      .code      (code_data),
-      .layout_no (layout_no),
-      .unshifted (s_ascii_unshifted),
-      .shifted   (s_ascii_shifted),
-      .extended  (s_ascii_extended),
-      .alt_marker(s_alt_marker)
+      .code       (code_data),
+      .layout_no  (layout_no),
+      .shift      (s_shifted),
+      .ctrl       (s_ctrl),
+      .ext_ctrl   (ext_ctrl),
+      .unshifted  (s_ascii_unshifted),
+      .shifted    (s_ascii_shifted),
+      .main_is_key(s_main_is_key),
+      .main_code  (s_main_code),
+      .ext_code   (s_ext_code),
+      .alt_code   (s_alt_code)
   );
 
   //! Caps lock affects letters only - not digits, not punctuation.
@@ -106,28 +123,34 @@ module ps2_decoder_tdv (
 
           default: begin
             if (!code_release) begin
-              // Alt+key: a dedicated TDV application/editing-key marker,
-              // never the plain letter/digit underneath. A key with no
+              // E0 keys first (arrows, Home, Delete, keypad Enter, Page
+              // Up/Down, Insert, End, Windows), with or without Alt.
+              // Then Alt+key: a TDV key a PC keyboard lacks (STRYK, MERK
+              // ...), never the plain letter underneath. A key with no
               // Alt binding sends NOTHING while Alt is held, rather than
               // falling through to the plain character - holding Alt and
-              // typing should not leak stray text.
-              if (alt_active && !code_extended && s_alt_marker != 8'h00) begin
-                ascii_valid <= 1'b1;
-                ascii_data  <= s_alt_marker;
-              end else if (alt_active && !code_extended) begin
-                // no Alt binding for this key: send nothing
-              end else if (code_extended) begin
-                if (s_ascii_extended != 8'h00) begin
+              // typing should not leak stray text. Then the special keys
+              // without E0 (F-keys, Tab, Esc, Backspace), then the
+              // typewriter keys. For special keys the table has already
+              // applied Shift, Ctrl and the mode; 0x00 = sends nothing.
+              if (code_extended) begin
+                if (s_ext_code != 8'h00) begin
                   ascii_valid <= 1'b1;
-                  ascii_data  <= s_ascii_extended;
+                  ascii_data  <= s_ext_code;
+                end
+              end else if (alt_active) begin
+                if (s_alt_code != 8'h00) begin
+                  ascii_valid <= 1'b1;
+                  ascii_data  <= s_alt_code;
+                end
+              end else if (s_main_is_key) begin
+                if (s_main_code != 8'h00) begin
+                  ascii_valid <= 1'b1;
+                  ascii_data  <= s_main_code;
                 end
               end else if (s_ascii_plain != 8'h00) begin
                 ascii_valid <= 1'b1;
-                // A sequence MARKER (bit 7) is never ctrl-masked: there is
-                // no Ctrl-Fn encoding on a TDV either (the F-key ESC[nn_
-                // family already covers Shift; Ctrl is not modeled).
-                ascii_data  <= (s_ctrl && !s_ascii_plain[7]) ? s_ascii_ctrl
-                                                             : s_ascii_plain;
+                ascii_data  <= s_ctrl ? s_ascii_ctrl : s_ascii_plain;
               end
             end
           end

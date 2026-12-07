@@ -75,6 +75,12 @@ module nd120_console_mister #(
     //! the two boards do not drift.
     input wire        layout_no,
 
+    //! The TDV 2200's set-up switch Extended Control Mode, from the OSD
+    //! (nd120.sv, status[10]): 0 = Off (the factory setting), 1 = On. Drives
+    //! the keyboard decoder (what the special keys send) and the screen
+    //! controller (whether ESC [ starts a sequence) from one bit.
+    input wire        ext_ctrl,
+
     //! The machine seam. Bytes from the ND-120's console UART come in here;
     //! keystrokes go back out. Unused in build 1.
     input  wire       cpu_byte_valid,
@@ -153,6 +159,7 @@ module nd120_console_mister #(
       .code_extended(ps2_key[8]),
 
       .layout_no(layout_no),
+      .ext_ctrl (ext_ctrl),
 
       .ascii_valid(s_kbd_ascii_valid),
       .ascii_data (s_kbd_ascii_data),
@@ -253,6 +260,7 @@ module nd120_console_mister #(
       .byte_ready(s_term_ready),
 
       .national (layout_no),
+      .ext_ctrl (ext_ctrl),
       .mode     (1'b0),   // MiSTer runs one video mode; the scaler does the rest
 
       // Real signals now (build 2) - see the port comment above.

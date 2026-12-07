@@ -144,7 +144,11 @@ module m65_keys_to_ps2 (
         7'd43: begin u = {8'h4E, 1'b0, SH_OFF};  s = u; end                       // -
         7'd48: begin u = {8'h5D, 1'b0, SH_OFF};  s = u; end                       // pound -> '\' (choice)
         7'd51: begin u = {8'h6C, 1'b1, SH_PASS}; s = {8'h00, 1'b0, SH_PASS}; end  // CLR/HOME: Home; CLR sends nothing
-        7'd0:  begin u = {8'h66, 1'b0, SH_PASS}; s = {8'h70, 1'b1, SH_PASS}; end  // INST/DEL: Backspace(->DEL); shift = Insert
+        // INST/DEL: Delete (E0 71) -> the TDV DEL key, 7F; shift = Insert.
+        // It was Backspace (66) while the TDV table sent DEL for Backspace;
+        // since 07-DEC-2026 PC Backspace is the TDV left arrow (08), so the
+        // MEGA65 key now sends Delete to keep its 7F.
+        7'd0:  begin u = {8'h71, 1'b1, SH_PASS}; s = {8'h70, 1'b1, SH_PASS}; end  // INST/DEL: Delete (DEL 7F); shift = Insert
         // --- second row ------------------------------------------------
         7'd62: begin u = {8'h15, 1'b0, SH_PASS}; s = u; end  // q
         7'd9:  begin u = {8'h1D, 1'b0, SH_PASS}; s = u; end  // w

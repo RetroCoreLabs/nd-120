@@ -94,6 +94,13 @@ module terminal_top #(
     //! what you see stop matching.
     input  wire national,
 
+    //! TDV 2200 build only: the set-up switch Extended Control Mode, 0 = Off
+    //! (the factory setting), 1 = On. Off: ESC [ is not a sequence start (the
+    //! real 9 S prints it); On: CSI sequences work. Must be driven from the
+    //! SAME source as the keyboard decoder's ext_ctrl, which decides what the
+    //! special keys send. Not used by the VT100 build.
+    input  wire ext_ctrl,
+
     //! Video mode: 0 = the H_*/V_* parameters at 1x glyphs, 1 = H2_*/V2_* at
     //! 2x. The board MUST switch the pixel clock with it - this core only
     //! counts, it cannot know what the clock really is.
@@ -280,6 +287,9 @@ module terminal_top #(
 
       .byte_valid(s_ctrl_byte_valid),
       .byte_data (s_ctrl_byte_data),
+`ifndef ND120_TERMINAL_VT100
+      .ext_ctrl  (ext_ctrl),
+`endif
       // FED BACK, since 28-AUG-2026 (and since 30-AUG through the FIFO). This
       // used to be left unconnected on the argument that a 115200 console
       // byte (every ~87 us) could never catch the ~48 us clear-screen window.

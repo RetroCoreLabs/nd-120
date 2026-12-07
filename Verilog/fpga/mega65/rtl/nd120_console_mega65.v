@@ -72,7 +72,14 @@ module nd120_console_mega65 #(
     //! B1: echo keystrokes to the screen so the console is testable with no
     //! machine behind it. B3 sets this to 0 - the ND-120 echoes, and doing
     //! both shows every character twice.
-    parameter LOCAL_ECHO = 1
+    parameter LOCAL_ECHO = 1,
+
+    //! The TDV 2200's set-up switch Extended Control Mode: 0 = Off (the
+    //! factory setting), 1 = On. Off: the special keys send one byte and
+    //! ESC [ from the host is printed; On: the keys send ESC [ nn _ and CSI
+    //! sequences work. A build-time setting here: the MEGA65 framework's
+    //! on-screen menu has no item for it yet.
+    parameter EXT_CTRL = 0
 ) (
     input wire clk,    //! the console clock = the pixel clock, 25.197 MHz for 640x480@60 (clk.vhd)
     input wire rst_n,  //! async reset, active low, release synchronised to clk
@@ -165,6 +172,7 @@ module nd120_console_mega65 #(
       //! US column, and the MEGA65 keycaps are what they are regardless of
       //! the terminal's national font page.
       .layout_no(1'b0),
+      .ext_ctrl (EXT_CTRL != 0),
 
       .ascii_valid(s_kbd_ascii_valid),
       .ascii_data (s_kbd_ascii_data),
@@ -245,6 +253,7 @@ module nd120_console_mega65 #(
       .byte_ready(s_term_ready),
 
       .national (1'b0),
+      .ext_ctrl (EXT_CTRL != 0),
       .mode     (1'b0),
 
       .panel_enable      (panel_enable),

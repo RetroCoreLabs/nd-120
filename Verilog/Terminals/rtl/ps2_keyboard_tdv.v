@@ -24,6 +24,10 @@ module ps2_keyboard_tdv #(
 
     input wire layout_no,
 
+    //! The set-up switch Extended Control Mode: 0 = Off (factory), 1 = On.
+    //! See ps2_decoder_tdv.v.
+    input wire ext_ctrl,
+
     output wire       ascii_valid,
     output wire [7:0] ascii_data,
 
@@ -162,6 +166,7 @@ module ps2_keyboard_tdv #(
       .code_extended(code_extended),
 
       .layout_no(layout_no),
+      .ext_ctrl (ext_ctrl),
 
       .ascii_valid(ascii_valid),
       .ascii_data (ascii_data),

@@ -74,6 +74,11 @@ localparam CONF_STR = {
 	// are untouched. Default Green (the green Tandberg look the ND grew up
 	// with). status[9:8], freed when the baud selector was removed.
 	"O[9:8],Console colour,Green,Amber,White,Cyan;",
+	// The TDV 2200's set-up switch Extended Control Mode (07-DEC-2026).
+	// Off (status 0, the factory setting): the special keys send one byte
+	// and ESC [ from the host is printed; On: the keys send ESC [ nn _ and
+	// CSI sequences work. See Verilog/Terminals/README.md.
+	"O[10],TDV Extended Control,Off,On;",
 	"-;",
 	// Disk and tape images (01-SEP-2026, PLAN-mister-storage.md). One OSD
 	// mount slot per drive, served through hps_io's block interface by
@@ -587,6 +592,8 @@ nd120_console_mister #(
 	// Keyboard/font national variant, from the OSD. One bit drives both, which
 	// is the point - see Terminals/rtl/ps2_ascii_table.v.
 	.layout_no(status[6]),
+	// TDV Extended Control Mode, from the OSD (status[10], 0 = Off).
+	.ext_ctrl (status[10]),
 
 	.cpu_byte_valid(s_console_valid),
 	.cpu_byte_data (s_console_data),
