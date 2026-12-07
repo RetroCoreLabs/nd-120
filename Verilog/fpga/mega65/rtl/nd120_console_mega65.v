@@ -227,6 +227,7 @@ module nd120_console_mega65 #(
   //--------------------------------------------------------------------------
 
   wire [2:0] s_colour;
+  wire       s_dim;     //! low-intensity text ink - see terminal_top.v
 
   terminal_top #(
       .FONT_FILE    (FONT_FILE),
@@ -276,6 +277,7 @@ module nd120_console_mega65 #(
       .panel_flp_wr      (panel_flp_wr),
 
       .colour   (s_colour),
+      .dim      (s_dim),
 
       .pix_clk  (clk),
       .pix_rst_n(rst_n),
@@ -312,7 +314,10 @@ module nd120_console_mega65 #(
   always @(*) begin
     case (s_colour)
       3'd0:    s_rgb = 24'h000000;   // black
-      3'd1:    s_rgb = s_text_rgb;   // console text
+      // Console text; low intensity (TDV attribute 2) at half brightness,
+      // each channel shifted right one bit - as the MiSTer build.
+      3'd1:    s_rgb = s_dim ? {1'b0, s_text_rgb[23:17], 1'b0, s_text_rgb[15:9], 1'b0, s_text_rgb[7:1]}
+                             : s_text_rgb;
       3'd2:    s_rgb = 24'h191b19;   // panel fascia
       3'd3:    s_rgb = 24'hd6d9d2;   // silkscreen
       3'd4:    s_rgb = 24'hb6c2a4;   // LCD ground

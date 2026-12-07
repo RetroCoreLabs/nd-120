@@ -596,6 +596,7 @@ module nd120_nexys4ddr_top (
   //! the designation" directly, no software layer to doubt.
   wire s_dbg_box_mode, s_dbg_saw_esc6;
   wire [2:0] s_colour;
+  wire       s_dim;     //! low-intensity text ink - see terminal_top.v
   //! Sync straight off the core, before the output register below.
   wire s_hs_w, s_vs_w;
 
@@ -709,6 +710,7 @@ module nd120_nexys4ddr_top (
       .panel_mips        (s_panel_mips),
 
       .colour   (s_colour),
+      .dim      (s_dim),
 
       .pix_clk  (clk_pix),
       .pix_rst_n(pix_rst_n),
@@ -734,7 +736,10 @@ module nd120_nexys4ddr_top (
   always @(*) begin
     case (s_colour)
       3'd0: s_rgb = 12'h000;   // black
-      3'd1: s_rgb = 12'h0F0;   // console text, green
+      // console text, green; low intensity (TDV attribute 2) at about half
+      // brightness. RetroCore draws it as 485E48 against 8FBC8F; the real
+      // tube's level is not measured.
+      3'd1: s_rgb = s_dim ? 12'h080 : 12'h0F0;
       3'd2: s_rgb = 12'h111;   // panel fascia
       3'd3: s_rgb = 12'hDDD;   // silkscreen label
       3'd4: s_rgb = 12'hBCA;   // LCD ground

@@ -17,7 +17,7 @@ Result on 07-DEC-2026:
 | File | Cases | Pass | Fail |
 |---|---|---|---|
 | keys.json (through pc-keymap.json) | 1372 | 1372 | 0 |
-| host-sequences.json | 653 | 563 | 90 |
+| host-sequences.json | 653 | 587 | 66 |
 
 The causes below are what the failure lines show (spec value against core
 value). Where a line says GUESS, the mechanism on the real terminal has not
@@ -36,35 +36,42 @@ Digilent's reference manual does not mention it), so there they follow Num
 Lock too. The keyboard's Num Lock LED is not driven: the PS/2 receiver has no
 host-to-keyboard sender. All 36 keypad cases pass.
 
-### T1.2 - the 9 S attribute codes from SGR (8 host cases)
+### T1.2 - the 9 S attribute codes from SGR - FIXED 07-DEC-2026
 
-The core keeps its own attribute bits (cell bit 8 reverse, 9 bold, 10
-underline, 11 blink). The 9 S stores the U55 attribute PROM code instead
-(spec README: 1 inverse, 2 low intensity, 4 underline, 8 blink, E double
-width, F invisible), and the spec shows SGR 1 storing nothing (attr 00),
-SGR 2 storing 02, SGR 8 storing 0F, and `CSI 5;0 m` leaving blink (08) on.
-Changing the cell layout touches `text_screen.v`, which the VT100 build
-shares.
+Owner's decision 2026-12-07 (option A of docs/tdv-cell-format-analysis.md):
+the TDV cell now holds the 9 S's own bytes, {attribute, character}, and SGR
+builds the U55 code (2 -> 02, 4 -> 04, 5 -> 08, 7 -> 01, 8 -> 0F, ORed; 0
+resets only as the first parameter). All 8 cases pass. Two parts of the
+rule are read off the spec data, not out of the firmware: why CSI 5;0 m
+keeps blink on, and what 22/24/25/27 do (the core clears 02/04/08/01 - GUESS;
+alone they store nothing, as the spec shows).
 
-Cases: B-csi-2-6D B-sgr-1 B-sgr-2 B-sgr-8 B-sgr-pair-1-4 B-sgr-pair-2-5
-B-sgr-pair-5-0 B-sgr-pair-7-8
+### T1.3 - character sets, SO/SI and 8-bit bytes (15 host cases left of 31)
 
-### T1.3 - character sets, SO/SI and 8-bit bytes (31 host cases)
+Fixed 07-DEC-2026 with the same change (16 cases): ESC A .. ESC L (B-esc-41
+.. 4C: the character's top bits and attribute 40/80/C0; that the choice lasts
+one character is a GUESS - only one character after it is measured), SS2
+(B-esc-4E: bit 7 = character set 2), and with Extended Control On the bytes
+A0-FE printed with bit 7 dropped (B-high-A0, C1, E1).
 
-The 9 S stores the character set in the cell itself (character code bit 7
-and attribute bits 40/80/C0: `ESC B a` stores 81/40, `ESC N a` stores E1/00,
-`ESC O a` stores 11/00). The core has one graphics bit (cell bit 12) and does
-not store these values. With Extended Control Off, SO and the bytes 80-FF
-store a cell with attribute 0F and change the attribute of what follows
-(`A, C1, B` stores 11/0F then 42/01). With it On, 9B is an 8-bit CSI and
-A0-FF are printed as other characters. None of this is modelled.
+Still failing, and what is missing for each:
 
-Cases: A-c0-mid-0E A-c0-top-0E A-high-8E A-high-A0 A-high-C1 A-high-DB
-A-high-E1 A-so-si A-so-y-si B-esc-36 B-esc-41 B-esc-42 B-esc-43 B-esc-44
-B-esc-45 B-esc-46 B-esc-47 B-esc-48 B-esc-49 B-esc-4A B-esc-4B B-esc-4C
-B-esc-4E B-esc-4F B-esc-O-two B-high-9B B-high-9b-43 B-high-A0 B-high-C1
-B-high-DB B-high-E1
-
+- Extended Control Off, SO .. SI and the bytes 8E, A0, C1, DB, E1: the 9 S
+  stores one cell with attribute 0F (character 11, 12, 14 or 1F) and gives
+  every following cell TO THE END OF THE SCREEN a new attribute (01, 02, 04 or
+  0F; A-so-si changes 2000 cells). How the byte after SO, or the high byte,
+  becomes that attribute and that character is not decoded (facts file:
+  "not decoded yet"). Cases: A-c0-mid-0E A-c0-top-0E A-high-8E A-high-A0
+  A-high-C1 A-high-DB A-high-E1 A-so-si A-so-y-si
+- ESC O: ESC O a stores 11/00; the rule for any other character is not
+  known (only "a" is measured). Cases: B-esc-4F B-esc-O-two
+- 9B with Extended Control On: an 8-bit CSI (9B 42 stores nothing; 9B 43
+  42 stores A2/40). Not understood. Cases: B-high-9B B-high-9b-43
+- DB with Extended Control On stores 02/40 (the core stores 5B, bit 7 dropped
+  like A0/C1/E1). Not understood. Case: B-high-DB
+- ESC 6: the 9 S stores ESC 6 a as plain 61/00. The core keeps its ESC 6
+  box-drawing set (character bit 7), added 31-AUG-2026 from a live SCONF
+  capture; removing it needs the owner's decision. Case: B-esc-36
 ### T1.4 - CSI editing functions (19 host cases)
 
 `CSI @` (insert characters), `P` (delete characters), `L` / `M` (insert /
@@ -132,7 +139,8 @@ Cases: B-esc-5E B-esc-privacy
 ### T1.11 - double width ESC # 6 (1 host case)
 
 The 9 S makes the line double width (attribute 0E, every second cell a
-space); the core swallows the sequence.
+space); the core swallows the sequence. Drawing is missing too: text_screen.v
+reads the U55 ELONG output but draws an attribute-E cell at single width.
 
 Cases: B-esc-23-36
 
@@ -142,3 +150,13 @@ Cases: B-esc-23-36
 `terminal_ctrl_tdv.v` has no path back to the host line at all.
 
 Cases: B-csi-6n-r3c7
+
+## T2 - MEGA65 keyboard testbench expects the old F-key map (08-DEC-2026)
+
+`fpga/mega65/sim` `make test-keys` (m65_keys_to_ps2_tb) fails 3 checks: F1,
+Shift+F1 and F7 expect the 4580's F1/F2/F7 codes (B2, B4, C0), and the core
+sends nothing. Cause: commit 57d3bd1e (07-DEC-2026) put the PC F1-F8 on the
+4580's programmable keys P1-P8 (owner's PC map, spec pc-keymap.json), which
+send nothing after power-on. The testbench (last changed 04-SEP-2026) was
+not updated. Which is right for the MEGA65's own F-keys - the PC map or the
+4580 F-keys - is the owner's call; the test stays red until then.

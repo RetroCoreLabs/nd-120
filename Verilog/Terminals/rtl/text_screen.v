@@ -129,6 +129,10 @@ module text_screen #(
 
     // Video out
     output wire pixel,      //! 1 = ink, 0 = paper
+    //! 1 = this ink is LOW INTENSITY (the U55 LOWINT output, attribute 2 on
+    //! the TDV build). Same alignment as `pixel`. Always 0 in the VT100
+    //! build. The board draws such ink at a lower brightness.
+    output wire dim,
     output wire hsync,
     output wire vsync,
     output wire de,         //! display enable, already aligned with `pixel`
@@ -391,10 +395,23 @@ module text_screen #(
   //! The real board's translation lives somewhere not yet found (the facts
   //! file: "no table of it in U93, U32 or the keyboard ROM"), so where the
   //! real terminal maps is not known; what it SHOWS is these glyphs.
+  //!
+  //! TDV CELL FORMAT (since 07-DEC-2026): the cell holds the 9 S's own two
+  //! bytes, {attribute[7:0], character[7:0]}, exactly as the real terminal
+  //! stores them (spec host-sequences.json; RetroCore facts file: the 9 S
+  //! attribute RAM is 8 bits). Character bit 7 is character set 2 (U63
+  //! 0x80-0xFF): SS2 stores 'a' as E1. The attribute's low four bits go to
+  //! the attribute PROM U55 below; its upper four bits are stored but do
+  //! not reach U55 (facts file: "U55 ... has four attribute address lines"),
+  //! and what they change in the picture is not known - they draw nothing
+  //! here. Bits 8-12 no longer mean reverse/bold/underline/blink/graphics on
+  //! this build; the VT100 build keeps that layout.
+  wire s_tdv_set2 = ram_rdata[7];
+
   reg [6:0] s_tdv_code;
   always @(*) begin
     s_tdv_code = ram_rdata[6:0];
-    if (national && !ram_rdata[12]) begin
+    if (national && !s_tdv_set2) begin
       case (ram_rdata[6:0])
         7'h5B: s_tdv_code = 7'h05;
         7'h5C: s_tdv_code = 7'h06;
@@ -411,7 +428,7 @@ module text_screen #(
     if (TDV != 0) begin : g_font_tdv
       font_rom_tdv FONT (
           .clk   (clk),
-          .gfx   (ram_rdata[12]),
+          .gfx   (s_tdv_set2),
           .code  (s_tdv_code),
           .scan  (s_pixel_row_d1),
           .pixels(s_font_pixels)
@@ -484,28 +501,49 @@ module text_screen #(
   // any character, needs no separate shape, and costs one XOR.
   wire s_vt_invert = s_reverse_d2 ^ s_cursor_dly[1] ^ rev_screen;
 
-  //! TDV, as the attribute PROM U55 makes it (RetroCore TdvDisplay.cs):
-  //!   - underline: scan line 11 solid ink across the cell;
-  //!   - blink: the glyph shows while the blink phase is high; underline AND
-  //!     blink together blink the line, not the character;
-  //!   - line cursor: scan line 11 inverted, shown while the phase is LOW;
-  //!   - block cursor: the whole cell inverted, steady.
-  //! The underline and the inversions cover the blank ninth column as well
-  //! (a solid line, an inverted cell) - GUESS, NOT MEASURED: RetroCore does
-  //! not draw the ninth dot at all, so nothing says what it shows.
-  localparam [3:0] TDV_UNDERLINE_SCAN = 4'd11;
-  wire s_tdv_scan11   = (s_pixel_row_d2 == TDV_UNDERLINE_SCAN);
-  wire s_tdv_ul_line  = s_under_d2 && s_tdv_scan11 && (!s_blink_d2 || blink_on);
-  wire s_tdv_glyph    = s_glyph_bit && (!s_blink_d2 || s_under_d2 || blink_on);
-  wire s_tdv_glyph_pixel = s_tdv_glyph | s_tdv_ul_line;
-  wire s_tdv_cursor   = s_cursor_dly[1] &&
-                        ((CURSOR_BLOCK != 0) ? 1'b1 : (s_tdv_scan11 && !blink_on));
-  wire s_tdv_invert   = s_reverse_d2 ^ s_tdv_cursor ^ rev_screen;
+  //! TDV: the attribute PROM U55 itself (rtl/tdv_attr_prom.v, generated
+  //! from the dump) decides, per cell and scan line, whether the dots are
+  //! shown, inverted and at full or low intensity - underline, blink,
+  //! inverse, invisible and both cursor shapes all come out of its table,
+  //! as on the board (RetroCore TdvDisplay.cs, Render and PaintDots).
+  //! It is addressed at stage 1 with the cell's attribute, the same time
+  //! the font ROM is, and its registered output meets the font row at
+  //! stage 2. VON (video on) is always 1: STX/ETX video off is not
+  //! modelled. ELONG (double width, attribute E) is read but NOT DRAWN:
+  //! such a cell shows at single width (BUGS.md T1.11).
+  //! The inversion covers the blank ninth column as well (an inverted
+  //! cell) - GUESS, NOT MEASURED: RetroCore does not draw the ninth dot.
+  localparam [3:0] TDV_UNDERLINE_SCAN = 4'd11;  //! UNLIEN (TdvDisplay.UnderlineScan)
+  wire [3:0] s_u55_data;
+  generate
+    if (TDV != 0) begin : g_u55
+      tdv_attr_prom U55 (
+          .clk (clk),
+          .addr({(CURSOR_BLOCK != 0) ? 1'b1 : 1'b0,         // BKCUR
+                 1'b1,                                      // VON
+                 !s_cursor_dly[0],                          // /CURSEN
+                 (s_pixel_row_d1 == TDV_UNDERLINE_SCAN),    // UNLIEN
+                 ram_rdata[11:8],                           // attribute bits 3-0
+                 blink_on}),                                // BLKFRQ
+          .data(s_u55_data)
+      );
+    end else begin : g_no_u55
+      assign s_u55_data = 4'b1100;  // unused in the VT100 build
+    end
+  endgenerate
+
+  wire s_u55_invert  = s_u55_data[1];
+  wire s_u55_visible = s_u55_data[2];
+  wire s_u55_normal  = s_u55_data[3];
+
+  wire s_tdv_glyph_pixel = (s_glyph_bit && s_u55_visible) ^ s_u55_invert;
+  wire s_tdv_invert      = rev_screen;
 
   wire s_glyph_pixel = (TDV != 0) ? s_tdv_glyph_pixel : s_vt_glyph_pixel;
   wire s_invert      = (TDV != 0) ? s_tdv_invert      : s_vt_invert;
 
   assign pixel = s_in_grid_dly[1] ? (s_glyph_pixel ^ s_invert) : 1'b0;
+  assign dim   = (TDV != 0) && s_in_grid_dly[1] && !s_u55_normal;
   assign de    = s_de_dly[1];
   assign hsync = s_hsync_dly[1];
   assign vsync = s_vsync_dly[1];

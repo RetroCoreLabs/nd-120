@@ -225,14 +225,14 @@ module terminal_ctrl_tdv_tb;
     send(8'h60);                                     // would-be top-left corner
     wait_ready;
     read_cell(cursor_row, 8'd0, s_cell);
-    check(s_cell[12] == 1'b1, "ESC 6 (NDSS6/Box) did not set the graphics attribute");
-    check(s_cell[7:0] == 8'h60, "ESC 6 cell did not store the raw character code");
+    check(s_cell[7] == 1'b1, "ESC 6 (NDSS6/Box) did not store the character in set 2 (code bit 7)");
+    check(s_cell[6:0] == 7'h60 && s_cell[15:8] == 8'h00, "ESC 6 cell did not store the character code 60 with attribute 00");
 
     send(ESC); send("1");                           // NDSS1 - Graphics I, not Box
     send(8'h60);
     wait_ready;
     read_cell(cursor_row, 8'd1, s_cell);
-    check(s_cell[12] == 1'b0, "ESC 1 did not clear the graphics attribute back to plain ASCII");
+    check(s_cell[7] == 1'b0, "ESC 1 did not return to plain ASCII (code bit 7 clear)");
 
     //------------------------------------------------------------------
     // 2b-2. SS2 (ESC N) - the REAL box-drawing mechanism PED uses, found
@@ -252,13 +252,13 @@ module terminal_ctrl_tdv_tb;
     send(8'h60);                                    // graphics cell
     wait_ready;
     read_cell(cursor_row, 8'd2, s_cell);
-    check(s_cell[12] == 1'b1, "ESC N (SS2) did not set the graphics attribute on the shifted character");
-    check(s_cell[7:0] == 8'h60, "ESC N cell did not store the raw character code");
+    check(s_cell[7] == 1'b1, "ESC N (SS2) did not store the shifted character in set 2 (code bit 7)");
+    check(s_cell[7:0] == 8'hE0 && s_cell[15:8] == 8'h00, "ESC N cell is not E0/00 (60 with bit 7, as the 9 S stores ESC N a = E1/00)");
 
     send(8'h60);                                    // NOT preceded by ESC N this time
     wait_ready;
     read_cell(cursor_row, 8'd3, s_cell);
-    check(s_cell[12] == 1'b0, "SS2 leaked past one character - it must be single-shift only");
+    check(s_cell[7] == 1'b0, "SS2 leaked past one character - it must be single-shift only");
 
     // SS2 while Box is designated: both set the same bit 12, so the shifted
     // cell and the following (still Box-designated) cell are both graphics.
@@ -267,16 +267,16 @@ module terminal_ctrl_tdv_tb;
     send(8'h67);
     wait_ready;
     read_cell(cursor_row, 8'd4, s_cell);
-    check(s_cell[12] == 1'b1, "SS2 under a Box designation did not set the graphics attribute");
+    check(s_cell[7] == 1'b1, "SS2 under a Box designation did not store set 2");
     send(8'h67);
     wait_ready;
     read_cell(cursor_row, 8'd5, s_cell);
-    check(s_cell[12] == 1'b1, "the Box designation did not survive an SS2 (still graphics)");
+    check(s_cell[7] == 1'b1, "the Box designation did not survive an SS2 (still set 2)");
     send(ESC); send("1");                           // back to plain ASCII
     send(8'h67);
     wait_ready;
     read_cell(cursor_row, 8'd6, s_cell);
-    check(s_cell[12] == 1'b0, "ESC 1 after Box did not return to plain ASCII");
+    check(s_cell[7] == 1'b0, "ESC 1 after Box did not return to plain ASCII");
 
     //------------------------------------------------------------------
     // 2c. CSI A/B/C/D (cursor moves) and SGR (m) - the real bug, found
@@ -307,14 +307,14 @@ module terminal_ctrl_tdv_tb;
       send("R");                                       // 'R' with reverse set
       wait_ready;
       read_cell(pr, pc, s_cell);
-      check(s_cell[8] == 1'b1, "ESC[7m (SGR reverse) did not set the reverse attribute bit");
+      check(s_cell[15:8] == 8'h01, "ESC[7m (SGR inverse) did not store attribute 01");
 
       send(ESC); send("["); send("0"); send("m"); wait_ready; // SGR reset
       pr = cursor_row; pc = cursor_col;
       send("N");                                       // 'N' with attributes cleared
       wait_ready;
       read_cell(pr, pc, s_cell);
-      check(s_cell[8] == 1'b0, "ESC[0m (SGR reset) did not clear the reverse attribute bit");
+      check(s_cell[15:8] == 8'h00, "ESC[0m (SGR reset) did not store attribute 00");
     end
 
     //------------------------------------------------------------------
@@ -499,7 +499,7 @@ module terminal_ctrl_tdv_tb;
     send(ESC); send("["); send("2"); send("J"); wait_ready;
     check(cursor_row == 10 && cursor_col == 3, "mode Off: ESC [ 2 J did not take three cells");
     read_screen(8'd10, 8'd0, s_cell);
-    check(s_cell[7:0] == 8'h02 && s_cell[14] == 1'b1, "mode Off: ESC [ is not stored as character 02 with attribute 40");
+    check(s_cell[7:0] == 8'h02 && s_cell[15:8] == 8'h40, "mode Off: ESC [ is not stored as character 02 with attribute 40");
     read_screen(8'd10, 8'd1, s_cell);
     check(s_cell[7:0] == "2" && s_cell[13] == 1'b0, "mode Off: the 2 after ESC [ was not printed");
     read_screen(8'd10, 8'd2, s_cell);
@@ -509,11 +509,11 @@ module terminal_ctrl_tdv_tb;
 
     send(ESC); send("^"); send(ESC); send(8'h5C); send(ESC); send("#"); wait_ready;
     read_screen(8'd10, 8'd3, s_cell);
-    check(s_cell[7:0] == 8'h36 && s_cell[14] == 1'b1, "mode Off: ESC ^ is not 36 with attribute 40");
+    check(s_cell[7:0] == 8'h36 && s_cell[15:8] == 8'h40, "mode Off: ESC ^ is not 36 with attribute 40");
     read_screen(8'd10, 8'd4, s_cell);
-    check(s_cell[7:0] == 8'h03 && s_cell[14] == 1'b1, "mode Off: ESC \\ is not 03 with attribute 40");
+    check(s_cell[7:0] == 8'h03 && s_cell[15:8] == 8'h40, "mode Off: ESC \\ is not 03 with attribute 40");
     read_screen(8'd10, 8'd5, s_cell);
-    check(s_cell[7:0] == 8'h00 && s_cell[14] == 1'b1, "mode Off: ESC # is not 00 with attribute 40");
+    check(s_cell[7:0] == 8'h00 && s_cell[15:8] == 8'h40, "mode Off: ESC # is not 00 with attribute 40");
 
     send(ESC); send("A"); send(ESC); send("6"); send(ESC); send("c");
     send(ESC); send("H"); send(ESC); send("O"); send(ESC); send("L"); wait_ready;
@@ -521,7 +521,7 @@ module terminal_ctrl_tdv_tb;
     read_screen(8'd10, 8'd6, s_cell);
     check(s_cell[7:0] == "A" && s_cell[13] == 1'b0, "mode Off: ESC A did not print A");
     read_screen(8'd10, 8'd7, s_cell);
-    check(s_cell[7:0] == "6" && s_cell[12] == 1'b0, "mode Off: ESC 6 did not print 6 (or switched to the box set)");
+    check(s_cell[7:0] == "6" && s_cell[15:8] == 8'h00, "mode Off: ESC 6 did not print 6 (or switched to the box set)");
     read_screen(8'd10, 8'd8, s_cell);
     check(s_cell[7:0] == "c", "mode Off: ESC c did not print c");
     read_screen(8'd10, 8'd9, s_cell);

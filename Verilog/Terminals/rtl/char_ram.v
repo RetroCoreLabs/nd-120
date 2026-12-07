@@ -3,11 +3,15 @@
 //!
 //! Part of the board-independent terminal core (Verilog/Terminals/).
 //!
-//! Cell layout:
-//!     [ 7:0] character code, indexes the font ROM
-//!     [15:8] attributes. Stage A uses only bit 8 (reverse video); the rest
-//!            are reserved so the width never has to change when the VT100
-//!            attributes arrive (see the plan, Stage B).
+//! Cell layout - this module only stores the word; the two builds read it
+//! differently:
+//!   VT100: [7:0] character code; [8] reverse, [9] bold, [10] underline,
+//!          [11] blink, [12] graphics set (terminal_ctrl.v put_char).
+//!   TDV:   the 9 S's own bytes since 07-DEC-2026 - [7:0] the character
+//!          code (bit 7 = character set 2), [15:8] the attribute byte (low
+//!          four bits the U55 code: 1 inverse, 2 low intensity, 4 underline,
+//!          8 blink, E double width, F invisible; upper bits stored only).
+//!          See terminal_ctrl_tdv.v put_cell and text_screen.v.
 //!
 //! Port A is terminal_ctrl's side: writes, plus a read the VT100 scroll-
 //! region copy engine uses (read one cell, write it a row over - two clocks

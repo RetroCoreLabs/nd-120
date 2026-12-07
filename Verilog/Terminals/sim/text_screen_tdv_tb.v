@@ -18,11 +18,12 @@
 //!
 //! Covered: U63 glyphs dot for dot, the blank ninth column, 14 scan lines,
 //! the national mapping (5B 5C 5D 7B 7C 7D -> U63's AE O-slash A-ring ae
-//! o-slash a-ring) on and off, character set 2 (bit 12), reverse video,
-//! underline on scan 11, blink (glyph hidden while the phase is low; with
-//! underline the line blinks and not the glyph), the line cursor (scan 11,
-//! shown while the phase is low) and the block cursor (whole cell, steady),
-//! and hardware scroll.
+//! o-slash a-ring) on and off, character set 2 (character bit 7), every
+//! attribute code 0-F through the U55 PROM read from its own dump
+//! (font/tdv_u55.hex) - inverse, low intensity (the dim output), underline,
+//! blink, invisible, double width drawn single (not modelled) - with and
+//! without the line and block cursor, the stored-only upper attribute bits,
+//! and hardware scroll. Reworked 07-DEC-2026 for the 9 S cell format.
 //!
 //! Prints "TB_RESULT: PASS" or "TB_RESULT: FAIL".
 //!
@@ -71,6 +72,7 @@ module text_screen_tdv_tb;
   wire [AWIDTH-1:0] raddr_a, raddr_b, raddr_c;
   wire [      15:0] rdata_a, rdata_b, rdata_c;
   wire pixel_a, pixel_b, pixel_c;
+  wire dim_a, dim_b, dim_c;
   wire de, vsync, frame_end;
   wire de_b, de_c;
 
@@ -92,7 +94,7 @@ module text_screen_tdv_tb;
       .national(national), .rev_screen(1'b0), .blink_on(blink_on), .mode(1'b0),
       .top_row(top_row), .cursor_col(cursor_col), .cursor_row(cursor_row),
       .cursor_enable(cursor_enable),
-      .pixel(pixel_a), .hsync(), .vsync(vsync), .de(de), .frame_end(frame_end));
+      .pixel(pixel_a), .dim(dim_a), .hsync(), .vsync(vsync), .de(de), .frame_end(frame_end));
 
   text_screen #(
       .COLS(COLS), .ROWS(ROWS), .CELL_W(W9), .CELL_H(CELL_H), .AWIDTH(AWIDTH),
@@ -102,7 +104,7 @@ module text_screen_tdv_tb;
       .national(national), .rev_screen(1'b0), .blink_on(blink_on), .mode(1'b0),
       .top_row(top_row), .cursor_col(cursor_col), .cursor_row(cursor_row),
       .cursor_enable(cursor_enable),
-      .pixel(pixel_b), .hsync(), .vsync(), .de(de_b), .frame_end());
+      .pixel(pixel_b), .dim(dim_b), .hsync(), .vsync(), .de(de_b), .frame_end());
 
   text_screen #(
       .COLS(COLS), .ROWS(ROWS), .CELL_W(W8), .CELL_H(CELL_H), .AWIDTH(AWIDTH),
@@ -112,7 +114,7 @@ module text_screen_tdv_tb;
       .national(national), .rev_screen(1'b0), .blink_on(blink_on), .mode(1'b0),
       .top_row(top_row), .cursor_col(cursor_col), .cursor_row(cursor_row),
       .cursor_enable(cursor_enable),
-      .pixel(pixel_c), .hsync(), .vsync(), .de(de_c), .frame_end());
+      .pixel(pixel_c), .dim(dim_c), .hsync(), .vsync(), .de(de_c), .frame_end());
 
   //--------------------------------------------------------------------------
   // The model
@@ -121,11 +123,17 @@ module text_screen_tdv_tb;
   reg [15:0] model_cells[0:COLS*ROWS-1];
   reg [ 7:0] u63[0:4095];  //! U63 block 0, byte (code * 16 + scan line)
 
+  reg [ 3:0] u55[0:511];   //! the attribute PROM U55, from its own dump
   initial $readmemh("../font/font_tdv_u63.hex", u63);
+  initial $readmemh("../font/tdv_u55.hex", u55);
 
-  //! Cell layout as terminal_ctrl_tdv writes it: bit 8 reverse, 10
-  //! underline, 11 blink, 12 character set 2, 7:0 the code.
-  task put_cell;
+  //! Cell layout as terminal_ctrl_tdv writes it since 07-DEC-2026: the 9 S's
+  //! own bytes, {attribute, character}. The attribute's low four bits are
+  //! the U55 code (1 inverse, 2 low intensity, 4 underline, 8 blink, E
+  //! double width, F invisible); character bit 7 is character set 2.
+  //! rev/ul/blink are ORed into that code; xtra ORs in any further code
+  //! bits and the stored-only upper bits.
+  task put_cell_x;
     input [7:0] srow;  //! STORED row
     input [7:0] scol;
     input [7:0] ch;
@@ -133,11 +141,12 @@ module text_screen_tdv_tb;
     input       ul;
     input       blink;
     input       gfx;
+    input [7:0] extra;
     reg [AWIDTH-1:0] addr;
     reg [15:0] v;
     begin
       addr = srow * COLS + scol;
-      v = {3'b0, gfx, blink, ul, 1'b0, rev, ch};
+      v = {({4'b0, blink, ul, 1'b0, rev} | extra), (gfx ? (ch | 8'h80) : ch)};
       @(posedge clk);
       we    = 1'b1;
       waddr = addr;
@@ -145,6 +154,19 @@ module text_screen_tdv_tb;
       @(posedge clk);
       we = 1'b0;
       model_cells[addr] = v;
+    end
+  endtask
+
+  task put_cell;
+    input [7:0] srow;
+    input [7:0] scol;
+    input [7:0] ch;
+    input       rev;
+    input       ul;
+    input       blink;
+    input       gfx;
+    begin
+      put_cell_x(srow, scol, ch, rev, ul, blink, gfx, 8'h00);
     end
   endtask
 
@@ -169,7 +191,13 @@ module text_screen_tdv_tb;
     end
   endfunction
 
-  function expected_pixel;
+  //! What the board shows for a pixel, as RetroCore's TdvDisplay draws it
+  //! (Render / PaintDots): U63 gives the dots, U55 - addressed with the
+  //! block-cursor switch, video on, /cursor-here, the underline scan, the
+  //! attribute's low four bits and the blink phase - says whether they are
+  //! shown (bit 2), inverted (bit 1) and at normal intensity (bit 3).
+  //! Returns {dim, pixel}.
+  function [1:0] expected_pixel;
     input integer x;
     input integer y;
     input integer cw;     //! cell width
@@ -179,12 +207,13 @@ module text_screen_tdv_tb;
     integer gx, gy, col, row_on_screen, prow, pcol, sum, stored;
     reg [15:0] cellv;
     reg [7:0]  glyph_row;
-    reg        ink, glyph_vis, ul_line, is_cursor, cur_inv;
+    reg        ink, is_cursor;
+    reg [3:0]  mode;
     begin
       gx = x - ox;
       gy = y - oy;
       if (gx < 0 || gx >= COLS * cw || gy < 0 || gy >= ROWS * CELL_H) begin
-        expected_pixel = 1'b0;
+        expected_pixel = 2'b00;
       end else begin
         col           = gx / cw;
         pcol          = gx % cw;
@@ -194,18 +223,13 @@ module text_screen_tdv_tb;
         stored = (sum >= ROWS) ? (sum - ROWS) : sum;
         cellv  = model_cells[stored * COLS + col];
 
-        glyph_row = u63[{cellv[12], glyph_code(cellv[6:0], national, cellv[12])} * 16 + prow];
+        glyph_row = u63[{cellv[7], glyph_code(cellv[6:0], national, cellv[7])} * 16 + prow];
         ink       = (pcol < 8) ? glyph_row[7 - pcol] : 1'b0;  // ninth dot blank
 
-        // blink: glyph only while the phase is high, unless underlined
-        // too - then the LINE blinks and the glyph stays
-        glyph_vis = ink && (!cellv[11] || cellv[10] || blink_on);
-        ul_line   = cellv[10] && (prow == 11) && (!cellv[11] || blink_on);
-
         is_cursor = cursor_enable && (col == cursor_col) && (row_on_screen == cursor_row);
-        cur_inv   = is_cursor && ((block != 0) || ((prow == 11) && !blink_on));
+        mode = u55[{(block != 0), 1'b1, !is_cursor, (prow == 11), cellv[11:8], blink_on}];
 
-        expected_pixel = (glyph_vis | ul_line) ^ cellv[8] ^ cur_inv;
+        expected_pixel = {!mode[3], (ink && mode[2]) ^ mode[1]};
       end
     end
   endfunction
@@ -222,13 +246,13 @@ module text_screen_tdv_tb;
   integer reported = 0;
 
   task compare;
-    input       got;
-    input       want;
+    input [1:0] got;   //! {dim, pixel}
+    input [1:0] want;
     input [7:0] name;
     begin
       if (got !== want) begin
         if (reported < 12) begin
-          $display("FAIL: DUT %0s pixel(x=%0d,y=%0d) = %b, expected %b (time %0t)",
+          $display("FAIL: DUT %0s {dim,pixel}(x=%0d,y=%0d) = %b, expected %b (time %0t)",
                    name, px, py, got, want, $time);
           reported = reported + 1;
         end
@@ -245,9 +269,9 @@ module text_screen_tdv_tb;
       if (de) begin
         if (!de_d) px = 0;
         else px = px + 1;
-        compare(pixel_a, expected_pixel(px, py, W9, OX9, OY9, 0), "A");
-        compare(pixel_b, expected_pixel(px, py, W9, OX9, OY9, 1), "B");
-        compare(pixel_c, expected_pixel(px, py, W8, 0, 0, 0), "C");
+        compare({dim_a, pixel_a}, expected_pixel(px, py, W9, OX9, OY9, 0), "A");
+        compare({dim_b, pixel_b}, expected_pixel(px, py, W9, OX9, OY9, 1), "B");
+        compare({dim_c, pixel_c}, expected_pixel(px, py, W8, 0, 0, 0), "C");
         if (de_b !== de || de_c !== de) begin
           $display("FAIL: the three DUTs' de differ");
           errors = errors + 1;
@@ -304,9 +328,15 @@ module text_screen_tdv_tb;
     put_cell(8'd3, 8'd12, 8'h5D, 0, 0, 0, 0); put_cell(8'd3, 8'd13, 8'h7B, 0, 0, 0, 0);
     put_cell(8'd3, 8'd14, 8'h7C, 0, 0, 0, 0); put_cell(8'd3, 8'd15, 8'h7D, 0, 0, 0, 0);
     put_cell(8'd3, 8'd20, 8'h5B, 1, 0, 0, 0); put_cell(8'd3, 8'd21, 8'h7D, 1, 0, 0, 0);
-    // Row 4: character set 2 (bit 12), including the same codes - never mapped.
+    // Row 4: character set 2 (code bit 7), including the same codes - never mapped.
     for (c = 0; c < COLS; c = c + 1)
       put_cell(8'd4, c[7:0], 8'h20 + c, 0, 0, 0, 1'b1);
+    // Row 5: every attribute code 0-F (low intensity 2, double width E,
+    // invisible F among them), five times across, and the stored-only upper
+    // bits 40/80/C0 on some - they must change nothing in the picture.
+    for (c = 0; c < COLS; c = c + 1)
+      put_cell_x(8'd5, c[7:0], 8'h41 + (c % 26), 0, 0, 0, 1'b0,
+                 {c[5:4], 2'b00, c[3:0]});
 
     cursor_enable = 1'b1;
     cursor_row    = 8'd9;

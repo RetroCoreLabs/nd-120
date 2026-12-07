@@ -173,7 +173,21 @@ module terminal_ctrl_tdv #(
   //--------------------------------------------------------------------------
   reg s_cursor_vis;
 
-  reg s_at_rev, s_at_bold, s_at_ul, s_at_blink;
+  //! The attribute the next character is stored with: the low four bits of
+  //! the 9 S attribute byte, the U55 code (1 inverse, 2 low intensity,
+  //! 4 underline, 8 blink, E double width, F invisible - spec README). SGR
+  //! sets it (see AP_SGR). It was four VT100-style flag bits until
+  //! 07-DEC-2026.
+  reg [3:0] s_attr;
+  //! ESC A .. ESC L: the next character is stored in another character set,
+  //! chosen by the character code's top two bits and the attribute's top two
+  //! bits (spec host-sequences.json B-esc-41..4C: ESC A a = 41/40, ESC B a =
+  //! 81/40, ESC C a = C1/40, ESC D a = 01/40; E..H the same with 80, I..L
+  //! with C0). GUESS, NOT VALIDATED: that it lasts for ONE character, like
+  //! SS2 and ESC O (only one character after it is measured).
+  reg       s_lset_armed;
+  reg [1:0] s_lset_code;  //! the character code's new bits 7:6
+  reg [1:0] s_lset_attr;  //! the attribute's bits 7:6 (01 = 40, 10 = 80, 11 = C0)
   reg s_shift;    //! SO/SI: 0 = G0 active, 1 = G1 active
   reg s_g0_gfx;   //! G0 designated NDSS6/Box (ESC 6) - cell bit 12, font
                   //! page 3 (TDV2200 character set 2). SCONF draws with it
@@ -396,42 +410,44 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
-  //! put_char with the upper attribute value 40 as a choice. Cell bit 14
-  //! holds it: the 9 S, Extended Control Off, stores ESC [ as character 02
-  //! with attribute 40, ESC ^ as 36/40, ESC \ as 03/40 and ESC # as 00/40
-  //! (MEASURED, RetroCore tdv2200-9s-hardware-facts.md, 2026-12-06). The
-  //! upper attribute bits 40/80/C0 pick another character set on the real
-  //! board ("ESC A .. ESC L" in the SGR table there). NOT DRAWN YET:
-  //! text_screen.v does not read bit 14, so such a cell shows the page-0
-  //! glyph of its character code. The cell holds the right value; only the
-  //! drawing of the attribute-40 set is missing.
+  //! put_char with the upper attribute value 40 as a choice: the 9 S,
+  //! Extended Control Off, stores ESC [ as character 02 with attribute 40,
+  //! ESC ^ as 36/40, ESC \ as 03/40 and ESC # as 00/40 (MEASURED, RetroCore
+  //! tdv2200-9s-hardware-facts.md, 2026-12-06).
+  //!
+  //! THE CELL (since 07-DEC-2026) is the 9 S's own two bytes,
+  //! {attribute[7:0], character[7:0]}, as the real terminal stores them
+  //! (spec host-sequences.json; the 9 S attribute RAM is 8 bits wide, facts
+  //! file). text_screen.v draws the character from U63 (bit 7 = character
+  //! set 2) and the attribute's low four bits through the U55 PROM.
   task automatic put_cell;
     input [7:0] ch;
     input       upper40;
+    reg   [7:0] code;
+    reg   [7:0] attr;
     begin
       ram_we    <= 1'b1;
       ram_waddr <= cell_addr(stored_row(top_row, cursor_row), cursor_col);
-      // ONE graphics bit (cell bit 12 -> font page 3, the TDV2200 character
-      // set 2). It is set by EITHER of the two things that select that set on
-      // a real TDV2200, which are the same alphabet:
-      //   - SS2 (ESC N): a single shift, so s_ss2_armed is true for exactly
-      //     THIS character, whatever G0/G1 is invoked; and
-      //   - the invoked set being NDSS6/Box (ESC 6): s_g0_gfx / s_g1_gfx, a
-      //     locking designation that stays until the program changes it.
-      // s_ss2_armed wins and is cleared here, unconditionally, the instant
-      // this character is consumed - true single-shift semantics (one
-      // character only). Bit 14 is the upper attribute 40 (put_cell): bit
-      // 14, so that the attribute byte holds 40 exactly as the 9 S stores it
-      // (spec host-sequences.json; it was bit 13 = 20 until 07-DEC-2026).
-      // Bits 15 and 13 are spare.
-      //
-      // This is the build-24 structure, which synthesised and rendered
-      // correctly on the Nexys; a two-bit / five-page variant (SS2 on its own
-      // page) was dropped by Vivado's optimiser and aliased to page 0 - see
-      // font_rom.v's header.
-      ram_wdata <= {1'b0, upper40, 1'b0, (s_ss2_armed ? 1'b1 : (s_shift ? s_g1_gfx : s_g0_gfx)),
-                    s_at_blink, s_at_ul, s_at_bold, s_at_rev, ch};
-      s_ss2_armed <= 1'b0;
+      // The character code:
+      //   - SS2 (ESC N): character set 2 = bit 7 set, for exactly THIS
+      //     character (spec B-esc-4E: ESC N a stores E1/00);
+      //   - ESC A .. ESC L: the top two bits replaced (s_lset_code);
+      //   - the invoked set being NDSS6/Box (ESC 6, s_g0_gfx / s_g1_gfx, a
+      //     locking designation): bit 7 set, as set 2. NOTE: the spec shows
+      //     the real 9 S storing ESC 6 a as plain 61/00 (B-esc-36); this
+      //     core keeps its ESC 6 box drawing until the owner decides
+      //     (BUGS.md T1.3).
+      code = s_ss2_armed  ? (ch | 8'h80)
+           : s_lset_armed ? {s_lset_code, 1'b0, ch[4:0]}  // 'a' 61 -> 41/81/C1/01: bit 5 cleared too (only 'a' measured)
+           : (s_shift ? s_g1_gfx : s_g0_gfx) ? (ch | 8'h80)
+           : ch;
+      // The attribute: the SGR code in bits 3-0; bits 7-6 from ESC A .. L;
+      // 40 for the Extended Control Off ESC pairs.
+      attr = {(s_lset_armed ? s_lset_attr : 2'b00), 2'b00, s_attr}
+           | (upper40 ? 8'h40 : 8'h00);
+      ram_wdata    <= {attr, code};
+      s_ss2_armed  <= 1'b0;
+      s_lset_armed <= 1'b0;
       // No wrap: in the last column the cursor stays, and the next character
       // overwrites column 79. MEASURED on the 9 S firmware, factory set-up
       // (End of Line Wrap = Stop), 2026-12-06.
@@ -446,10 +462,10 @@ module terminal_ctrl_tdv #(
       cursor_row   <= 8'd0;
       s_cursor_vis <= 1'b1;
       rev_screen   <= 1'b0;
-      s_at_rev     <= 1'b0;
-      s_at_bold    <= 1'b0;
-      s_at_ul      <= 1'b0;
-      s_at_blink   <= 1'b0;
+      s_attr       <= 4'h0;
+      s_lset_armed <= 1'b0;
+      s_lset_code  <= 2'b00;
+      s_lset_attr  <= 2'b00;
       s_shift      <= 1'b0;
       s_g0_gfx     <= 1'b0;
       s_g1_gfx     <= 1'b0;
@@ -702,20 +718,27 @@ module terminal_ctrl_tdv #(
             s_state <= ST_RUN;
           end else begin
             s_ap_idx <= s_ap_idx + 3'd1;
+            // The 9 S SGR, from the spec (host-sequences.json B-sgr-*, and the
+            // facts file "CSI 2 m / 8 m ..."): each parameter ORs its U55 code
+            // into the attribute - 2 low intensity 02, 4 underline 04, 5 blink
+            // 08, 7 inverse 01, 8 invisible 0F; 1, 3, 6, 9, 10-12, 21, 28, 50
+            // store nothing. 0 resets - but only as the FIRST parameter:
+            // CSI 5;0 m leaves blink on (B-sgr-pair-5-0). That rule is read
+            // off the data; the firmware's reason is NOT known.
+            // 22/24/25/27 clear 02/04/08/01 - GUESS, NOT VALIDATED: the spec
+            // only shows that alone they store nothing, which this also does.
             case (s_par[s_ap_idx[1:0]])
-              8'd0: begin
-                s_at_rev <= 1'b0; s_at_bold <= 1'b0;
-                s_at_ul  <= 1'b0; s_at_blink <= 1'b0;
-              end
-              8'd1:  s_at_bold  <= 1'b1;
-              8'd4:  s_at_ul    <= 1'b1;
-              8'd5:  s_at_blink <= 1'b1;
-              8'd7:  s_at_rev   <= 1'b1;
-              8'd22: s_at_bold  <= 1'b0;
-              8'd24: s_at_ul    <= 1'b0;
-              8'd25: s_at_blink <= 1'b0;
-              8'd27: s_at_rev   <= 1'b0;
-              default: ;  // 2 (dim), colours, the rest: swallowed
+              8'd0:  if (s_ap_idx == 3'd0) s_attr <= 4'h0;
+              8'd2:  s_attr <= s_attr | 4'h2;
+              8'd4:  s_attr <= s_attr | 4'h4;
+              8'd5:  s_attr <= s_attr | 4'h8;
+              8'd7:  s_attr <= s_attr | 4'h1;
+              8'd8:  s_attr <= 4'hF;
+              8'd22: s_attr <= s_attr & ~4'h2;
+              8'd24: s_attr <= s_attr & ~4'h4;
+              8'd25: s_attr <= s_attr & ~4'h8;
+              8'd27: s_attr <= s_attr & ~4'h1;
+              default: ;
             endcase
           end
         end
@@ -835,18 +858,25 @@ module terminal_ctrl_tdv #(
 
                 //--------------------------------------------------------
                 P_GROUND: begin
-                  if (byte_data < 8'h7F) begin
+                  // A0-FE with Extended Control On: printed with bit 7
+                  // dropped (spec B-high-A0 / C1 / E1: A0 stores 20, C1 41,
+                  // E1 61; facts file "C1 (bit 7 set): shown as 41"). DB is
+                  // the exception the spec shows (02/40, B-high-DB) and is
+                  // not understood - BUGS.md T1.3.
+                  if (byte_data < 8'h7F ||
+                      (ext_ctrl && byte_data >= 8'hA0 && byte_data != 8'hFF)) begin
                     if (s_pending) begin
                       s_pending  <= 1'b0;
                       cursor_col <= 8'd0;
                       s_wr_hold  <= 1'b1;
-                      s_wr_char  <= byte_data;
+                      s_wr_char  <= {1'b0, byte_data[6:0]};
                       do_index;
                     end else begin
-                      put_char(byte_data);
+                      put_char({1'b0, byte_data[6:0]});
                     end
                   end
-                  // 0x7F DEL as a display byte, and 0x80-0xFF: dropped.
+                  // 0x7F DEL as a display byte, 0x80-0x9F and FF, and with
+                  // Extended Control Off all of 0x80-0xFF: dropped.
                 end
 
                 // P_DLE1/P_DLE2/P_DCS/P_DCS_ESC are handled in the
@@ -908,6 +938,15 @@ module terminal_ctrl_tdv #(
                     // G3/GraphicsII (circles/shapes) - no font page built
                     // for it yet, swallowed same as before (default arm).
                     "N": s_ss2_armed <= 1'b1;
+                    // ESC A .. ESC L: the next character in another set (see
+                    // s_lset_armed). A, E, I give code bits 01; B, F, J 10;
+                    // C, G, K 11; D, H, L 00. A-D attribute 40, E-H 80, I-L C0.
+                    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L": begin
+                      s_lset_armed <= 1'b1;
+                      s_lset_code  <= byte_data[1:0];  // 41 -> 01, 42 -> 10, 43 -> 11, 44 -> 00 ...
+                      s_lset_attr  <= (byte_data <= "D") ? 2'b01
+                                    : (byte_data <= "H") ? 2'b10 : 2'b11;
+                    end
                     // "Q" (exit/enable EC switch) and anything else
                     // unrecognised: swallowed.
                     default: ;

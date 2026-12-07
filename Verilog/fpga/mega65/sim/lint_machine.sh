@@ -43,7 +43,7 @@ common_flags=(-Wall
 machine_srcs=(
   $here/../rtl/nd120_mega65_machine.v $here/../rtl/nd120_console_mega65.v $here/../rtl/m65_keys_to_ps2.v
   $here/../rtl/nd_storage_mega65_devices.v $here/../rtl/nd_storage_vdrives.v $here/../rtl/nd_avalon_port.v
-  $term/terminal_top.v $term/terminal_ctrl.v $term/terminal_ctrl_tdv.v $term/text_screen.v
+  $term/terminal_top.v $term/terminal_ctrl.v $term/terminal_ctrl_tdv.v $term/text_screen.v $term/tdv_attr_prom.v
   $term/char_ram.v $term/vga_timing.v $term/font_rom.v $term/cdc_byte.v $term/byte_fifo.v
   $term/ps2_decoder.v $term/ps2_ascii_table.v $term/ps2_decoder_tdv.v $term/ps2_ascii_table_tdv.v
   $term/key_tdv2200.v $term/key_vt100.v $term/term_banner.v $term/term_banner_rom.v $term/term_console_feed.v

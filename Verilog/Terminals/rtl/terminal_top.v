@@ -116,6 +116,12 @@ module terminal_top #(
     //!   0 black  1 text ink  2 fascia  3 silkscreen
     //!   4 LCD ground  5 LCD segment  6 lit legend  7 unlit legend
     output wire [2:0] colour,
+    //! 1 while colour is 1 (text ink) and that ink is LOW INTENSITY - the
+    //! TDV 2200's attribute 2 (U55 LOWINT). The board draws it at a lower
+    //! brightness of its text colour. Always 0 on the panel and in the VT100
+    //! build. Safe to leave unconnected (then low intensity shows at full
+    //! brightness).
+    output wire       dim,
     //! 1 while this pixel belongs to the operator panel (not the console text
     //! or banner). A board that lets the user recolour the console-text
     //! palette index can gate on this so the panel's own green CPU lamp,
@@ -317,6 +323,7 @@ module terminal_top #(
   );
 
   wire s_screen_pixel;
+  wire s_screen_dim;
   assign pixel = s_screen_pixel;
 
   //! The panel works from the raw counters and applies its own two clocks of
@@ -596,6 +603,7 @@ module terminal_top #(
   assign panel_active = s_panel_active;
   assign colour = s_panel_active ? s_panel_colour
                 : s_screen_pixel ? 3'd1 : 3'd0;
+  assign dim = !s_panel_active && s_screen_pixel && s_screen_dim;
 
   text_screen #(
       .COLS         (COLS),
@@ -606,6 +614,9 @@ module terminal_top #(
 `ifdef ND120_TERMINAL_VT100
       .GFX_PAGE     (3),  // DEC Special Graphics (ESC ( 0 + SO/SI), VT100 build
 `else
+      // (History: until 07-DEC-2026 the TDV used cell bit 12 for set 2; it now
+      // stores the 9 S's own bytes and set 2 is character bit 7, drawn by
+      // font_rom_tdv - GFX_PAGE below is not used by the TDV build.)
       // TDV2200: cell bit 12 -> PAGE 2, the TDV2200 character set 2. BOTH the
       // ESC 6 (Box) designation and SS2 (ESC N) select it - on a real
       // TDV2200 they are one alphabet. Page 2's glyphs are the real TDV2200
@@ -660,6 +671,7 @@ module terminal_top #(
       .cursor_enable(s_cursor_enable),
 
       .pixel    (s_screen_pixel),
+      .dim      (s_screen_dim),
       .hsync    (hsync),
       .vsync    (vsync),
       .de       (de),

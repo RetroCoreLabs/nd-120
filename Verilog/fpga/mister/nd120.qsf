@@ -329,6 +329,7 @@ set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/terminal_top.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/terminal_ctrl.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/terminal_ctrl_tdv.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/text_screen.v
+set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/tdv_attr_prom.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/char_ram.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/vga_timing.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/font_rom.v

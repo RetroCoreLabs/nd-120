@@ -275,6 +275,7 @@ wire cpu_rst_n = cpu_rst_sync[1];
 wire con_pixel, con_hs, con_vs, con_de, con_bell;
 wire [2:0] con_colour;
 wire       con_panel_active;  //! 1 = this pixel is the operator panel
+wire       con_dim;           //! 1 = low-intensity text ink (TDV attribute 2)
 
 // Machine seam: bytes from the CPU's console UART TX line, deserialized;
 // keystrokes serialized back out to its RX line. Byte-level ports only -
@@ -632,6 +633,7 @@ nd120_console_mister #(
 
 	.colour(con_colour),
 	.panel_active(con_panel_active),
+	.dim(con_dim),
 	.pixel(con_pixel),
 	.hsync(con_hs),
 	.vsync(con_vs),
@@ -1071,7 +1073,12 @@ always @(*) begin
 	// (term_panel C_TEXT). Recolour it only where it is console text; on a
 	// panel pixel keep it fixed green so the CPU G lamp stays green while the
 	// console colour is amber/white/cyan (02-SEP-2026, Ronny).
-	3'd1: rgb = con_panel_active ? 24'h00FF00 : s_con_text_rgb;
+	// Low intensity (TDV attribute 2, U55 LOWINT): the text colour at half
+	// brightness, each channel shifted right one bit. RetroCore draws it as
+	// 485E48 against 8FBC8F, about half; the real tube's level is not measured.
+	3'd1: rgb = con_panel_active ? 24'h00FF00
+	          : con_dim ? {1'b0, s_con_text_rgb[23:17], 1'b0, s_con_text_rgb[15:9], 1'b0, s_con_text_rgb[7:1]}
+	          : s_con_text_rgb;
 		3'd2: rgb = 24'h191b19;   // panel fascia
 		3'd3: rgb = 24'hd6d9d2;   // silkscreen
 		3'd4: rgb = 24'hb6c2a4;   // LCD ground

@@ -233,7 +233,7 @@ puts "CPU sources from fpga/mister/files.qip: [llength $cpu] files"
 # the shared terminal core + the UART bridge + the MIPS counter
 set tdir [file join $vroot Terminals rtl]
 set ours {}
-foreach f {vga_timing.v font_rom.v char_ram.v text_screen.v terminal_ctrl.v
+foreach f {vga_timing.v font_rom.v char_ram.v text_screen.v tdv_attr_prom.v terminal_ctrl.v
            terminal_ctrl_tdv.v
            cdc_byte.v byte_fifo.v terminal_top.v ps2_decoder.v
            ps2_ascii_table.v key_vt100.v
