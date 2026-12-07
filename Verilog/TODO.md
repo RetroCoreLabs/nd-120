@@ -164,6 +164,8 @@ then the tb_catalog check) before a single unit test ran.
     THR write): silent the same way with that change taken out. The
     Am9150 change in the same commit cannot be taken out alone (later
     commits rewrote the file), so it is not ruled out.
+  - Not caused by the CPU cache: built with `CACHE=0` (cache compiled
+    out) the run is silent the same way.
   - `test-democore` had the same never-ending run; fixed in 94ea2485 (it
     exits on PASS and has a budget).
 
