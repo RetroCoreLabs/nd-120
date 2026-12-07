@@ -63,33 +63,6 @@ written in commit cd9b94f7.
   before re-recording the golden. Until then the gate stays red, and
   test-full's later gates only run when started by hand.
 
-## OPEN: the runSim console golden gate - INSTRUCTION-B prints nothing after `0!`
-
-The `make test-full` gate "runSim FF console vs golden" runs the console
-script `22/054321`, `22/`, `0!`, `20!` against the C device models and
-compares the console with `runSim/golden/console_ff_golden.log`. The golden
-shows the INSTRUCTION-VERIFY banner and the device IDENT checks after `0!`.
-Measured now:
-- **The program prints nothing after `0!`**, not in 50 million and not in
-  500 million cycles after boot (`ND120_SCRIPT_BUDGET`; the 500M run took
-  22 minutes). The `20!` is never typed, since the CPU never returns to MOPC.
-- **The program is in memory:** examining at the console gives word 20 =
-  045006 and word 22 = 125005 (22 matches the golden's own examine).
-- **Not caused by the bus-termination change:** with that change taken out
-  of the design files the run is silent in the same way.
-- **The gate also never ends:** commit cd9b94f7 made the runner run forever
-  unless `ND120_SCRIPT_BUDGET` or `ND120_MAX_CNT` is set, and the gate sets
-  neither. The golden ends in `[instrumented] cycle budget reached`; the
-  budget it was recorded with is not recorded anywhere (the branch history
-  was squashed into cd9b94f7).
-- **The golden also differs at line 3:** the run now prints the
-  `[ND120] BPUN pre-deposit into RAM: DEBUG.BPUN ...` notice.
-- **Cause: not found.** The golden was right at cd9b94f7; some later commit
-  broke the run after `0!`. Finding it means building older commits.
-- The same hang in `test-democore` is fixed: the run now exits when the
-  democore verdict is PASS (`simDevices/NDCoreCharBackend.cpp`), and the
-  gate gives a cycle budget so a run that never passes ends in FAIL.
-
 ## Azure whole-machine testbenches kept out of the unit registry
 
 `fpga/azure-x930613/sim/nd120_azure_top_tb.v` and
@@ -172,11 +145,27 @@ then the tb_catalog check) before a single unit test ran.
   prints the load lines and `#124002 0!`, then nothing: the
   INSTRUCTION-B banner never comes and the `[instrumented] cycle budget
   reached` stop never fires (ran 37 h at 100% CPU before it was stopped).
-  Not explained. Known differences from the golden recording: the clone has
-  no `FLOPPY.IMG` ("Unable to open file FLOPPY.IMG"; untracked test image),
-  and the log now also shows the `BPUN pre-deposit into RAM: DEBUG.BPUN`
-  line the golden predates. Next step: run the gate from a checkout that
-  has the untracked test images, and compare against the golden again.
+  Not explained. The log now also shows the `BPUN pre-deposit into RAM:
+  DEBUG.BPUN` line the golden predates. Measured since:
+  - The missing `FLOPPY.IMG` is NOT the cause: the main checkout has it and
+    the run is silent the same way.
+  - The program IS in memory: examined at the console, word 20 = 045006 and
+    word 22 = 125005 (22 matches the golden's own examine).
+  - With `ND120_SCRIPT_BUDGET` set the run ends cleanly, and is still silent
+    after `0!` at 50 million and at 500 million cycles after boot. The gate
+    sets no budget, so it never ends; the budget the golden was recorded
+    with is not recorded anywhere (cd9b94f7 squashed the branch history).
+  - Not caused by the bus-termination change (a59fbfdb): silent the same
+    way with that change taken out.
+  - The golden was recorded at cd9b94f7 and the first run seen to fail was
+    after c8cf73af, so the break lies between those two commits. From
+    87c15d1d to c8cf73af the gate did not compile, so nobody ran it then.
+  - Not caused by the dfbf3094 console UART change (TBMT dropped on the
+    THR write): silent the same way with that change taken out. The
+    Am9150 change in the same commit cannot be taken out alone (later
+    commits rewrote the file), so it is not ruled out.
+  - `test-democore` had the same never-ending run; fixed in 94ea2485 (it
+    exits on PASS and has a budget).
 
 ---
 
