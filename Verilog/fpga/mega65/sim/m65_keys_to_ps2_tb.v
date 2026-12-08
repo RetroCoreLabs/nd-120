@@ -204,7 +204,10 @@ module m65_keys_to_ps2_tb;
     tap(K_B);        expect1("B", "shift b after a forced key");
     tap(K_HORZ);     expect1(8'h08, "shift + C64 horizontal = Left");
     tap(K_VERT);     expect1(8'h1C, "shift + C64 vertical = Up");
-    tap(K_F1);       expect1(8'h80 | 8'd52, "shift F1 = F2");
+    // Shift+F1 is PC F2 = the programmable key P2: sends nothing until the host
+    // programs it (owner's PC map 2026-12-07, spec pc-keymap.json; decided again
+    // for this test 2026-12-08). It sent the 4580 F2 marker (80|52) until then.
+    tap(K_F1);       expect_none("shift F1 = PC F2 = P2, sends nothing");
     down[K_LSHIFT] = 1'b0; sweep(); expect_none("left shift up");
     tap(K_A);        expect1("a", "a after shift released");
     tap(K_COLON);    expect1(":", "colon after shift released");
@@ -222,8 +225,10 @@ module m65_keys_to_ps2_tb;
     tap(K_UP);       expect1(8'h1C, "Up key (FS)");
     tap(K_LEFT);     expect1(8'h08, "Left key (BS)");
     tap(K_HOME);     expect1(8'h1D, "CLR/HOME = Home (GS)");
-    tap(K_F1);       expect1(8'h80 | 8'd50, "F1");
-    tap(K_F7);       expect1(8'h80 | 8'd64, "F7");
+    // PC F1 and F7 = the programmable keys P1 and P7: nothing until programmed
+    // (same map as above; they sent the 4580 F1 / F7 markers until 2026-12-07).
+    tap(K_F1);       expect_none("F1 = P1, sends nothing");
+    tap(K_F7);       expect_none("F7 = P7, sends nothing");
     tap(K_HELP);     expect1(8'h80 | 8'd46, "HELP = HJELP");
 
     // --- EXIT (SLUTT, ESC[48_) two ways (04-SEP-2026) ----------------------

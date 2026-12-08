@@ -71,7 +71,9 @@ Still failing, and what is missing for each:
   like A0/C1/E1). Not understood. Case: B-high-DB
 - ESC 6: the 9 S stores ESC 6 a as plain 61/00. The core keeps its ESC 6
   box-drawing set (character bit 7), added 31-AUG-2026 from a live SCONF
-  capture; removing it needs the owner's decision. Case: B-esc-36
+  capture. Under investigation, owner 2026-12-08: nd-120 keeps its box
+  drawing for now while RetroCore checks ESC 6 against the real firmware.
+  Case: B-esc-36
 ### T1.4 - CSI editing functions (19 host cases)
 
 `CSI @` (insert characters), `P` (delete characters), `L` / `M` (insert /
@@ -151,12 +153,8 @@ Cases: B-esc-23-36
 
 Cases: B-csi-6n-r3c7
 
-## T2 - MEGA65 keyboard testbench expects the old F-key map (08-DEC-2026)
+## T2 - MEGA65 keyboard testbench expected the old F-key map - FIXED 08-DEC-2026
 
-`fpga/mega65/sim` `make test-keys` (m65_keys_to_ps2_tb) fails 3 checks: F1,
-Shift+F1 and F7 expect the 4580's F1/F2/F7 codes (B2, B4, C0), and the core
-sends nothing. Cause: commit 57d3bd1e (07-DEC-2026) put the PC F1-F8 on the
-4580's programmable keys P1-P8 (owner's PC map, spec pc-keymap.json), which
-send nothing after power-on. The testbench (last changed 04-SEP-2026) was
-not updated. Which is right for the MEGA65's own F-keys - the PC map or the
-4580 F-keys - is the owner's call; the test stays red until then.
+Owner's decision 2026-12-08: the MEGA65 F-keys follow the decided PC map (PC
+F1-F8 = P1-P8, nothing until programmed), like the other keyboard tests.
+`m65_keys_to_ps2_tb.v` now expects nothing for F1, Shift+F1 and F7.
