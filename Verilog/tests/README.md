@@ -5,7 +5,7 @@
 ```
 cd Verilog
 make test        # every self-checking unit testbench, FAIL-FAST
-make test-full   # adds the heavy system gates (latch-vs-FF golden trace,
+make test-full   # adds the heavy system gates (FF start-up golden trace,
                  # runSim golden console, Tang vtest boot+deposit)
 ```
 

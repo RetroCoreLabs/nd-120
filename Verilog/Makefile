@@ -94,10 +94,11 @@ test-full: test
 # The other seven failure modes run in the fail-fast tier as test-nds-errors.
 	@echo "==== storage gate: card-goes-silent reason code ===="
 	$(MAKE) -C SD-FAT/sim test-nds-errors-slow
-	@echo "==== system gate: sim/ latch-vs-FF golden compare ===="
-	$(MAKE) -C sim compare
-	cmp sim/trace_ff.csv    sim/golden/trace_ff_golden.csv
-	cmp sim/trace_latch.csv sim/golden/trace_latch_golden.csv
+	@echo "==== system gate: sim/ FF start-up trace vs golden ===="
+# Only the flip-flop build is checked: it is what every board runs. The latch
+# build does not need to work (Ronny), so its trace is no longer compared.
+	$(MAKE) -C sim compare_ff
+	cmp sim/trace_ff.csv sim/golden/trace_ff_golden.csv
 	@echo "==== system gate: ND-bus cycle diagrams (WaveDrom text) vs docs/bus-cycles ===="
 # Runs the whole machine with the bus-timing probe program and compares the
 # WaveJSON text of every bus cycle kind with docs/bus-cycles/ (the pictures

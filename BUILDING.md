@@ -115,7 +115,7 @@ make all
 ```bash
 cd Verilog
 make test        # every self-checking unit testbench, fail-fast
-make test-full   # adds the heavy gates: latch-vs-FF golden trace compare,
+make test-full   # adds the heavy gates: FF start-up golden trace compare,
                  # runSim golden console, Tang boot + deposit
 make test-instr  # the INSTRUCTION-B instruction-verification campaign
 ```

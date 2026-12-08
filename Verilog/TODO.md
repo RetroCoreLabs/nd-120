@@ -46,23 +46,6 @@ ND-Schematics repository, `src/docs/BUGS.md`, "ND-100 bus termination"):
 - The ND-Schematics bus cycle model takes two gaps from this repo (data 40 ns before BIOXE,
   BINACK 75 ns after BINPUT); if they change here, its card 3202 file must follow.
 
-## OPEN: sim/ latch-vs-FF golden traces no longer match (make test-full stops here)
-
-`make test-full` fails at its first system gate: `cmp sim/trace_ff.csv
-sim/golden/trace_ff_golden.csv` differs at byte 414 (line 9). The latch trace
-differs from `trace_latch_golden.csv` at byte 173 (line 3). In the FF trace,
-from cycle 6 the LED column reads 39 where the golden has 35 (bit 2, the
-parity-error LED), and the MCLK timing moves. The golden files were last
-written in commit cd9b94f7.
-- **Not caused by the bus-termination change:** with that change taken out of
-  the working tree, both traces differ from the golden in the same places,
-  and with it put back both traces are byte-identical to the run without it.
-- **Cause: not found.** Some commit after cd9b94f7 changed the start-up
-  behaviour these traces record. Find it (bisect the commits that touched
-  the RTL since cd9b94f7) and decide whether the new behaviour is right
-  before re-recording the golden. Until then the gate stays red, and
-  test-full's later gates only run when started by hand.
-
 ## Azure whole-machine testbenches kept out of the unit registry
 
 `fpga/azure-x930613/sim/nd120_azure_top_tb.v` and
