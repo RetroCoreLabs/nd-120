@@ -290,7 +290,6 @@ module nd120_console_mega65 #(
 
       .bell(bell),
       .leds(),
-      .dbg_box_mode(),
       .dbg_saw_esc6()
   );
 

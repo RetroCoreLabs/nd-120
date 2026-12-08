@@ -9,10 +9,8 @@
 //!   - DLE binary cursor addressing, BOTH encodings (raw 0-based and
 //!     SINTRAN's 0x7F+n biased) landing on the SAME cell
 //!   - EOT erase line, EM erase page
-//!   - ESC 6 (NDSS6/Box) sets the graphics-attribute bit on subsequent
-//!     printables, and any other NDSS digit clears it back to plain ASCII -
-//!     found missing and fixed 31-AUG-2026 against a live SCONF capture
-//!     (cell 0x60 printed as a literal backtick instead of a corner)
+//!   - ESC 6 is swallowed and changes nothing (measured on the real 9 S
+//!     firmware); ESC N puts the next character in character set 2
 //!   - THE REAL CAPTURED PED-AT-TYPE-93 STARTUP, byte-exact
 //!     (Verilog/Terminals/docs/SPEC-tdv2200.md / FINDINGS-2026-08-20.md):
 //!     ESC Q, two unmarked mode set/reset lists (incl. mode 62, function
@@ -216,37 +214,30 @@ module terminal_ctrl_tdv_tb;
     send(8'h1D); check(cursor_row == 0 && cursor_col == 0, "GS (home) wrong - real PED confirms bare GS 0x1D");
 
     //------------------------------------------------------------------
-    // 2b. ESC 6 (NDSS6/Box) - the bug found live in SCONF, 31-AUG-2026.
-    // A cell printed while Box is designated must carry the graphics
-    // attribute (RAM bit 12, which text_screen.v uses to select font
-    // page 3); any other NDSS digit must clear it back to plain ASCII.
+    // 2b. ESC 6 - MEASURED on the real 9 S firmware (RetroCore
+    // Tdv2200BoxDrawingTests, spec host-sequences.json B-esc-36): in the
+    // factory set-up ESC 6 is swallowed and the characters after it are
+    // stored plain (ESC 6 a = 61/00). Frame lines come from character
+    // set 2 through ESC N before each character (2b-2 below).
     //------------------------------------------------------------------
-    send(ESC); send("6");                          // NDSS6 - Box
-    send(8'h60);                                     // would-be top-left corner
-    wait_ready;
-    read_cell(cursor_row, 8'd0, s_cell);
-    check(s_cell[7] == 1'b1, "ESC 6 (NDSS6/Box) did not store the character in set 2 (code bit 7)");
-    check(s_cell[6:0] == 7'h60 && s_cell[15:8] == 8'h00, "ESC 6 cell did not store the character code 60 with attribute 00");
-
-    send(ESC); send("1");                           // NDSS1 - Graphics I, not Box
+    send(ESC); send("6");                          // swallowed
     send(8'h60);
     wait_ready;
+    read_cell(cursor_row, 8'd0, s_cell);
+    check(s_cell[15:0] == 16'h0060, "ESC 6 changed the next character - the 9 S stores 60 as plain 60/00");
+
+    send(8'h61);
+    wait_ready;
     read_cell(cursor_row, 8'd1, s_cell);
-    check(s_cell[7] == 1'b0, "ESC 1 did not return to plain ASCII (code bit 7 clear)");
+    check(s_cell[15:0] == 16'h0061, "the character after ESC 6 60 is not plain 61/00");
 
     //------------------------------------------------------------------
-    // 2b-2. SS2 (ESC N) - the REAL box-drawing mechanism PED uses, found
-    // 01-SEP-2026: RetroTerm's own TDVEmulatorBase.cs hardwires G2 to
-    // character set 2 permanently, so ESC N shifts the very NEXT character
-    // only through that set, no lasting mode change. Confirmed live: PED
-    // repeats ESC N per cell.
-    //
-    // Set 2 is the SAME alphabet the ESC 6 Box designation selects (on a
-    // real TDV2200 they are one set - RetroCore maps both to bank 2), so
-    // SS2 and Box share the ONE graphics bit (cell bit 12 -> font page 3).
-    // Set 2 is NOT the DEC alphabet: 0x60 is the horizontal line (DEC: a
-    // diamond), which is why an earlier cut that pointed SS2 at the DEC
-    // page drew PED's frames as diamonds.
+    // 2b-2. SS2 (ESC N) - the box-drawing mechanism PED uses (found
+    // 01-SEP-2026, confirmed live: PED repeats ESC N per cell). ESC N
+    // shifts the very NEXT character only into character set 2 (code
+    // bit 7). Set 2 is NOT the DEC alphabet: E0 is the horizontal line
+    // (DEC: a diamond), which is why an earlier cut that pointed SS2 at
+    // the DEC page drew PED's frames as diamonds.
     //------------------------------------------------------------------
     send(ESC); send("N");                           // SS2 - next char only
     send(8'h60);                                    // graphics cell
@@ -260,23 +251,17 @@ module terminal_ctrl_tdv_tb;
     read_cell(cursor_row, 8'd3, s_cell);
     check(s_cell[7] == 1'b0, "SS2 leaked past one character - it must be single-shift only");
 
-    // SS2 while Box is designated: both set the same bit 12, so the shifted
-    // cell and the following (still Box-designated) cell are both graphics.
-    send(ESC); send("6");                           // NDSS6 - Box again
-    send(ESC); send("N");                           // SS2 on top of it
+    // ESC 6 followed by ESC N: only the ESC N character is in set 2.
+    send(ESC); send("6");
+    send(ESC); send("N");
     send(8'h67);
     wait_ready;
     read_cell(cursor_row, 8'd4, s_cell);
-    check(s_cell[7] == 1'b1, "SS2 under a Box designation did not store set 2");
+    check(s_cell[7:0] == 8'hE7, "ESC 6 ESC N 67 did not store E7");
     send(8'h67);
     wait_ready;
     read_cell(cursor_row, 8'd5, s_cell);
-    check(s_cell[7] == 1'b1, "the Box designation did not survive an SS2 (still set 2)");
-    send(ESC); send("1");                           // back to plain ASCII
-    send(8'h67);
-    wait_ready;
-    read_cell(cursor_row, 8'd6, s_cell);
-    check(s_cell[7] == 1'b0, "ESC 1 after Box did not return to plain ASCII");
+    check(s_cell[7:0] == 8'h67, "the character after ESC 6 ESC N 67 is not plain 67");
 
     //------------------------------------------------------------------
     // 2c. CSI A/B/C/D (cursor moves) and SGR (m) - the real bug, found

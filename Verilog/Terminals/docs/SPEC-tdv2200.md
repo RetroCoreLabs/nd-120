@@ -58,14 +58,25 @@
 >   synthesized the same way page 2's DEC graphics are); every other digit
 >   falls back to plain ASCII. `terminal_ctrl_tdv_tb.v` has the regression
 >   test.
+>   **CORRECTED 2026-12-08 - this item was wrong and has been undone.**
+>   Measured on the real 9 S firmware (RetroCore `Tdv2200BoxDrawingTests`,
+>   spec `host-sequences.json` B-esc-36 / A-esc-36): in the factory set-up
+>   `ESC 6` is swallowed and the next characters are stored plain (`ESC 6 a`
+>   = 61/00); with Extended Control Off the `6` is printed. The real
+>   character ROM (U63, upper half = character set 2, RetroCore
+>   `FontTDV2200.cs`) has the horizontal line at code 60 (E0) and the
+>   top-left corner at 67 (E7), so "0x60 should be a top-left corner" came
+>   from RetroTerm's Box table, not from the terminal. Frame lines come only
+>   from character set 2 through `ESC N`, as in the next item. The ESC 6
+>   switch was removed from `terminal_ctrl_tdv.v`; `tdv_box_page()` is not
+>   in the font ROM.
 > - **PED's box-drawing is SS2 into character set 2 (01-SEP-2026, measured
 >   on the Nexys).** PED draws every frame cell with SS2 (`ESC N <char>`), a
 >   single shift through G2, which on a TDV2200 is permanently **character
 >   set 2** of the terminal's own ROM (confirmed against a live serial trace:
->   repeated `1B 4E` then one data byte per cell). Set 2 is the SAME alphabet
->   the `ESC 6` Box designation selects - on a real TDV2200 they are one set
->   (RetroCore maps both Box and G2 to bank 2) - so both use the ONE graphics
->   bit (cell bit 12 -> font **page 3**). Set 2 is NOT the VT100 DEC Special
+>   repeated `1B 4E` then one data byte per cell). Set 2 is font **page 3**
+>   (since 2026-12-07 selected by character-code bit 7; `ESC 6` does not
+>   reach it - see the correction above). Set 2 is NOT the VT100 DEC Special
 >   Graphics alphabet: it has the horizontal line at `0x60` where DEC has a
 >   diamond, and the corners/tees at `0x61-0x6A`. Page 3's glyphs are the
 >   real ROM's, copied glyph for glyph from RetroCore's dump

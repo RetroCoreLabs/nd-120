@@ -12,12 +12,12 @@ turns its JSON into `sim/tdv_spec/*.vec`; `sim/tdv_spec_keys_tb.v`
 (`make test-tdv-spec-keys`) and `sim/tdv_spec_host_tb.v`
 (`make test-tdv-spec-host`) check every case.
 
-Result on 07-DEC-2026:
+Result on 08-DEC-2026:
 
 | File | Cases | Pass | Fail |
 |---|---|---|---|
 | keys.json (through pc-keymap.json) | 1372 | 1372 | 0 |
-| host-sequences.json | 653 | 587 | 66 |
+| host-sequences.json | 653 | 588 | 65 |
 
 The causes below are what the failure lines show (spec value against core
 value). Where a line says GUESS, the mechanism on the real terminal has not
@@ -46,13 +46,18 @@ rule are read off the spec data, not out of the firmware: why CSI 5;0 m
 keeps blink on, and what 22/24/25/27 do (the core clears 02/04/08/01 - GUESS;
 alone they store nothing, as the spec shows).
 
-### T1.3 - character sets, SO/SI and 8-bit bytes (15 host cases left of 31)
+### T1.3 - character sets, SO/SI and 8-bit bytes (14 host cases left of 31)
 
 Fixed 07-DEC-2026 with the same change (16 cases): ESC A .. ESC L (B-esc-41
 .. 4C: the character's top bits and attribute 40/80/C0; that the choice lasts
 one character is a GUESS - only one character after it is measured), SS2
 (B-esc-4E: bit 7 = character set 2), and with Extended Control On the bytes
 A0-FE printed with bit 7 dropped (B-high-A0, C1, E1).
+
+Fixed 08-DEC-2026 (owner's decision): ESC 6 is swallowed and the next
+characters are stored plain (B-esc-36), as measured on the real firmware;
+the core's own ESC 6 box-drawing switch was removed. Frame lines come from
+character set 2 through ESC N.
 
 Still failing, and what is missing for each:
 
@@ -69,11 +74,6 @@ Still failing, and what is missing for each:
   42 stores A2/40). Not understood. Cases: B-high-9B B-high-9b-43
 - DB with Extended Control On stores 02/40 (the core stores 5B, bit 7 dropped
   like A0/C1/E1). Not understood. Case: B-high-DB
-- ESC 6: the 9 S stores ESC 6 a as plain 61/00. The core keeps its ESC 6
-  box-drawing set (character bit 7), added 31-AUG-2026 from a live SCONF
-  capture. Under investigation, owner 2026-12-08: nd-120 keeps its box
-  drawing for now while RetroCore checks ESC 6 against the real firmware.
-  Case: B-esc-36
 ### T1.4 - CSI editing functions (19 host cases)
 
 `CSI @` (insert characters), `P` (delete characters), `L` / `M` (insert /

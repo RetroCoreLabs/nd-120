@@ -175,9 +175,8 @@ module terminal_top #(
     output wire bell,       //! one pix_clk per BEL received
     output wire [3:0] leds, //! DECLL (CSI Ps q) - the VT100 keyboard lamps L1-L4
 
-    //! Box-charset debug taps (01-SEP-2026, TDV only - tied 0 on VT100,
-    //! which has no NDSS6 concept). See terminal_ctrl_tdv.v's port comment.
-    output wire dbg_box_mode,
+    //! Debug tap (TDV only - tied 0 on VT100): ESC 6 has been received at
+    //! least once. See terminal_ctrl_tdv.v's port comment.
     output wire dbg_saw_esc6
 );
 
@@ -272,7 +271,6 @@ module terminal_top #(
   // the caller's ROWS, 24 vs 25) differs, so this is the one place that
   // needs to know which one exists.
 `ifdef ND120_TERMINAL_VT100
-  assign dbg_box_mode  = 1'b0;
   assign dbg_saw_esc6  = 1'b0;
   terminal_ctrl #(
       .COLS  (COLS),
@@ -285,7 +283,6 @@ module terminal_top #(
       .ROWS  (ROWS),
       .AWIDTH(AWIDTH)
   ) CTRL (
-      .dbg_box_mode(dbg_box_mode),
       .dbg_saw_esc6(dbg_saw_esc6),
 `endif
       .clk  (pix_clk),

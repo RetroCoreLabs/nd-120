@@ -115,15 +115,12 @@ module terminal_ctrl_tdv #(
     output reg  bell,  //! one pix_clk per BEL received (to terminal_top.bell)
     output reg  [3:0] leds,  //! DECLL (CSI Ps q) - the VT100 keyboard lamps L1-L4 (to terminal_top.leds)
 
-    //! Box-charset debug taps (01-SEP-2026): live s_g0_gfx state, and a
-    //! STICKY latch set the first time ESC 6 (NDSS6/Box) is ever received
-    //! and never cleared by anything but rst_n - directly answers "has
-    //! SINTRAN ever sent the box designation at all" without racing a
-    //! live snapshot against a designation that toggles back off.
-    output wire dbg_box_mode,
+    //! Debug tap: a STICKY latch set the first time ESC 6 is ever received
+    //! and never cleared by anything but rst_n - answers "has the host
+    //! ever sent ESC 6 at all". ESC 6 itself changes nothing on screen
+    //! (see the ESC digit case).
     output reg  dbg_saw_esc6
 );
-  assign dbg_box_mode = s_g0_gfx;
 
   //! An erased cell: character 00, attribute 00 - what the real 9 S stores
   //! (spec host-sequences.json clearedScreen, measured on its firmware).
@@ -189,16 +186,11 @@ module terminal_ctrl_tdv #(
   reg [1:0] s_lset_code;  //! the character code's new bits 7:6
   reg [1:0] s_lset_attr;  //! the attribute's bits 7:6 (01 = 40, 10 = 80, 11 = C0)
   reg s_shift;    //! SO/SI: 0 = G0 active, 1 = G1 active
-  reg s_g0_gfx;   //! G0 designated NDSS6/Box (ESC 6) - cell bit 12, font
-                  //! page 3 (TDV2200 character set 2). SCONF draws with it
-                  //! (live capture 31-AUG-2026). A locking designation.
-  reg s_g1_gfx;   //! G1's own designation - never set (no NDSS G1 form
-                  //! implemented yet), so G1 always reads as plain ASCII
 
   //! SS2 (ESC N) - single-shift the NEXT character only through the
-  //! TDV2200's CHARACTER SET 2 (cell bit 12, font page 3 - the SAME set the
-  //! ESC 6 Box designation selects; on a real TDV2200 they are one alphabet,
-  //! and RetroCore maps both to bank 2). This is the mechanism PED's
+  //! TDV2200's CHARACTER SET 2 (code bit 7, U63's upper half, frame lines
+  //! at E0..EA). ESC 6 does NOT reach this set - measured on the real 9 S
+  //! firmware (B-esc-36). This is the mechanism PED's
   //! box-drawing (frame/fullbar in PLANC-SCREEN-H, per NDInsight's
   //! VTM-TERMINAL-INTERFACES.md) actually uses: RetroTerm's own
   //! TDVEmulatorBase.cs hardwires G2 to set 2 PERMANENTLY (no designation
@@ -432,14 +424,10 @@ module terminal_ctrl_tdv #(
       //   - SS2 (ESC N): character set 2 = bit 7 set, for exactly THIS
       //     character (spec B-esc-4E: ESC N a stores E1/00);
       //   - ESC A .. ESC L: the top two bits replaced (s_lset_code);
-      //   - the invoked set being NDSS6/Box (ESC 6, s_g0_gfx / s_g1_gfx, a
-      //     locking designation): bit 7 set, as set 2. NOTE: the spec shows
-      //     the real 9 S storing ESC 6 a as plain 61/00 (B-esc-36); this
-      //     core keeps its ESC 6 box drawing until the owner decides
-      //     (BUGS.md T1.3).
+      //   - otherwise the character as received (ESC 6 does not change it:
+      //     spec B-esc-36, ESC 6 a stores plain 61/00).
       code = s_ss2_armed  ? (ch | 8'h80)
            : s_lset_armed ? {s_lset_code, 1'b0, ch[4:0]}  // 'a' 61 -> 41/81/C1/01: bit 5 cleared too (only 'a' measured)
-           : (s_shift ? s_g1_gfx : s_g0_gfx) ? (ch | 8'h80)
            : ch;
       // The attribute: the SGR code in bits 3-0; bits 7-6 from ESC A .. L;
       // 40 for the Extended Control Off ESC pairs.
@@ -467,8 +455,6 @@ module terminal_ctrl_tdv #(
       s_lset_code  <= 2'b00;
       s_lset_attr  <= 2'b00;
       s_shift      <= 1'b0;
-      s_g0_gfx     <= 1'b0;
-      s_g1_gfx     <= 1'b0;
       s_ss2_armed  <= 1'b0;
       s_pending    <= 1'b0;
       leds         <= 4'b0000;
@@ -918,17 +904,14 @@ module terminal_ctrl_tdv #(
                       reset_modes;
                       start_clear(8'd0, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
                     end
-                    // NDSS1-9: bare "ESC <digit>" character-set designation
-                    // (Verilog/Terminals/docs/SPEC-tdv2200.md) - NOT VT100's
-                    // three-byte "ESC ( <final>". Only NDSS6 (Box) actually
-                    // renders differently (font page 3, confirmed against a
-                    // live SCONF capture 31-AUG-2026: cell 0x60 printed as a
-                    // literal backtick instead of a top-left corner before
-                    // this was implemented). Any other designation - incl.
-                    // "1" back to plain ASCII - falls back to page 0, same
-                    // conservative choice as an unimplemented VT100 charset.
+                    // ESC <digit>: swallowed, the characters after it are
+                    // stored plain. MEASURED on the real 9 S firmware
+                    // (RetroCore Tdv2200BoxDrawingTests, spec
+                    // host-sequences.json B-esc-36 / A-esc-36): in the
+                    // factory set-up ESC 6 changes nothing; the frame
+                    // lines come from character set 2 through ESC N
+                    // (below), one character at a time.
                     "1", "2", "3", "4", "5", "6", "7", "8", "9": begin
-                      s_g0_gfx <= (byte_data == "6");
                       if (byte_data == "6") dbg_saw_esc6 <= 1'b1;
                     end
                     // SS2 (ESC N): single-shift the NEXT character only

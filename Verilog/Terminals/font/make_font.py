@@ -321,6 +321,17 @@ def dec_graphics_page(page0, glyph_for):
 # cross-checked byte for byte against the SCONF screen capture: 0x60/'`' sat
 # where a top-left corner belongs, 0x67/'g' where a light up+horizontal tee
 # belongs, 0x6A/'j' where a vertical bar belongs - all three match exactly).
+#
+# CORRECTED 2026-12-08: this page is NOT built into the font ROM (main()
+# uses tdv_set2_page() for page 3) and its mapping is not the terminal's.
+# The real character ROM (U63, upper half = character set 2, dumped in
+# RetroCore's FontTDV2200.cs, copied to tdv2200_set2.py) has the HORIZONTAL
+# line at 0x60 (E0) and the top-left corner at 0x67 (E7) - see
+# tdv_set2_page(). And the real 9 S firmware does not switch sets on ESC 6
+# at all: ESC 6 a stores plain 61/00 (spec host-sequences.json B-esc-36,
+# RetroCore Tdv2200BoxDrawingTests). Frame lines come only from set 2
+# through ESC N. The SCONF reading above was a mismatch against RetroTerm's
+# table, not against the terminal.
 # Light box-drawing reuses the same one-pixel-stroke primitives as the DEC
 # Special Graphics page; heavy is a 3-pixel stroke, double is two parallel
 # 1-pixel strokes 3 pixels apart - both are geometry, synthesized the same
@@ -452,9 +463,9 @@ def tdv_box_page(page0):
 # ESC N per cell (live capture, 01-SEP-2026). It is a THIRD line-drawing
 # alphabet, different from both pages above:
 #
-# It is page 3, selected by BOTH the ESC 6 (Box) designation and SS2 (ESC N):
-# on a real TDV2200 those are one alphabet (RetroCore maps both to bank 2), so
-# they share one page and the ROM stays at four pages / 8192 bytes.
+# It is page 3, selected by code bit 7 (SS2, ESC N, sets it for one
+# character). ESC 6 does not select it: measured on the real 9 S firmware,
+# ESC 6 changes nothing (spec B-esc-36, 2026-12-08).
 #
 #   code  set 2 (this page)   DEC page 2
 #   0x60  horizontal line     diamond
@@ -477,8 +488,7 @@ def tdv_box_page(page0):
 # draws them 14 rows tall (the real terminal's cell is shorter than ours), so
 # copied verbatim a vertical line would show a two-pixel gap at every cell
 # boundary. They are synthesized here instead with the same one-pixel strokes
-# page 3 uses (column 4, row 8, full cell height), so lines meet edge to edge
-# and the ESC 6 and SS2 frames look alike on one screen.
+# (column 4, full cell height), so lines meet edge to edge.
 # ---------------------------------------------------------------------------
 
 def tdv_set2_page():
