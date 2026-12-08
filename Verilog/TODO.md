@@ -138,37 +138,6 @@ then the tb_catalog check) before a single unit test ran.
   area's end inside RUN's level loop, not the end of RUN. No error count was
   recorded, no log committed, and RUN is in no gate.
 
-- [ ] OPEN - the `test-full` runSim golden console gate (Verilog/Makefile,
-  "runSim FF console vs golden") does not pass. Until commit c8cf73a it did
-  not even compile (`PINMISSING BAUD_9600` at ND120_TOP.v - the input was
-  never tied in the sim top). With that fixed, a run in a clean clone
-  prints the load lines and `#124002 0!`, then nothing: the
-  INSTRUCTION-B banner never comes and the `[instrumented] cycle budget
-  reached` stop never fires (ran 37 h at 100% CPU before it was stopped).
-  Not explained. The log now also shows the `BPUN pre-deposit into RAM:
-  DEBUG.BPUN` line the golden predates. Measured since:
-  - The missing `FLOPPY.IMG` is NOT the cause: the main checkout has it and
-    the run is silent the same way.
-  - The program IS in memory: examined at the console, word 20 = 045006 and
-    word 22 = 125005 (22 matches the golden's own examine).
-  - With `ND120_SCRIPT_BUDGET` set the run ends cleanly, and is still silent
-    after `0!` at 50 million and at 500 million cycles after boot. The gate
-    sets no budget, so it never ends; the budget the golden was recorded
-    with is not recorded anywhere (cd9b94f7 squashed the branch history).
-  - Not caused by the bus-termination change (a59fbfdb): silent the same
-    way with that change taken out.
-  - The golden was recorded at cd9b94f7 and the first run seen to fail was
-    after c8cf73af, so the break lies between those two commits. From
-    87c15d1d to c8cf73af the gate did not compile, so nobody ran it then.
-  - Not caused by the dfbf3094 console UART change (TBMT dropped on the
-    THR write): silent the same way with that change taken out. The
-    Am9150 change in the same commit cannot be taken out alone (later
-    commits rewrote the file), so it is not ruled out.
-  - Not caused by the CPU cache: built with `CACHE=0` (cache compiled
-    out) the run is silent the same way.
-  - `test-democore` had the same never-ending run; fixed in 94ea2485 (it
-    exits on PASS and has a budget).
-
 ---
 
 ## Hidden bugs found by reading the code (not yet shown to bite)

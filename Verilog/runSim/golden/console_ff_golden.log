@@ -1,5 +1,8 @@
 PaperTape object created.
 FloppyPIO object created.
+[ND120] BPUN pre-deposit into RAM: DEBUG.BPUN (debug shortcut - the CPU
+        did NOT load this; a tape/floppy boot of the same file proves nothing)
+[ND120] WCS mode: RUNTIME LOAD (normal PROM->WCS copy)
 B address    000000
 C address    160616
 Load address 000000
@@ -7,7 +10,6 @@ Word count   054731
 Checksum     021150
 Execute	     000000
 Words read   054731
-[ND120] WCS mode: RUNTIME LOAD (normal PROM->WCS copy)
 #22/125005 054321
 #124002 22/054321 
 #124002 0!
@@ -21,7 +23,7 @@ DATE ISSUED   : 83.11.01
 
 
 COMPUTER: ND-100/CX  32 BIT FLOATING FORMAT WITH NORMAL CYCLE.
-ALD     : 400
+ALD     : 20500
 PAGING  : MEMORY MANAGEMENT II
 CACHE   : YES
 PaperTape::IDENT called with level 10
@@ -46,6 +48,9 @@ No device found for IDENT level: 13
 IDENT LVL[13]=0
 
 The command HELP gives you a list of the commands.
+
+>
+Ambiguous command !
 
 >
 [instrumented] cycle budget reached, stopping

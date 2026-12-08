@@ -115,7 +115,10 @@ test-full: test
 # SD stack, but this golden was recorded against the C device models, so this
 # gate opts into them on purpose (until the golden is re-recorded on Verilog).
 	$(MAKE) -C runSim compile USE_LATCHES=0 VERILOG_TAPE=0 EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_GOLDEN -DDEBUG_INTERRUPT" >/dev/null
-	cd runSim && ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_console_check.log 2>&1; \
+# ND120_SCRIPT_BUDGET: the runner runs forever after boot unless given a
+# budget. 50M cycles after boot ends the run at INSTRUCTION-B's own ">"
+# prompt, after it has answered the script's "20!".
+	cd runSim && ND120_SCRIPT_BUDGET=50000000 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_console_check.log 2>&1; \
 	  cmp /tmp/nd120_console_check.log golden/console_ff_golden.log
 	@echo "==== system gate: Tang vtest (boot + deposit + readback) ===="
 	$(MAKE) -C fpga/tang-nano-20k/sim vtest

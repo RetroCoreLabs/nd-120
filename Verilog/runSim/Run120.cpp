@@ -601,7 +601,8 @@ int main(int argc, char **argv)
 		printf("[ND120] BPUN pre-deposit into RAM: %s (debug shortcut - the CPU\n"
 		       "        did NOT load this; a tape/floppy boot of the same file proves nothing)\n",
 		       filename);
-		loadfile(filename, 0, &ram_low[0], &ram_low_9[0], &ram_high[0], &ram_high_9[0]);
+		// The deposit itself happens in the main loop, right AFTER the first
+		// eval - see "pre-deposit after the first eval" there.
 	} else if (floppy_mounted) {
 		printf("[ND120] no BPUN pre-deposit: RAM starts empty, '1560&' must load the\n"
 		       "        program off the diskette itself (%s)\n",
@@ -698,6 +699,18 @@ int main(int argc, char **argv)
 		}
 
 		top->eval();
+
+		// Pre-deposit after the first eval. The first eval is the simulated
+		// power-on: every signal leaves Verilator's all-zero start state, and
+		// MEM_RAM_49_SIM stores on posedge(CAS & BANKx) with MWRITE50_n still
+		// 0, so that eval writes data 0 into bank-0 word 0. Measured with
+		// ND120_WATCH_ADDR=0: 125025 (INSTRUCTION-B's JMP I *+25) before it,
+		// 000000 after it - the program then fell into its 1..24 self-check
+		// loop and printed nothing after 0!. A real machine has random RAM at
+		// power-on and the program is loaded after it, so the shortcut
+		// deposits after the power-on eval, as an operator would.
+		if (cnt == 1 && filename != NULL)
+			loadfile(filename, 0, &ram_low[0], &ram_low_9[0], &ram_high[0], &ram_high_9[0]);
 		top->sysclk = !top->sysclk;
 
 		proccess_bif_signal(top);
@@ -1021,8 +1034,8 @@ int main(int argc, char **argv)
 				if (it_on)
 				{
 					auto rp = top->rootp;
-					unsigned it_p = (((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_8_15__DOT__reg8bit & 0xFFu) << 8)
-					              | ((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_7_0__DOT__reg8bit & 0xFFu);
+					unsigned it_p = ~((((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_8_15__DOT__reg8bit & 0xFFu) << 8)
+					              | ((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_7_0__DOT__reg8bit & 0xFFu)) & 0xFFFFu;   // latches hold ~P, see the [live] probe
 					unsigned it_a = (unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__A_REG_5__DOT__regFF & 0xFFFFu;
 					unsigned it_csa = (unsigned)top->CSA_12_0;
 					// PIL = STS bits 11..8 (sx_pil_3_0_out is folded in this
@@ -1250,6 +1263,31 @@ int main(int argc, char **argv)
 			// loop", "waiting at a prompt" and "running a long job" apart
 			// without a rebuild. Written 29-AUG-2026 when CACHE-1X0-A00 sat
 			// at its "Initialize memory : >" prompt ignoring every keystroke.
+			//
+			// RAM word watch (ND120_WATCH_ADDR=<octal word address>, run-time):
+			// prints the cycle, CSA and P every time that word of the sim RAM
+			// changes value - who overwrote a pre-deposited word, and when.
+			// Reads the same ram_low/ram_high arrays the BPUN pre-deposit fills.
+			{
+				static long wa_addr = -2;
+				static int wa_last = -1;
+				if (wa_addr == -2) { const char *e = getenv("ND120_WATCH_ADDR"); wa_addr = e ? strtol(e, nullptr, 8) : -1; }
+				if (wa_addr >= 0)
+				{
+					int w = ((int)ram_high[wa_addr] << 8) | (int)ram_low[wa_addr];
+					if (w != wa_last)
+					{
+						auto rp = top->rootp;
+						unsigned wp = ~((((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_8_15__DOT__reg8bit & 0xFFu) << 8)
+						           | ((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_7_0__DOT__reg8bit & 0xFFu)) & 0xFFFFu;
+						printf("[watch] cnt=%d word %06lo: %06o -> %06o  csa=%05o P=%06o\n",
+						       cnt, wa_addr, wa_last < 0 ? 0 : (unsigned)wa_last, (unsigned)w,
+						       (unsigned)top->CSA_12_0, wp);
+						fflush(stdout);
+						wa_last = w;
+					}
+				}
+			}
 			{
 				static long lv_every = -1, lv_next = 0;
 				static unsigned lv_pmin = 0xFFFFu, lv_pmax = 0, lv_pchg = 0, lv_plast = 0xFFFFFFFFu;
@@ -1260,8 +1298,11 @@ int main(int argc, char **argv)
 					// the two latched halves of P survive a build without
 					// --public-flat-rw (the flat s_reg2_p_15_0 alias does not, and
 					// --public-flat-rw makes the whole sim ~4x slower)
-					unsigned p = (((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_8_15__DOT__reg8bit & 0xFFu) << 8)
-					           | ((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_7_0__DOT__reg8bit & 0xFFu);
+					// The latches are fed the INVERTED P bits (CGA_WRF_RBLOCK_PREG.v:
+					// .A(s_ip0_n) ... - P itself is the QN side), so reg8bit holds ~P.
+					// Printing it raw showed a loop at 0..25 as 177752..177777.
+					unsigned p = ~((((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_8_15__DOT__reg8bit & 0xFFu) << 8)
+					           | ((unsigned)rp->ND120_TOP__DOT__CORE__DOT__CPU_BOARD__DOT__CPU__DOT__PROC__DOT__CGA__DOT__DELILAH__DOT__WRF__DOT__RBLOCK__DOT__P_REG_2__DOT__L_PR_7_0__DOT__reg8bit & 0xFFu)) & 0xFFFFu;
 					if (p != lv_plast) { lv_pchg++; lv_plast = p; }
 					if (p < lv_pmin) lv_pmin = p;
 					if (p > lv_pmax) lv_pmax = p;
