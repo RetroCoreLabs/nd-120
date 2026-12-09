@@ -161,7 +161,10 @@ module terminal_ctrl_tdv #(
   reg       s_priv;
   reg       s_ign;
   reg [7:0] s_escint;
-  reg [4:0] s_dle_row;  //! latched between P_DLE1 and P_DLE2
+  reg [6:0] s_dle_row;  //! latched between P_DLE1 and P_DLE2 (bit 7 dropped, 9 S U93)
+  //! A CSI parameter went over 255: the 9 S drops the whole sequence when
+  //! the final arrives (9 S U93 28A6; parameters are one byte each).
+  reg       s_ovf;
 
   //--------------------------------------------------------------------------
   // Terminal modes and rendition state - the subset TDV mode actually uses.
@@ -301,6 +304,17 @@ module terminal_ctrl_tdv #(
     begin
       wide = {4'd0, cur} * 12'd10 + {8'd0, digit[3:0]};
       dig_acc = (wide > 12'd255) ? 8'd255 : wide[7:0];
+    end
+  endfunction
+
+  //! True when one more digit takes a CSI parameter over 255.
+  function automatic par_over;
+    input [7:0] cur;
+    input [7:0] digit;
+    reg [11:0] wide;
+    begin
+      wide = {4'd0, cur} * 12'd10 + {8'd0, digit[3:0]};
+      par_over = (wide > 12'd255);
     end
   endfunction
 
@@ -486,10 +500,13 @@ module terminal_ctrl_tdv #(
         "B": begin s_pending<=1'b0; s_ap_kind<=AP_CUD; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
         "C": begin s_pending<=1'b0; s_ap_kind<=AP_CUF; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
         "D": begin s_pending<=1'b0; s_ap_kind<=AP_CUB; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
-        "G": begin s_pending<=1'b0; s_ap_kind<=AP_CHA; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
-        "d": begin s_pending<=1'b0; s_ap_kind<=AP_VPA; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
+        // G (CHA), d (VPA) and f (HVP) do nothing on the 9 S: final G's slot
+        // in the table at 9 S U93 34B0 is 28B5 (nothing), and of the
+        // lower-case finals only g n h l m i are handled (9 S U93 350D).
+        // Spec B-csi-47, B-csi-64, B-csi-66, B-cup-12-40f. AP_CHA/AP_VPA
+        // stay in ST_APPLY but nothing starts them any more.
 
-        "H", "f": begin
+        "H": begin
           s_pending  <= 1'b0;
           s_ap_kind  <= AP_CUP;
           s_ap_phase <= 1'b0;
@@ -605,7 +622,8 @@ module terminal_ctrl_tdv #(
       s_priv    <= 1'b0;
       s_ign     <= 1'b0;
       s_escint  <= 8'd0;
-      s_dle_row <= 5'd0;
+      s_dle_row <= 7'd0;
+      s_ovf     <= 1'b0;
       s_par[0]  <= 8'd0; s_par[1] <= 8'd0; s_par[2] <= 8'd0; s_par[3] <= 8'd0;
       s_cp_dst  <= 8'd0; s_cp_col <= 8'd0; s_cp_down <= 1'b0;
       s_ap_kind <= AP_CUP; s_ap_phase <= 1'b0; s_ap_idx <= 3'd0;
@@ -665,34 +683,52 @@ module terminal_ctrl_tdv #(
 
           if (s_ap_kind != AP_SGR) begin
             if (!s_ap_phase) begin
-              s_ap_row_q <= par_or(s_par[0], 8'd1);
-              s_ap_col_q <= par_or(s_par[1], 8'd1);
+              if (s_ap_kind == AP_CUP) begin
+                // CUP (9 S U93 3623) takes the LAST parameter as the column
+                // and the one before it as the row (row 1 when there is
+                // none): CSI 5 H = row 1, column 5. No parameter, or a last
+                // parameter of 0, homes. Both held from 1 here.
+                if (s_npar == 3'd0 || s_par[s_npar[1:0] - 2'd1] == 8'd0) begin
+                  s_ap_row_q <= 8'd1;
+                  s_ap_col_q <= 8'd1;
+                end else begin
+                  s_ap_col_q <= s_par[s_npar[1:0] - 2'd1];
+                  s_ap_row_q <= (s_npar >= 3'd2) ? s_par[s_npar[1:0] - 2'd2] : 8'd1;
+                end
+              end else begin
+                s_ap_row_q <= par_or(s_par[0], 8'd1);
+                s_ap_col_q <= par_or(s_par[1], 8'd1);
+              end
               s_ap_phase <= 1'b1;
             end else begin
               s_state <= ST_RUN;
+              // Every move goes through 9 S U93 2442: it moves only to row
+              // 1-25 and column 1-80, otherwise the cursor does not move at
+              // all - no clamping to the edge (the core clamped until
+              // 09-DEC-2026). cursor_row/col here are from 0.
               case (s_ap_kind)
                 AP_CUP: begin
-                  cursor_row <= (s_ap_row_q == 8'd0) ? 8'd0
-                              : (s_ap_row_q >= ROWS) ? (ROWS[7:0] - 8'd1)
-                              : (s_ap_row_q - 8'd1);
-                  cursor_col <= (s_ap_col_q == 8'd0) ? 8'd0
-                              : (s_ap_col_q >= COLS) ? (COLS[7:0] - 8'd1)
-                              : (s_ap_col_q - 8'd1);
+                  if (s_ap_row_q != 8'd0 && s_ap_row_q <= ROWS &&
+                      s_ap_col_q != 8'd0 && s_ap_col_q <= COLS) begin
+                    cursor_row <= s_ap_row_q - 8'd1;
+                    cursor_col <= s_ap_col_q - 8'd1;
+                  end
                 end
-                AP_CUU: cursor_row <=
-                    ({1'b0, cursor_row} > {1'b0, s_ap_row_q})
-                    ? (cursor_row - s_ap_row_q) : 8'd0;
+                // CUU/CUD (9 S U93 35D3/35E8) refuse a count of 25 or more,
+                // CUF/CUB (35FB/360E) 80 or more; a smaller count that
+                // would leave the screen is refused by 2442.
+                AP_CUU: if (s_ap_row_q < 8'd25 && s_ap_row_q <= cursor_row)
+                  cursor_row <= cursor_row - s_ap_row_q;
                 AP_CUD: begin
                   ap_sum = {1'b0, cursor_row} + {1'b0, s_ap_row_q};
-                  cursor_row <= (ap_sum < ROWS) ? ap_sum[7:0] : (ROWS[7:0] - 8'd1);
+                  if (s_ap_row_q < 8'd25 && ap_sum < ROWS) cursor_row <= ap_sum[7:0];
                 end
                 AP_CUF: begin
                   ap_sum = {1'b0, cursor_col} + {1'b0, s_ap_row_q};
-                  cursor_col <= (ap_sum < COLS - 1) ? ap_sum[7:0] : (COLS[7:0] - 8'd1);
+                  if (s_ap_row_q < 8'd80 && ap_sum < COLS) cursor_col <= ap_sum[7:0];
                 end
-                AP_CUB: cursor_col <=
-                    ({1'b0, cursor_col} > {1'b0, s_ap_row_q})
-                    ? (cursor_col - s_ap_row_q) : 8'd0;
+                AP_CUB: if (s_ap_row_q < 8'd80 && s_ap_row_q <= cursor_col)
+                  cursor_col <= cursor_col - s_ap_row_q;
                 AP_CHA: cursor_col <=
                     (s_ap_row_q <= COLS) ? (s_ap_row_q - 8'd1) : (COLS[7:0] - 8'd1);
                 AP_VPA: cursor_row <=
@@ -748,7 +784,12 @@ module terminal_ctrl_tdv #(
             // being caught here first).
             //--------------------------------------------------------------
             if (p_state == P_DLE1) begin
-              s_dle_row <= byte_data[4:0];
+              // Bit 7 of the row and column bytes is dropped (DLE 83 82 =
+              // DLE 03 02); a row or column out of range after that is
+              // ignored, no masking to 5 bits and no clamping (9 S U93,
+              // research notes 2026-12-09). The row used to be masked to
+              // 5 bits, which moved the cursor for DLE 20 20 / 40 40.
+              s_dle_row <= byte_data[6:0];
               p_state   <= P_DLE2;
             end else if (p_state == P_DLE2) begin
               p_state    <= P_GROUND;
@@ -757,8 +798,8 @@ module terminal_ctrl_tdv #(
               // masking): the WHOLE command is ignored and the cursor stays.
               // MEASURED on the 9 S firmware, 2026-12-06 (row 1F, column 60).
               // It used to clamp to the last row/column instead.
-              if (s_dle_row < ROWS[4:0] && byte_data[6:0] < COLS[6:0]) begin
-                cursor_row <= {3'b000, s_dle_row};
+              if (s_dle_row < ROWS[6:0] && byte_data[6:0] < COLS[6:0]) begin
+                cursor_row <= {1'b0, s_dle_row};
                 cursor_col <= {1'b0, byte_data[6:0]};
               end
             end else if (p_state == P_DCS) begin
@@ -829,6 +870,7 @@ module terminal_ctrl_tdv #(
                   s_ign   <= 1'b0;
                   s_par[0] <= 8'd0; s_par[1] <= 8'd0;
                   s_par[2] <= 8'd0; s_par[3] <= 8'd0;
+                  s_ovf   <= 1'b0;
                 end
                 8'h1C: begin s_pending <= 1'b0; do_up_stop; end          // FS cursor up, no roll on row 0 (MEASURED)
                 8'h1D: begin                                             // GS cursor home
@@ -957,6 +999,12 @@ module terminal_ctrl_tdv #(
                 //--------------------------------------------------------
                 P_CSI: begin
                   if (byte_data >= "0" && byte_data <= "9") begin
+                    // Over 255 marks the sequence to be dropped (9 S U93 28A6).
+                    if (s_npar <= 3'd1) begin
+                      if (par_over(s_par[0], byte_data)) s_ovf <= 1'b1;
+                    end else if (s_npar <= 3'd4) begin
+                      if (par_over(s_par[s_npar[1:0] - 2'd1], byte_data)) s_ovf <= 1'b1;
+                    end
                     if (s_npar == 3'd0) begin
                       s_npar   <= 3'd1;
                       s_par[0] <= dig_acc(s_par[0], byte_data);
@@ -974,7 +1022,7 @@ module terminal_ctrl_tdv #(
                     s_ign <= 1'b1;
                   end else if (byte_data >= 8'h40 && byte_data <= 8'h7E) begin
                     p_state <= P_GROUND;
-                    if (!s_ign) dispatch_csi(byte_data);
+                    if (!s_ign && !s_ovf) dispatch_csi(byte_data);
                   end else begin
                     p_state <= P_GROUND;
                   end

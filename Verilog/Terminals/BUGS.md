@@ -12,12 +12,14 @@ turns its JSON into `sim/tdv_spec/*.vec`; `sim/tdv_spec_keys_tb.v`
 (`make test-tdv-spec-keys`) and `sim/tdv_spec_host_tb.v`
 (`make test-tdv-spec-host`) check every case.
 
-Result on 08-DEC-2026:
+Result on 09-DEC-2026:
 
 | File | Cases | Pass | Fail |
 |---|---|---|---|
 | keys.json (through pc-keymap.json) | 1372 | 1372 | 0 |
-| host-sequences.json | 653 | 588 | 65 |
+| host-sequences.json | 653 | 609 | 44 |
+
+(08-DEC-2026: host-sequences 588 pass, 65 fail.)
 
 The causes below are what the failure lines show (spec value against core
 value). Where a line says GUESS, the mechanism on the real terminal has not
@@ -74,36 +76,47 @@ Still failing, and what is missing for each:
   42 stores A2/40). Not understood. Cases: B-high-9B B-high-9b-43
 - DB with Extended Control On stores 02/40 (the core stores 5B, bit 7 dropped
   like A0/C1/E1). Not understood. Case: B-high-DB
-### T1.4 - CSI editing functions (19 host cases)
+### T1.4 - CSI editing functions (12 host cases left of 19)
 
-`CSI @` (insert characters), `P` (delete characters), `L` / `M` (insert /
-delete lines), `X` (erase characters), `Z` (tab back) and `i` are not in the
-core, and `CSI n A`, `G`, `H`, `d`, `f` with the spec's parameters land on
-other cells than the 9 S. (GUESS: part of the second group may be the
-out-of-range rule of T1.6, not the function itself.)
+Fixed 09-DEC-2026 (7 cases), from the 9 S firmware U93 (research notes
+2026-12-09 in RetroCore's tdv2200-9s-hardware-facts.md, checked byte by byte
+by a second session): finals 40-5F go through the table at 9 S U93 34B0, and
+G's slot there is 28B5 (nothing); of the lower-case finals only g n h l m i
+are handled (350D), so `CSI d` and `CSI f` do nothing either. CUP takes the
+last parameter as the column (T1.6). `CSI 2 A` from row 2 is refused (T1.6).
+Cases now green: B-csi-2-41 B-csi-47 B-csi-2-47 B-csi-2-48 B-csi-64 B-csi-66
+B-csi-2-66.
 
-Cases: B-csi-2-40 B-csi-2-41 B-csi-2-47 B-csi-2-48 B-csi-2-4C B-csi-2-4D
-B-csi-2-50 B-csi-2-58 B-csi-2-5A B-csi-2-66 B-csi-40 B-csi-47 B-csi-4C
-B-csi-4D B-csi-50 B-csi-5A B-csi-64 B-csi-66 B-csi-69
+Still failing: `CSI @` (insert characters, 9 S U93 3895), `P` (delete
+characters, 389A), `L` / `M` (insert / delete lines, 3901 / 3906), `X`
+(erase characters, 363E), `Z` (tab back, 3A11) and `i` (3BAC) are not in the
+core. Their routines have not been read yet; the entry addresses are read from
+the table at 34B0 and the compare chain at 350D.
 
-### T1.5 - DLE with an out-of-range address (6 host cases)
+Cases: B-csi-2-40 B-csi-2-4C B-csi-2-4D B-csi-2-50 B-csi-2-58 B-csi-2-5A
+B-csi-40 B-csi-4C B-csi-4D B-csi-50 B-csi-5A B-csi-69
 
-The 9 S leaves the cursor where it is for `DLE 20 20`, `DLE 25 2A` and
-`DLE 40 40`; the core masks the bytes to 5 and 7 bits and moves the cursor
-(to 0,32 / 5,42 / 0,64).
+### T1.5 - DLE with an out-of-range address - FIXED 09-DEC-2026
 
-Cases: A-dle-2020 A-dle-252A A-dle-4040 B-dle-2020 B-dle-252A B-dle-4040
+The 9 S drops bit 7 of the row and column bytes and ignores an address out
+of range (9 S U93, research notes 2026-12-09). The core masked the row to 5
+bits, so `DLE 20 20` and `DLE 40 40` moved the cursor to row 0. It now keeps
+7 bits of each. All 6 cases pass (A/B-dle-2020, -252A, -4040).
 
-### T1.6 - cursor addressing and moves out of range (8 host cases)
+### T1.6 - cursor addressing and moves out of range - FIXED 09-DEC-2026
 
-The 9 S ignores `CSI 26;1 H`, `CSI 1;81 H`, `CSI 99;99 H`, `CSI 30 B` from
-row 10 and `CSI 90 C` from column 20 (the cursor stays); the core clamps to
-the edge. `CSI 12;40 f` does not move the cursor on the 9 S. `CSI 5 H` puts
-the cursor at row 0, column 4 and `CSI ;5 H` at 0,0 (GUESS: a lone parameter
-is read differently by the firmware - not read in the code).
+From 9 S U93 (research notes 2026-12-09): every move goes through 2442,
+which moves only to row 1-25 and column 1-80 and otherwise leaves the cursor
+where it is (no clamping). CUP (3623) takes the last parameter as the column
+and the one before it as the row, so `CSI 5 H` is row 1, column 5 and
+`CSI ;5 H` (row 0) does not move; a last parameter of 0 homes. CUU/CUD refuse
+a count of 25 or more, CUF/CUB 80 or more (35D3, 35E8, 35FB, 360E). A
+parameter over 255 drops the whole sequence (28A6). `CSI f` is not handled
+(T1.4). All 8 cases pass. `sim/terminal_ctrl_tdv_tb.v` expected `CSI 20 A`
+to clamp at row 0; it now expects the cursor to stay.
 
-Cases: B-cup--5H B-cup-1-81H B-cup-12-40f B-cup-26-1H B-cup-5H B-cup-99-99H
-B-move-30B B-move-90C
+Not modelled: 2442 also reads 581B and limits the column to 40 when it is
+not 48 (2459-2469) - GUESS, NOT VALIDATED: a double-width line (T1.11).
 
 ### T1.7 - HT and tab stops with Extended Control On (7 host cases)
 
@@ -111,6 +124,18 @@ With Extended Control On the 9 S moves the cursor for HT (AAAA, HT, Z puts Z
 in column 5; after `CSI 3 g` HT goes to column 79), and `ESC H` there is not
 a tab-stop set (it stores AD/80, a character-set cell, T1.3). The core does
 nothing for HT in either state.
+
+Read 09-DEC-2026 (9 S U93 2551, research notes): HT does nothing while
+Extended Control is off (5F22 = 0); otherwise it goes to the next column
+marked in the tab table at 5954, else column 80. At power-on 9E6F builds that
+table from set-up store bytes 10h-19h, one bit per column; `CSI 3 g` clears
+it. Why it is still open: the spec's stops (every second column: HT from
+column 0 lands on 1, from 1 on 3, from 4 on 5) come from whatever the spec
+run's set-up store held at 10h-19h. RetroCore's factory set-up only defines
+bytes 00h-0Bh, and the ROMs hold no default table, so those bytes are not
+known to be a real terminal's. Copying them into the core would copy an
+unexplained value. Needs: the real set-up bytes 10h-19h (or the owner's
+choice of tab stops), and 9E6F's bit order read.
 
 Cases: B-c0-mid-09 B-c0-top-09 B-tab-at-col-20 B-tab-csi-3g B-tab-esc-h
 B-tab-esc-h-csi-0g B-tab-plain

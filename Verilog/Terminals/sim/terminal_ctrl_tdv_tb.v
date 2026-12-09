@@ -282,8 +282,11 @@ module terminal_ctrl_tdv_tb;
     check(cursor_col == 10, "ESC[D (CUB) did not move left 1");
     send(ESC); send("["); send("3"); send("A"); wait_ready; // CUU with an explicit count
     check(cursor_row == 7, "ESC[3A (CUU n=3) did not move up 3");
-    send(ESC); send("["); send("2"); send("0"); send("A"); wait_ready; // clamps at row 0, does not wrap
-    check(cursor_row == 0, "ESC[20A did not clamp at row 0");
+    // A move that would leave the screen is refused, the cursor stays: no
+    // clamp to row 0 and no wrap (9 S U93 35D3 and 2442; spec B-move-30B).
+    // This check expected a clamp to row 0 until 09-DEC-2026.
+    send(ESC); send("["); send("2"); send("0"); send("A"); wait_ready;
+    check(cursor_row == 7, "ESC[20A from row 7 did not leave the cursor where it was");
 
     begin : sgr_probe
       reg [7:0] pr, pc;
