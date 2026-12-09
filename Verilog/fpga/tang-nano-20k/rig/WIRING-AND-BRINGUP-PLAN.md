@@ -181,8 +181,9 @@ physical header pin once read from the Olimex board header.
 
 ## State today (verified 08-SEP-2026; wire list updated 02-DEC-2026)
 - Wire list: 33 wires, `LE_INT` on GPIO3, BERROR on ball 85 / GPIO39, /OE_INT on
-  ball 80 / GPIO40, sniffs inverted. The skeleton top and `.cst` in LOKI
-  (`docs/design/nd120_tang20k_rig.v`) still have 32 wires: /OE_INT is not in them yet.
+  ball 80 / GPIO40, sniffs inverted. The skeleton top, `.cst` and build notes in LOKI
+  (`docs/design/nd120_tang20k_rig*`) say the same; the card schematic's net `OE_INT_n`
+  joins GPIO40, U16 pin 1 and the 10 k pull-up R11.
 - Tang rig gateware: the CPU top with the rig wires, `make RIG=1` in
   `fpga/tang-nano-20k/` (define `TANG_RIG`). The card's chips are modelled by
   `rig/nd120_rig_card.v` (unit test `make -C rig/sim test-rig-card`); pins in

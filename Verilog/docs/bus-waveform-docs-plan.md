@@ -1,6 +1,6 @@
 # Plan: bus-cycle signal pictures made from test runs (WaveDrom)
 
-Next: place and route the rig build (`make RIG=1` in `fpga/tang-nano-20k/`)
+Next: Ronny wires the rig and runs the wiring test (step 3); the rig build is placed and routed
 to measure how much room the Tang has left for the recorder.
 
 The converter, `make bus-cycles` / `make test-bus-cycles`, the bus test
@@ -15,11 +15,12 @@ place. What is left, in order:
 
 ## Phase 3 - the real rig (Tang Nano 20K + LOKI)
 
-1. Place and route the rig build; read the free logic and block RAM.
-2. The rig recorder: sample the bus pins in the Tang, dump the same tick CSV
-   over the console, draw it with the same converter.
-3. On the board: wire the rig, run the wiring test, then record cycles and
-   compare them with the simulation's pictures.
+1. On the board: wire the rig, run the wiring test, boot through the rig.
+   The Gowin rig build (`gowin_build.ps1 -Rig`) leaves about 2,600 logic
+   cells and one block RAM free.
+2. Later, only once the rig works: the rig recorder - sample the bus pins in
+   the Tang, dump the same tick CSV over the console, draw it with the same
+   converter, compare with the simulation's pictures. Nothing waits on it.
 
 ## Goal
 
