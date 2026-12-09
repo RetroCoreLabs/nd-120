@@ -160,8 +160,9 @@ Device READMEs and validation plans that build on the above:
 - [`panel-clock-68705.md`](panel-clock-68705.md) - the MC68705/MM58274 panel
   clock (TRR PANC / TRA PANS): wiring, how to enable it, how it was
   verified, the two DGA panel bugs.
-- [`HANDOFF-cga-idb-ring-cut.md`](HANDOFF-cga-idb-ring-cut.md) - the CGA IDB
-  combinational ring: analysis, cuts tried, what a proper fix needs (open).
+- [`cga-idb-loop-timing.md`](cga-idb-loop-timing.md) - the CGA IDB
+  combinational loop: what it is, why timing tools cannot time it, how each
+  board handles it, and the Verilog cut that was tried and reverted.
 
 ## MiSTer
 

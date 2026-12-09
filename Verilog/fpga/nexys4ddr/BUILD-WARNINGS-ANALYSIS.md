@@ -214,7 +214,7 @@ that failure is silent. Worth a cleanup pass, not urgent.
 
 1. **Break the CGA ring in RTL.** It removes `8-295`, `LUTLP-1` and `8-326`
    together and makes the WNS number mean something. Owned by
-   `Verilog/docs/HANDOFF-cga-idb-ring-cut.md`.
+   `Verilog/docs/cga-idb-loop-timing.md`.
 2. `MEMORY_5` in `MEM_DATA_46.v` - DONE (section 2).
 3. **`ND_FLOPPY_DMA` set/reset priority** (section 3) and **the 22 deleted
    registers + the `sd_writer` connections** (section 4) - NOT re-checked since

@@ -259,7 +259,7 @@ if {$wns < 0} {
 # write_bitstream runs DRC as a precondition, and [DRC LUTLP-1] is an ERROR by
 # default, so without this the build stops here even though timing is met.
 # The loops are the CGA IDB ring, analysed in
-# docs/HANDOFF-cga-idb-ring-cut.md. Why shipping over them is defensible
+# docs/cga-idb-loop-timing.md. Why shipping over them is defensible
 # rather than merely convenient:
 #   - the loop is functionally impossible: the IDB source select is a binary
 #     microcode field (CSBITS[41:37]) decoded into distinct minterms, so the

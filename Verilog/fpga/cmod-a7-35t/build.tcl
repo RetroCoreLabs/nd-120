@@ -54,7 +54,7 @@ set skip_wcs [expr {[lsearch $argv "-promload"] < 0}]
 # times a reported path winds around the ring (5 laps on this board at 27 MHz,
 # 1 lap on the QMTECH at 20 MHz, same RTL). Building at 13.5 MHz and counting
 # the laps in the worst path separates "the clock target steers the cut" from
-# "the memory backend does". See docs/HANDOFF-cga-idb-ring-cut.md.
+# "the memory backend does". See docs/cga-idb-loop-timing.md.
 set slow_clk [expr {[lsearch $argv "-slowclk"] >= 0}]
 if {$slow_clk} {
     set clk_hz   13500000

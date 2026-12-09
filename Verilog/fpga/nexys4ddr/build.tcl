@@ -521,7 +521,7 @@ puts "Bounded clk_cpu_pre / clk_stor_pre / clk_pll_i crossings with datapath-onl
 # properties that move build to build (2, 3, 4, 5, 6, 12, 16, 19, 23, 32 have
 # all been recorded from the same source). NEVER use a loop count as evidence
 # that anything was fixed, and never quote one from prose - read it off a
-# drc.rpt. See docs/HANDOFF-cga-idb-ring-cut.md section 3a.
+# drc.rpt. See docs/cga-idb-loop-timing.md, section "Logic-level figures and their sources".
 #
 # The text below is kept as the record of what the tool used to be described
 # as doing; the two named nodes are illustrative, not a current measurement:

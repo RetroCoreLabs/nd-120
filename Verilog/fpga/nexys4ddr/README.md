@@ -332,7 +332,7 @@ SINTRAN boots at 45.45 MHz (115200 console, cache off) and at
 50 MHz (9600 build); 45.45 MHz was soaked 4 hours, 50 MHz
 never was. The deployed clock is 33.333 MHz with the cache ON (status above).
 The two auto-inserted loop-breaking false paths (CGA IDB ring remnants, see
-`build.tcl` and `Verilog/docs/HANDOFF-cga-idb-ring-cut.md`) make every CPU WNS
+`build.tcl` and `Verilog/docs/cga-idb-loop-timing.md`) make every CPU WNS
 a floor, not a guarantee; and the 50 MHz closure died on a one-constant edit
 (`timing.md`), so every new build must pass its own gate.
 

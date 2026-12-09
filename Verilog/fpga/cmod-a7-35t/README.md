@@ -73,7 +73,7 @@ with them, both found on the first run and both now fixed in `build.tcl`:
    **A "7 levels on the Nexys" figure stood here and was
    WRONG** - it came from a sentence, not a report. Anything argued on top of
    it (notably "the constrained boards have huge headroom") does not follow
-   from the real numbers. See `docs/HANDOFF-cga-idb-ring-cut.md` section 3a.
+   from the real numbers. See `docs/cga-idb-loop-timing.md`, section "Logic-level figures and their sources".
 
    This design also boots SINTRAN on the Tang, whose
    toolchain has no loop DRC at all. **A lower clock does not fix this - now

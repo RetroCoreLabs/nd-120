@@ -304,6 +304,6 @@ this campaign):
 Still open from this campaign: the ASYNC_REG hygiene
 (section 7 item 2 - `nd120_nexys4ddr_top.v` still has no `ASYNC_REG`), a
 directive/seed sweep to measure spread at the deployed clock (section 7 item
-3), and the CGA IDB ring cut (`Verilog/docs/HANDOFF-cga-idb-ring-cut.md`). The
+3), and the CGA IDB ring cut (`Verilog/docs/cga-idb-loop-timing.md`). The
 tier choice is made: the board is deployed at 33.333 MHz with the cache ON
 (`../timing.md`).

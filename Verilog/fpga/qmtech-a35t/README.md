@@ -46,14 +46,14 @@ so **+4.645 ns is a floor, not a guarantee.** The Cmod A7, same die family,
 has the same loops cut at a different point and misses by 89.8 ns. A wide
 floor is still a floor. Full analysis, and where the ring actually is (not
 where `CGA.v` says):
-[`../../docs/HANDOFF-cga-idb-ring-cut.md`](../../docs/HANDOFF-cga-idb-ring-cut.md).
+[`../../docs/cga-idb-loop-timing.md`](../../docs/cga-idb-loop-timing.md).
 
 **The CGA IDB combinational ring is present here and does not matter.** The
 netlist carries 16 `LUTLP-1` warnings and 10 auto-inserted `Synth 8-326` cuts,
 and on this part Vivado breaks the ring somewhere harmless. That is worth
 stating plainly because the same ring, broken at a different point, is what
 fails the Cmod A7 by 89.8 ns on the same die family. See
-[`../../docs/HANDOFF-cga-idb-ring-cut.md`](../../docs/HANDOFF-cga-idb-ring-cut.md).
+[`../../docs/cga-idb-loop-timing.md`](../../docs/cga-idb-loop-timing.md).
 
 The first build did report WNS -2.137 ns, from **two** paths, both storage
 clock crossings given a **1.000 ns required time** - two unrelated clocks

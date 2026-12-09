@@ -217,7 +217,7 @@ and the rogue clock nets were converted one by one
 The violations measured above are inside
 the CPU clock domain and are real logic depth, not constraint gaps. Current
 per-board timing work: `fpga/nexys4ddr/timing.md` and
-`docs/HANDOFF-cga-idb-ring-cut.md` (the CGA IDB ring).
+`docs/cga-idb-loop-timing.md` (the CGA IDB ring).
 
 **The fix pattern that was used (Section 2.4), for any derived-clock site that turns up again:** replace
 `always @(posedge <derived>) q <= d;` with
