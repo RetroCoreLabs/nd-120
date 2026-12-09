@@ -12,7 +12,7 @@
 **  - U1-U3  3x 74LVC574 input latches. Clock = LATCH_CLK = BAPR_IN XOR      **
 **           CAP_STROBE (U19 74LVC1G86). The address is taken when BAPR~     **
 **           falls; firmware pulses CAP_STROBE to take a data word.          **
-**           docs/BUS-INTERFACE-HW.md "Capturing the data word".           **
+**           docs/BUS-INTERFACE-HW.md "Capturing the data word".             **
 **           /OE_IN_0..2 put one byte on DBUS (low = enabled).               **
 **  - output 3x 74LVC574: the RISING edge of LE_OUT_0..2 loads one byte of  **
 **           DBUS (src/hal/rp2350-card/nd_bus_pins.h: "RISING edge loads",   **
@@ -41,7 +41,7 @@
 **    on the tick LATCH_CLK is first seen high. BAPR~ comes from the core   **
 **    (same clock), so the address capture is on the exact tick BAPR~ falls;**
 **    a CAP_STROBE pulse is seen 2-3 ticks after the LE_INT edge, while     **
-**    the firmware holds the data (rule 2 of BUS-INTERFACE-HW.md). A pulse  **
+**    the firmware holds the data (rule 2 of BUS-INTERFACE-HW.md). A pulse   **
 **    shorter than a CPU clock is still seen: LE_INT flips a toggle flop    **
 **    and the CPU-clock side reacts to the toggle, not to the level.        **
 **    NOT modelled: a CAP_STROBE pulse while BAPR~ is low (the doc says it **
