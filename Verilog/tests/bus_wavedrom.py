@@ -48,7 +48,9 @@ LINES = [
     ("BAPR~",     [TOP + "BAPR_n_OUT", CORE + "s_bus_bapr_in_n"]),
     ("BMEM~",     [TOP + "BMEM_n"]),
     ("BREF~",     [TOP + "BREF_n"]),
-    ("BINPUT~",   [TOP + "BINPUT_n_OUT", CORE + "s_bus_binput_in_n"]),
+    # BINPUT_n_IN is what the C device models drive (an IOX read's "this is
+    # an input register"); without it the IOX-read picture lost that edge.
+    ("BINPUT~",   [TOP + "BINPUT_n_OUT", TOP + "BINPUT_n_IN", CORE + "s_bus_binput_in_n"]),
     ("BDAP~",     [TOP + "BDAP_n_OUT", CORE + "s_bus_bdap_in_n"]),
     ("BIOXE~",    [TOP + "BIOXE_n"]),
     ("BINACK~",   [TOP + "BINACK_n"]),

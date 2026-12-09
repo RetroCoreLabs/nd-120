@@ -215,6 +215,14 @@ test-bus-cycles: bus-cycles-record
 	  n=$$(basename $$f); [ -f $(BUS_CYCLES_DOC)/$$n ] || { echo "NEW CYCLE KIND, not in the docs: $$n"; fail=1; }; \
 	done; \
 	if [ $$fail = 0 ]; then echo "TB_RESULT: PASS (bus-cycle diagrams match)"; else echo "TB_RESULT: FAIL"; exit 1; fi
+	python3 ../tests/bus_cycle_rules.py bus_cycles_check
+
+# Named handshake rules (BDRY~ after BDAP~, ...) on the committed cycle text,
+# plus the checker's self-test that breaks cycles on purpose. No simulation:
+# runs in a second. The full gate above checks the same rules on a fresh run.
+test-bus-rules:
+	python3 ../tests/bus_cycle_rules.py --self-test
+	python3 ../tests/bus_cycle_rules.py $(BUS_CYCLES_DOC)
 
 # --- PROBE variant WITH the Verilog ND bus devices + floppy (TPE boot) -------
 # ADDITIVE target: same generic scriptable probe engine, but built so the

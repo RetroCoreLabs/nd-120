@@ -748,6 +748,8 @@ REGISTRY=(
   # --- backlog burn-down: previously orphaned tbs, verified passing, registered 27-AUG-2026 ---
   "ND-BUS-DEVICES/DMA/sim    :: test-dma-reset-pend    :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/BUS-TESTDEV/sim :: test-busdev :: TB_RESULT: PASS"
+  # Named ND-bus handshake rules on the docs/bus-cycles text + self-test (fast, no sim)
+  "sim :: test-bus-rules :: 49 rules checked, 0 failed"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-dma :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-boot :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-iox :: TB_RESULT: PASS"
