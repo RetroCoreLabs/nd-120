@@ -39,6 +39,13 @@ history of any deleted handoff or plan is in git.
 - [`nd100x-device-semantics.md`](nd100x-device-semantics.md) - nd100x device
   semantics (interrupts, IDENT, floppy, SMD) used as a first reference for
   the Verilog devices.
+- [`nd-bus-interface-3202d.md`](nd-bus-interface-3202d.md) - every ND-100 bus
+  signal on the CPU board's C plug: direction, driver, and the bus cycles it
+  takes part in, built from the Verilog.
+- [`nd-bus-termination.md`](nd-bus-termination.md) - how the bus lines are held
+  when nobody drives them; each fact names its source.
+- [`bus-waveform-docs-plan.md`](bus-waveform-docs-plan.md) - plan for the
+  bus-cycle pictures; the pictures themselves: [`bus-cycles/index.md`](bus-cycles/index.md).
 
 Device READMEs and validation plans that build on the above:
 `../ND-BUS-DEVICES/README.md`, `../floppyTester/PLAN-P3-dma-master-validation.md`,
