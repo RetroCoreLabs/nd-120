@@ -36,7 +36,7 @@ hand-edited defines.
 | `USE_TRANSPARENT_LATCHES` | Derived, never set directly: `VERILATOR_SIM && !FPGA_FF_MODE` (`ND120_TOP.v:23-27`). Guards the latch branches in the PALs, `AM29841.v`, `CPU_CS_ACAL_17.v` | derived | follows the two above |
 | `TARGET_NEXYS4DDR` / `TARGET_TANG20K` / `TARGET_BASYS3` / `TARGET_CMOD_A7` / `TARGET_XILINX7` | Board/vendor markers for the few places RTL must know the board (clock wiring in `ND120_TOP.v`, board tops) | each board's build flow | one per board build; none in sim |
 | `GOWIN` | Gowin BRAM/PROM primitives instead of Xilinx inference (`CPU_CS_PROM_19.v`) | `fpga/tang-nano-20k/src/tang20k_defines.v:14` | Tang: ON. Everything else: OFF |
-| `TANG_RIG` | Tang bring-up rig top: rig wires instead of LEDs and SD DAT1, the LOKI card glue (`fpga/tang-nano-20k/rig/nd120_rig_card.v`) on the core's C-plug ports, SD 1-bit | Tang OSS `make RIG=1` | OFF everywhere |
+| `TANG_RIG` | Tang bring-up rig top: rig wires instead of LEDs and SD DAT1, the LOKI card glue (`fpga/tang-nano-20k/rig/nd120_rig_card.v`) on the core's C-plug ports, SD 1-bit | Tang OSS `make RIG=1`; Gowin `gowin_build.ps1 -Rig` | OFF everywhere |
 
 ### Memory backend (exactly one per FPGA build - `MEM_43.v` errors if none is selected)
 

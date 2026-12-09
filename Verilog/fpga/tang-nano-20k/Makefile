@@ -103,7 +103,7 @@ ifeq ($(CACHE),1)
 endif
 
 # RIG=1: the bring-up rig build (LOKI on the Olimex Pico, dupont wires).
-# Defines TANG_RIG: the 32 rig wires replace the LEDs and SD DAT1, the SD
+# Defines TANG_RIG: the 33 rig wires replace the LEDs and SD DAT1/DAT2, the SD
 # card runs 1-bit, and rig/nd120_rig_card.v (the card's latches, modelled)
 # sits between the wires and the core's bus. Plan: rig/WIRING-AND-BRINGUP-PLAN.md.
 RIG ?= 0

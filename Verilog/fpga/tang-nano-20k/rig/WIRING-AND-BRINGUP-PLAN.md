@@ -20,7 +20,7 @@ point-to-point, no PCB (design phase). Seam: `nd_bus_if.h`.
    individual-interrupt map. Interrupts are NOT dedicated pins: the Pico writes a 4-bit
    mask on DBUS and pulses `LE_INT`; that freed balls 79/80/85 (ball 31 now carries
    /BAPR_OUT, moved off ball 79 = onboard WS2812 LED; ball 85 now carries BERROR; ball 80
-   is the last spare). Daisy OE not wired (a single-card rig can't exercise it).
+   (SD DAT2) carries /OE_INT). Daisy OE not wired (a single-card rig can't exercise it).
 2. **Firmware form = compile-time stage in each project.** Pico: a `wiring-test`
    stage beside the existing `gpio-walk`/`sniff` stages. Tang: the wiring-test top
    is the **first commit of the rig gateware** here in nd-120, later grown into the

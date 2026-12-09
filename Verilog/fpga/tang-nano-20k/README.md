@@ -468,6 +468,25 @@ Note before flashing rather than loading: this build's SMD write path is live
 flashed bitstream comes up on its own at every power-on, so it can write
 `SMD0.IMG` on the card without anyone asking.
 
+## Bring-up rig build (LOKI card on dupont wires)
+
+A second top for the bench rig that joins this board to the LOKI card
+firmware on an Olimex RP2350 Pico board. The define `TANG_RIG` swaps the six
+LEDs, SD DAT1 (ball 85 = BERROR) and SD DAT2 (ball 80 = /OE_INT) for the 33
+rig wires, runs the SD card 1-bit, and puts `rig/nd120_rig_card.v` (the LOKI
+card's bus latches, modelled) between the wires and the core's bus.
+
+| | Gowin EDA | OSS CAD Suite |
+|---|---|---|
+| Build | `.\gowin_build.ps1 -Rig` (pin file `gowin-rig.cst` made in the build folder) | `make RIG=1` (output files get `-rig` in their name) |
+| Pins | board `.cst` without the LEDs and SD DAT1/DAT2, plus `rig/nd120_tang20k_rig_pins.cst` | same |
+
+The first Gowin rig build (not flashed): 0 errors, logic 18071 of 20736,
+BSRAM 98%, I/O 42 of 66. Rig builds also set `use_sspi_as_gpio`, because the
+rig uses balls 52/54/55/56, which are the slave-SPI configuration pins.
+Wire list and bring-up plan: [`rig/WIRING-AND-BRINGUP-PLAN.md`](rig/WIRING-AND-BRINGUP-PLAN.md).
+All build switches: `../../docs/build-defines.md`.
+
 ## Files here (legacy)
 
 | File | Purpose |
