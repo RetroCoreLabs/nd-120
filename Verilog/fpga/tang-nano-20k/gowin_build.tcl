@@ -33,12 +33,46 @@ set fp [open "$proj_dir/nd120_tang20k.gprj" r]
 set xml [read $fp]
 close $fp
 
+# Rig build (gowin_build.ps1 -Rig writes rig_enable.flag; the TANG_RIG
+# define rides in the variant file): the pin file from the project is
+# replaced by one made in the build folder - src/nd120_tang20k.cst without
+# the LED lines (balls 15-20) and sd_dat1/sd_dat2 (balls 85/80), plus
+# rig/nd120_tang20k_rig_pins.cst - and the card model is added. Same rule
+# as the OSS Makefile's oss-rig.cst.
+set rig [file exists "$bdir/rig_enable.flag"]
+
 set nfiles 0
 foreach {full path} [regexp -all -inline {<File path="([^"]+)"[^>]*enable="1"/>} $xml] {
+    if {$rig && $path eq "src/nd120_tang20k.cst"} { continue }
     add_file [file normalize "$proj_dir/$path"]
     incr nfiles
 }
 puts "Added $nfiles files from nd120_tang20k.gprj"
+
+if {$rig} {
+    set fp [open "$proj_dir/src/nd120_tang20k.cst" r]
+    set base [split [read $fp] "\n"]
+    close $fp
+    set fp [open "$proj_dir/rig/nd120_tang20k_rig_pins.cst" r]
+    set rigpins [read $fp]
+    close $fp
+    set out [open "$bdir/gowin-rig.cst" w]
+    foreach line $base {
+        if {[string match {*"led\[*} $line] || [string match {*"sd_dat1"*} $line] \
+                || [string match {*"sd_dat2"*} $line]} { continue }
+        puts $out [string trimright $line "\r"]
+    }
+    puts $out $rigpins
+    close $out
+    add_file [file normalize "$bdir/gowin-rig.cst"]
+    add_file [file normalize "$proj_dir/rig/nd120_rig_card.v"]
+    puts "RIG BUILD: pins $bdir/gowin-rig.cst, card model rig/nd120_rig_card.v"
+    # Balls 52, 54, 55, 56 (DBUS2/3/6, /BREQ_OUT) are the slave-SPI config
+    # pins. Without this option PnR refuses them (PR2017 "dedicated pin
+    # (SSPI)"). This board configures over JTAG and its own flash, so the
+    # pins are free for user I/O once the chip is running.
+    set_option -use_sspi_as_gpio 1
+}
 
 set_option -top_module ND120_TANG20K_TOP
 set_option -verilog_std v2001

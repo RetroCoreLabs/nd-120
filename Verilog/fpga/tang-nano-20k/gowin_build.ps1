@@ -3,7 +3,7 @@
 #  dir - see README.md "Two build flows")
 #
 #   cd Verilog\fpga\tang-nano-20k        (inside your checkout)
-#   .\gowin_build.ps1 [-Variant slow|crawl|full] [-Gao] [-PfCapture] [-PcHistory] [-JplCapture] [-NoPanelClock] [-Cache]
+#   .\gowin_build.ps1 [-Variant slow|crawl|full] [-Gao] [-PfCapture] [-PcHistory] [-JplCapture] [-NoPanelClock] [-Cache] [-Rig]
 #
 # -Cache builds WITH the CPU cache (suppresses ND120_NO_CACHE via
 #   ND120_FORCE_CACHE). WARNING: this does not currently fit the GW2AR-18 -
@@ -56,7 +56,10 @@ param(
     [switch]$PgWrite,
     [switch]$StageTimer,
     [switch]$NoPanelClock,
-    [switch]$Cache
+    [switch]$Cache,
+    # Bring-up rig build (same as the OSS 'make RIG=1'): the CPU core on the
+    # 33 Pico rig wires, define TANG_RIG + rig/nd120_rig_card.v, rig pin file.
+    [switch]$Rig
 )
 
 $ErrorActionPreference = "Stop"
@@ -237,6 +240,9 @@ if ($NoPanelClock) {
     $variantContent += "``define ND120_PANEL_CLOCK`n"
     Write-Host "PANEL CLOCK: ENABLED (ND120_PANEL_CLOCK) - 68705/MM58274 clock path emulated"
 }
+if ($Rig) {
+    $variantContent += "``define TANG_RIG`n"
+}
 Set-Content -Path $variantFile -Value $variantContent -Encoding Ascii
 # In a PowerShell double-quoted string the backtick is the ESCAPE character, so
 # "`define" silently emits "define" and the generated file is INVALID Verilog -
@@ -248,6 +254,17 @@ if ($vc -match '(?m)^\s*define\s') {
     exit 1
 }
 Write-Host "Variant: $Variant ($variantFile)"
+
+# Rig build - stateless like GAO below: -Rig adds the TANG_RIG define and
+# writes <build>\rig_enable.flag, which makes gowin_build.tcl add the card
+# model and swap the pin file. Without -Rig the flag is REMOVED.
+$rigFlag = Join-Path $buildDir "rig_enable.flag"
+if ($Rig) {
+    Set-Content -Path $rigFlag -Value "enabled" -Encoding Ascii
+    Write-Host "RIG: ENABLED (rig wires on balls 15-20, 80, 85 and the rig pins; SD card 1-bit)"
+} else {
+    Remove-Item $rigFlag -ErrorAction SilentlyContinue
+}
 
 # GAO (on-chip logic analyzer) - opt-in, stateless like the variant file:
 # -Gao writes <build>\gao_enable.flag, which makes gowin_build.tcl add

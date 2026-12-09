@@ -236,6 +236,7 @@ only, and CI builds its bitstream. Install and flow notes:
 | `-Variant slow\|crawl\|mid\|full\|fast20` | slow (6.75 MHz) | Clocking: crawl 3.375, mid 13.5, fast20 20.25 (**timing-clean, TNS 0 all clocks, Fmax 22.932 MHz = 13.2% margin after the sdc fixes** - the fastest signed-off clock), full 27 MHz (**13 failing endpoints, worst -0.839 ns** - the old "1667 violations" figure predates the sdc work and was mostly an unconstrained crossing; still NOT clean, do not trust unattended). Intermediate clocks are NOT usable - only simple ratios of the 27 MHz crystal can be signed off, see `fpga/tang-nano-20k/README.md` |
 | `-Cache` | cache OUT | `ND120_FORCE_CACHE` - see the cache section above; does not currently fit this part |
 | `-NoPanelClock` | panel clock ON | Falls back to the panel stub |
+| `-Rig` | off | Bring-up rig build, the Gowin twin of `make RIG=1`: `TANG_RIG` define, `rig/nd120_rig_card.v`, and a pin file made in the build folder (`gowin-rig.cst`: the board pins without the LEDs and SD DAT1/DAT2, plus `rig/nd120_tang20k_rig_pins.cst`) |
 | `-DiscsUncached` | cached | `ND_STORAGE_DISCS_UNCACHED`: every disc client direct, no storage-cache reuse |
 | `-NoStorageCache` | cache synthesized | `ND_STORAGE_NO_CACHE`: storage-cache directory not built at all (forces `-DiscsUncached` behavior) |
 | `-Gao` | off | Gowin Analyzer Oscilloscope core |
@@ -247,7 +248,7 @@ only, and CI builds its bitstream. Install and flow notes:
 |---|---|---|
 | `VARIANT=slow\|crawl\|mid\|fast20\|full` | slow | Clock variant via `-DTANG_VARIANT_*` |
 | `CACHE=1` | 0 (cache OUT) | `-DND120_FORCE_CACHE` |
-| `RIG=1` | 0 | Bring-up rig build: `-DTANG_RIG` and `rig/nd120_rig_card.v` (the LOKI card's latches, modelled). The 33 rig wires replace the six LEDs, SD DAT1 (ball 85 = BERROR) and SD DAT2 (ball 80 = /OE_INT), the SD card runs 1-bit. Pins: `src/nd120_tang20k.cst` without those lines + `rig/nd120_tang20k_rig_pins.cst`; output files get `-rig` in their name. OSS flow only (no `gowin_build.ps1` switch yet) |
+| `RIG=1` | 0 | Bring-up rig build: `-DTANG_RIG` and `rig/nd120_rig_card.v` (the LOKI card's latches, modelled). The 33 rig wires replace the six LEDs, SD DAT1 (ball 85 = BERROR) and SD DAT2 (ball 80 = /OE_INT), the SD card runs 1-bit. Pins: `src/nd120_tang20k.cst` without those lines + `rig/nd120_tang20k_rig_pins.cst`; output files get `-rig` in their name. Gowin flow: `gowin_build.ps1 -Rig` (same define, card model and pin file, made in the build folder as `gowin-rig.cst`) |
 | `make check` | - | Netlist gates: `IO_sdram_dq` tristate + latch census |
 | `make load` / `flash` | - | Program SRAM / config flash |
 | `make gowin` | - | Delegates to `gowin_build.ps1` |
