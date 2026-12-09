@@ -2,38 +2,38 @@
  "signal": [
   {
    "name": "BAPR~",
-   "wave": "1....0.1.....|.................."
+   "wave": "1....0.1.....|....."
   },
   {
    "name": "BMEM~",
-   "wave": "1..0.........|.1..0...1........."
+   "wave": "1..0.........|.1..0"
   },
   {
    "name": "BREF~",
-   "wave": "1............|....0.....1......."
+   "wave": "1............|....0"
   },
   {
    "name": "BDAP~",
-   "wave": "1..........0.|..1..............."
+   "wave": "1..........0.|..1.."
   },
   {
    "name": "BDRY~ out",
-   "wave": "1............|.01.....0.....1..."
+   "wave": "1............|.01.."
   },
   {
    "name": "BERROR~",
-   "wave": "1............|.01..............."
+   "wave": "1............|.01.."
   },
   {
    "name": "BD driven by CPU",
-   "wave": "z..3....z....|..................",
+   "wave": "z..3....z....|.....",
    "data": [
     "20000000"
    ]
   },
   {
    "name": "BD from other agents",
-   "wave": "4..z....4....|..................",
+   "wave": "4..z....4....|.....",
    "data": [
     "0",
     "0"
@@ -41,10 +41,10 @@
   }
  ],
  "head": {
-  "text": "mem_read_timeout: 1187 ticks (1 tick = 25.43 ns), from simulation"
+  "text": "mem_read_timeout: 1174 ticks (1 tick = 25.43 ns), from simulation"
  },
  "foot": {
-  "text": "Recorded ticks 2612829-2614015. '|' = unchanged stretch cut (1156 ticks). BD values: logic level, octal."
+  "text": "Recorded ticks 2612829-2614002. '|' = unchanged stretch cut (1156 ticks). BD values: logic level, octal."
  },
  "config": {
   "hscale": 1

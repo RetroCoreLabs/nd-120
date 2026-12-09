@@ -40,6 +40,8 @@ Part 2, deposited at 50 and started with 50! once the transfers are done:
 The interrupt is turned on only here, right before the IDENT that clears
 it: with it on while MOPC waits at its prompt, the console stopped answering.
 
+Part 3, at 100 (100!): a CPU memory write and read at physical word 20000000,
+answered by the test memory card (see PART3 below).
 Results are read back with the probe's examine and printed; the recording
 goes to <LOKI_OUT>/testdev.csv.
 """
@@ -82,6 +84,28 @@ PART2 = {
     0o54: 0o170401, 0o55: 0o165705, 0o56: 0o143604, 0o57: 0o004367,
     0o60: 0o165704, 0o61: 0o004366, 0o62: 0o151000,
 }
+# Part 3: a CPU memory write and read ANSWERED on the bus, by the test memory
+# card (ND-BUS-DEVICES/BUS-TESTDEV/circuit/ND_BUS_TESTMEM.v) at physical word
+# 20000000 (4 MB). Same address as the time-out read in loki_bus_timing_probe.py,
+# which has no card there.
+#   100 150406  SEX            ; 24-bit physical addresses
+#   101 171100  SAT 100        ; T = 100 -> physical word 100*2^16 = 20000000
+#   102 171400  SAX 0
+#   103 044015  LDA 120        ; A = 054321
+#   104 143304  STATX          ; memory write, answered by the card
+#   105 170400  SAA 0
+#   106 143300  LDATX          ; memory read, answered by the card
+#   107 004012  STA 121        ; expect 054321
+#   110 150005  TRA IIC
+#   111 004011  STA 122        ; expect 0: no error on either cycle
+#   112 151000  WAIT
+#   120 054321                 constant
+PART3 = {
+    0o100: 0o150406, 0o101: 0o171100, 0o102: 0o171400, 0o103: 0o044015,
+    0o104: 0o143304, 0o105: 0o170400, 0o106: 0o143300, 0o107: 0o004012,
+    0o110: 0o150005, 0o111: 0o004011, 0o112: 0o151000,
+    0o120: 0o054321,
+}
 
 
 def run_command(p, cmd, chunk=200000, limit=40):
@@ -121,6 +145,10 @@ def main():
             p.deposit(a, v)
         for a, v in PART2.items():
             p.deposit(a, v)
+        for a in (0o121, 0o122):
+            p.deposit(a, 0o177777)
+        for a, v in PART3.items():
+            p.deposit(a, v)
 
         # One window from the first IOX of part 1 to the end of the DMA.
         p.open(os.path.join(OUT, "testdev.csv"))
@@ -134,6 +162,14 @@ def main():
         p.rule("iox2", "%sBIOXE_n==0" % TOP, ["csv", "log"])
         run_command(p, "50!")
         p.rule_clear("all")
+
+        # Part 3: memory write + read answered by the test memory card. The
+        # CPU's own memory never puts a CPU cycle on the bus, so BAPR~ from the
+        # CPU marks exactly these two cycles here.
+        p.set(pre=200, post=3000)
+        p.rule("mem", "%sBAPR_n_OUT==0" % TOP, ["csv", "log"])
+        run_command(p, "100!")
+        p.rule_clear("all")
         p.capture(off=True)
 
         print("seed read back      (042): %06o" % p.examine(0o42))
@@ -144,6 +180,8 @@ def main():
         print("status after IDENT  (047): %06o" % p.examine(0o47))
         for a in range(0o70000, 0o70004):
             print("memory %06o: %06o" % (a, p.examine(a)))
+        print("bus memory read back(121): %06o" % p.examine(0o121))
+        print("IIC after bus memory(122): %06o" % p.examine(0o122))
         print("[end] console tail: %r" % p.console_text()[-80:])
 
 

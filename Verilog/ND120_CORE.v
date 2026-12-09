@@ -555,6 +555,10 @@ module ND120_CORE #(
   wire        s_dma_bapr_n, s_fdmam_bapr_n, s_smdm_bapr_n, s_wdm_bapr_n, s_tdm_bapr_n;
   wire        s_dma_binput_n, s_fdmam_binput_n, s_smdm_binput_n, s_wdm_binput_n, s_tdm_binput_n;
   wire        s_dma_bdap_n, s_fdmam_bdap_n, s_smdm_bdap_n, s_wdm_bdap_n, s_tdm_bdap_n;
+  // Bus test memory card (SIMULATION ONLY, with INCLUDE_TESTDEV): its answer
+  // on BD~ and BDRY~; all ones when absent
+  wire [23:0] s_tmem_bd_n;
+  wire        s_tmem_bdry_n;
 
   /*---------------------------------------------
   *  BMCL - bus master clear to the I/O cards
@@ -1227,7 +1231,8 @@ module ND120_CORE #(
   *  contribute all-ones, so the AND is exactly
   *  the ND120_TOP no-device pass-through.
   *--------------------------------------------*/
-  wire [23:0] s_bus_bd_in_n     = BD_23_0_n_IN & s_dev_bd_n & s_dma_bd_n & s_fdmam_bd_n & s_smdm_bd_n & s_wdm_bd_n & s_tdm_bd_n;
+  wire [23:0] s_bus_bd_in_n_wo_tmem = BD_23_0_n_IN & s_dev_bd_n & s_dma_bd_n & s_fdmam_bd_n & s_smdm_bd_n & s_wdm_bd_n & s_tdm_bd_n; // all but the test memory card
+  wire [23:0] s_bus_bd_in_n     = s_bus_bd_in_n_wo_tmem & s_tmem_bd_n;
   wire        s_bus_breq_n      = BREQ_n & s_dma_breq_n & s_fdmam_breq_n & s_smdm_breq_n & s_wdm_breq_n & s_tdm_breq_n;
   wire        s_bus_bapr_in_n   = BAPR_n_IN & s_dma_bapr_n & s_fdmam_bapr_n & s_smdm_bapr_n & s_wdm_bapr_n & s_tdm_bapr_n;
   wire        s_bus_binput_in_n = BINPUT_n_IN & s_dev_binput_n & s_dma_binput_n & s_fdmam_binput_n & s_smdm_binput_n & s_wdm_binput_n & s_tdm_binput_n;
@@ -1285,7 +1290,44 @@ module ND120_CORE #(
 
   // BDRY~ as the CPU board reads it back: every driver except the board
   // memory's own part, which ND3202D ANDs in itself (s_ibdry_n).
-  assign s_bus_bdry_in_n = BDRY_n_IN & s_dev_bdry_n & s_cpu_bdry_tout_line_n;
+  assign s_bus_bdry_in_n = BDRY_n_IN & s_dev_bdry_n & s_cpu_bdry_tout_line_n & s_tmem_bdry_n;
+
+  /*---------------------------------------------
+  *  Bus test memory card - SIMULATION ONLY.
+  *  8 words at physical word 20000000 (4 MB),
+  *  above every on-board memory, so a CPU read
+  *  or write there is a memory cycle ANSWERED
+  *  on the bus (the on-board memory never shows
+  *  one). Same switch as the bus test device.
+  *  It sees each line as the backplane carries
+  *  it, without its own drive. Its BDRY~ reaches
+  *  the CPU only: the DMA masters take BDRY~
+  *  from the CPU board, so a DMA cycle to this
+  *  card would time out (none is made).
+  *--------------------------------------------*/
+  generate
+    if (INCLUDE_TESTDEV != 0) begin : gen_testmem
+      ND_BUS_TESTMEM #(
+          .MEM_BASE(24'o20000000),
+          .WORDS   (8)
+      ) BUS_TESTMEM (
+          .sysclk    (s_dev_clk),
+          .sys_rst_n (s_card_rst_n),  // BMCL, as the other cards
+          .BD_n      (BD_23_0_n_OUT & s_bus_bd_in_n_wo_tmem),
+          .BMEM_n    (BMEM_n),
+          .BAPR_n    (BAPR_n_OUT & s_bus_bapr_in_n),
+          .BINPUT_n  (BINPUT_n_OUT & s_bus_binput_in_n),
+          .BDAP_n    (BDAP_n_OUT & s_bus_bdap_in_n),
+          .BD_n_OUT  (s_tmem_bd_n),
+          .BDRY_n_OUT(s_tmem_bdry_n),
+          .reads     (),
+          .writes    ()
+      );
+    end else begin : gen_no_testmem
+      assign s_tmem_bd_n   = 24'hFFFFFF;
+      assign s_tmem_bdry_n = 1'b1;
+    end
+  endgenerate
   wire        s_bus_bint10_n    = BINT10_n & s_dev_bint10_n;
   wire        s_bus_bint11_n    = BINT11_n & s_dev_bint11_n;
   wire        s_bus_bint12_n    = BINT12_n & s_dev_bint12_n;

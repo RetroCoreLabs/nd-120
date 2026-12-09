@@ -21,8 +21,10 @@ Signal list and meanings: [nd-bus-interface-3202d.md](../nd-bus-interface-3202d.
 | [iox_read_timeout](#iox-read-timeout) | 1 |
 | [iox_write](#iox-write) | 5 |
 | [iox_write_timeout](#iox-write-timeout) | 1 |
+| [mem_read](#mem-read) | 1 |
 | [mem_read_timeout](#mem-read-timeout) | 1 |
-| [refresh](#refresh) | 174 |
+| [mem_write](#mem-write) | 1 |
+| [refresh](#refresh) | 183 |
 
 ## dma_read
 
@@ -66,11 +68,23 @@ Text: [iox_write.json](iox_write.json)
 
 Text: [iox_write_timeout.json](iox_write_timeout.json)
 
+## mem_read
+
+![mem_read](mem_read.svg)
+
+Text: [mem_read.json](mem_read.json)
+
 ## mem_read_timeout
 
 ![mem_read_timeout](mem_read_timeout.svg)
 
 Text: [mem_read_timeout.json](mem_read_timeout.json)
+
+## mem_write
+
+![mem_write](mem_write.svg)
+
+Text: [mem_write.json](mem_write.json)
 
 ## refresh
 

@@ -156,6 +156,14 @@ def find_cycles(run):
                     and lane_value(run[j - 1], "BREQ~") == 1):
                 split = True
                 break
+            # Likewise BMEM~ falling after a quiet tick: a new memory cycle.
+            # A CPU memory read was recorded starting 3 ticks after a refresh
+            # ended (bus test memory card), and would otherwise be drawn as
+            # one cycle with that refresh in front of it.
+            if (quiet > 0 and j > start and lane_value(run[j], "BMEM~") == 0
+                    and lane_value(run[j - 1], "BMEM~") == 1):
+                split = True
+                break
             quiet = quiet + 1 if not busy(run[j]) else 0
             j += 1
         if split:
@@ -181,8 +189,9 @@ def iox_address(rows):
 def classify(rows):
     """Name the cycle from what the lines did. Read from the recording only."""
     low = {lab: any(lane_value(r, lab) == 0 for r in rows) for lab, _ in LINES}
-    # Refresh is named only when nothing else happened: after a time-out the
-    # blocked refresh follows 3 ticks later (recorded) and joins that cycle.
+    # Refresh is named only when nothing else happened in the cycle. (The
+    # refresh that a time-out blocks follows it 3 ticks later (recorded); the
+    # BMEM~ split in find_cycles makes it a cycle of its own.)
     if low["OUTIDENT~"]:
         kind = "ident"
     elif low["BIOXE~"]:
