@@ -80,6 +80,11 @@ REGISTRY=(
   # short, because the first version scanned a window inside vertical blanking
   # and cheerfully reported "0 wrong" over zero pixels.
   "Terminals/sim :: test-text-screen :: TB_RESULT: PASS"
+  # The TDV 2200 screen path: three DUTs, every pixel of five frames (7,200,000)
+  # against a model, drawn through the U55 attribute PROM and the 9 S character
+  # ROM U63. Slow (several minutes in iverilog), measured passing before it was
+  # registered.
+  "Terminals/sim :: test-text-screen-tdv :: TB_RESULT: PASS"
   # The power-on message sender. Checks the properties that hold whatever the
   # text says rather than re-listing the message (the message is generated, and
   # a second copy is a second thing to forget): it never offers the 0x00
