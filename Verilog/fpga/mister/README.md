@@ -3,7 +3,7 @@
 **Full path:** `Verilog/fpga/mister/`
 
 The ND-120 CPU board running on the [MiSTer FPGA](https://mister-devel.github.io/MkDocs_MiSTer/)
-platform. SINTRAN III boots on real hardware (DE10-Nano), verified 02-SEP-2026.
+platform. SINTRAN III boots on real hardware (DE10-Nano).
 
 ![ND-120 MiSTer boot screen at the MOPC `#` monitor](docs/images/boot-screen-mopc.png)
 
@@ -28,7 +28,7 @@ debugging, links); `docs/07-links.md` is the full validated link collection.
   block-device protocol, the console on the machine's own screen and keyboard
   (a TDV2200 terminal), and microcode uploaded from the HPS at core load.
 
-## Status (02-SEP-2026)
+## Status
 
 **SINTRAN III boots on real hardware (DE10-Nano).** The whole ND-120 machine
 is in the build and running on silicon: it comes up at the `#` MOPC monitor
@@ -84,7 +84,7 @@ Deploy detail (scp + hot-load over `/dev/MiSTer_cmd`, JTAG, SD-card folders) is
 in [docs/03-deploy-and-test.md](docs/03-deploy-and-test.md); the user-facing
 copy-and-boot steps are in [`../QUICKSTART-mister.md`](../QUICKSTART-mister.md).
 
-**Framework cost, for reference** (measured 27-AUG-2026 from the bare template,
+**Framework cost, for reference** (measured from the bare template,
 before any ND-120 RTL - the floor every figure sits on):
 
 | Resource | Framework alone | Device |
@@ -94,7 +94,7 @@ before any ND-120 RTL - the floor every figure sits on):
 | DSP | 33 | 112 |
 | PLLs | 3 | 6 |
 
-**Licence note (decided 27-AUG-2026, Ronny):** this repo is MIT; the MiSTer
+**Licence note (Ronny's decision):** this repo is MIT; the MiSTer
 framework in `sys/` is **GPL-2.0** (`LICENSE-MiSTer-framework-GPLv2`), and every
 MiSTer core must ship `sys/` as-is, so the two licences sit in one repo. That is
 accepted for now - it keeps the work in one place. Standard MiSTer practice is
@@ -118,7 +118,7 @@ then.** The framework in `sys/` is copied as-is from Template_MiSTer and must
 
 ## Bring-up history
 
-The port was brought up in stages on Ronny's call (28-AUG-2026): this board
+The port was brought up in stages on Ronny's call: this board
 was made the priority because it sits on his desk, so a bad bitstream costs
 minutes rather than the days a remote board (MEGA65) would cost, and because
 its SDRAM add-on is ordinary SDR SDRAM on FPGA pins - the same interface shape
@@ -127,7 +127,7 @@ debugged here first and the MEGA65 inherits a path that has met real silicon.
 
 The first build was the terminal console alone with no ND-120 in it, so a black
 screen had one possible cause at a time; the full machine followed. That whole
-sequence is done - SINTRAN boots on silicon (02-SEP-2026, `HISTORY.md`). The
+sequence is done - SINTRAN boots on silicon (`HISTORY.md`). The
 WCS read-latency fix that made the CPU run is written up in
 `Verilog/docs/mister-microcode-loop.md`; the other bring-up fixes are recorded
 only in git history.

@@ -18,7 +18,7 @@ override in `CORE/m2m-rom/framework-overrides/`. Both in
 [`docs/00-plan.md`](docs/00-plan.md), the living plan with a "Next" line at
 the top. R3 has not been on hardware yet.
 
-**Two memories, picked by the board revision at build** (Ronny, 02-SEP-2026):
+**Two memories, picked by the board revision at build** (Ronny's decision):
 
 | Boards | CPU clock | Memory | Path |
 |---|---|---|---|
@@ -36,7 +36,7 @@ machine's own menu - SINTRAN III in a Commodore case, no cables, no toolchain.
 
 ## Why this board
 
-Verified 27-AUG-2026 from the mega65-core build scripts and board XDCs
+Verified from the mega65-core build scripts and board XDCs
 (details + sources in [`docs/00-plan.md`](docs/00-plan.md)):
 
 | Item | MEGA65 R4+ | vs the proven Nexys 4 DDR |
@@ -50,7 +50,7 @@ Verified 27-AUG-2026 from the mega65-core build scripts and board XDCs
 | Distribution | `.cor` file flashed from SD via the built-in menu (8 QSPI slots) | beats every other board's deployment story |
 | Toolchain | same Vivado, free tier covers the A200T | pin XDC and part string change, flow identical |
 
-## Architecture (decided 02-SEP-2026)
+## Architecture
 
 - **Framework:** MiSTer2MEGA65 (GPL-3, VHDL) as the git submodule `m2m/`.
   It owns the per-revision tops and XDCs, keyboard scan, VGA + HDMI output,
@@ -71,7 +71,7 @@ Verified 27-AUG-2026 from the mega65-core build scripts and board XDCs
 |---|---|
 | [`docs/00-plan.md`](docs/00-plan.md) | The living plan: decisions, verified framework facts, the two memory backends, build sequence B0-B5, layout |
 | `m2m/` | MiSTer2MEGA65 framework, git submodule (`git submodule update --init --recursive`) |
-| `Makefile`, `build.tcl` | `make toolchain` (once), `make all BOARD=r6` (or r3/r4/r5) -> `$ND120_BUILD_DIR/mega65/<board>/nd120_mega65_<board>.bit` + `.cor` (with every report, run folder and Vivado's own files). Working since 02-SEP-2026 on Vivado 2026.1. Settings: `ND120_VIVADO` and `ND120_BUILD_DIR` in `local.mk` at the repository root, written by `python3 configure.py` (which also checks out the `m2m` submodule) - see [CONTRIBUTING.md - Local settings](../../../CONTRIBUTING.md#local-settings) |
+| `Makefile`, `build.tcl` | `make toolchain` (once), `make all BOARD=r6` (or r3/r4/r5) -> `$ND120_BUILD_DIR/mega65/<board>/nd120_mega65_<board>.bit` + `.cor` (with every report, run folder and Vivado's own files). Works on Vivado 2026.1. Settings: `ND120_VIVADO` and `ND120_BUILD_DIR` in `local.mk` at the repository root, written by `python3 configure.py` (which also checks out the `m2m` submodule) - see [CONTRIBUTING.md - Local settings](../../../CONTRIBUTING.md#local-settings) |
 | `CORE/` | our side of the framework contract (the framework's `CORE/` template, copied and edited): `vhdl/main.vhd` is the thin VHDL skin over our Verilog, `vhdl/config.vhd` the OSD texts/menu, `CORE.xdc` our constraints, `m2m-rom/` the QNICE firmware build; `vhdl/framework-overrides/` and `m2m-rom/framework-overrides/` hold our fixed copies of framework files (VHDL and firmware), substituted at build time - see the plan's toolchain facts |
 | `rtl/` | the MEGA65 glue in Verilog: `m65_keys_to_ps2.v` (keyboard scan -> PS/2 events, keycap-faithful), `nd120_console_mega65.v` (the shared terminal on the framework's video/keyboard) |
 | `sim/` | their testbenches (`make test-keys`, `make test-console`, `make lint`), registered in `Verilog/tests/run_all_tests.sh` |
@@ -85,7 +85,7 @@ Reuse pointers: `../nexys4ddr/build.tcl` (the Vivado flow to clone),
 `../nexys4ddr/timing.md` (the microcycle bottleneck analysis - fabric is
 the same family, so it transfers).
 
-## Ecosystem context (m65-altcores survey, 27-AUG-2026)
+## Ecosystem context (m65-altcores survey)
 
 From the community alt-core catalogue (Links below): about 34 alternative
 cores exist, all community-built, most of them MiSTer ports through

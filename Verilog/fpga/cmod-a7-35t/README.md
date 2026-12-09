@@ -4,7 +4,7 @@
 
 ## Status
 
-**ACTIVE - the owner has the board. First built 04-SEP-2026** (the build files
+**ACTIVE - the owner has the board, and the build has been run** (the build files
 had sat unrun since 13-JUL). Configuration: block-RAM main memory, CPU at
 27 MHz, console on the on-board USB chip; see "First build" below.
 
@@ -20,7 +20,7 @@ The 512 KB SRAM main-memory upgrade is specified in
 see `Verilog/docs/basys3-memory-speed-validation.md`).
 Board docs live with the board, not in `Verilog/docs/`.
 
-## Build history - FIRST BUILT 04-SEP-2026
+## Build history
 
 The build files sat unbuilt from 13-JUL to 04-SEP-2026. Two things were wrong
 with them, both found on the first run and both now fixed in `build.tcl`:
