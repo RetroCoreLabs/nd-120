@@ -1,7 +1,6 @@
 // ND120_TANG20K_TOP - Tang Nano 20K package pins
 // Same pins as the hardware-verified sdram-test (clock 4, S1 88, S2 87,
 // UART 69/70 = BL616 USB serial, LEDs 15-20 active low).
-// NOTE: ../ND120_TOP.cst is a STALE Tang Nano 9K pinout - do not use it.
 // NOTE (Gowin EDA): the O_sdram_*/IO_sdram_* ports are auto-connected to the
 // on-package SDRAM and must NOT be constrained here. The OSS flow (the
 // second flow, see ../README.md "Two build flows") appends

@@ -491,15 +491,9 @@ All build switches: `../../docs/build-defines.md`.
 
 | File | Purpose |
 |------|---------|
-| `ND120_TOP.cst` | **STALE - Tang Nano 9K pinout** (clock pin 52, LEDs 10-16). Superseded by `src/nd120_tang20k.cst`. Kept only until the 9K is ever targeted; do not use for the 20K. |
 | [`sdram-test/`](sdram-test/README.md) | **Standalone SDRAM bring-up test** - nand2mario controller + ND-120 UART (9600 8N1) reporting every read/write. Gowin EDA project + OSS Makefile + iverilog testbench. **PASSES on hardware** (OSS-flow bitstream, **full 8 MB** write+verify OK). |
 | [`sdram18-test/`](sdram18-test/) | **Standalone sdram18.v hardware test** - drives the ND-120 18-bit-word controller with the full build's exact 13.5 MHz slow-bring-up clocking (same PLL module). 4-word demo + full 2M-word write/verify over UART. **PASSES on hardware** (OSS flow) - exonerates the controller; the deposit bug was full-build cross-domain timing (fixed; the handoff is in git history). |
 | [`sdram-bridge/`](sdram-bridge/README.md) | **ND-120 sheet-49 SDRAM backend** - `MEM_RAM_49_SDRAM.v` maps the measured ND-120 DRAM protocol onto the SDRAM (2x-clock bridge, self-scheduled refresh, 2 banks = 4 MB). In the booting build (4 MB main memory). Design doc: [`../../docs/nd120-dram-memory.md`](../../docs/nd120-dram-memory.md). |
-
-**Older Gowin EDA project:** `../../ND-120-Gowin/` (`ND-120-Gowin.gprj`). The
-build scripts in this folder (`gowin_build.ps1`/`.tcl`, `Makefile`) use
-`nd120_tang20k.gprj` instead; whether to delete the older project is an open
-decision.
 
 ## Memory architecture (the key design point)
 
