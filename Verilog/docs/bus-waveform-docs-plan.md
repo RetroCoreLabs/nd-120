@@ -1,7 +1,7 @@
 # Plan: bus-cycle signal pictures made from test runs (WaveDrom)
 
-Next: Ronny wires the rig and runs the wiring test (step 3); the rig build is placed and routed
-to measure how much room the Tang has left for the recorder.
+Next: Ronny wires the rig and runs the wiring test (Phase 3 step 1). The rig build is
+placed and routed (Gowin); the recorder is only if needed.
 
 The converter, `make bus-cycles` / `make test-bus-cycles`, the bus test
 device at IOX 1700, the bus test memory card at physical word 20000000
@@ -18,9 +18,10 @@ place. What is left, in order:
 1. On the board: wire the rig, run the wiring test, boot through the rig.
    The Gowin rig build (`gowin_build.ps1 -Rig`) leaves about 2,600 logic
    cells and one block RAM free.
-2. Later, only once the rig works: the rig recorder - sample the bus pins in
+2. **Only if needed** (Ronny: no need seen now): the rig recorder - sample the bus pins in
    the Tang, dump the same tick CSV over the console, draw it with the same
-   converter, compare with the simulation's pictures. Nothing waits on it.
+   converter, compare with the simulation's pictures. Nothing waits on it;
+   build it only if a rig problem needs the real bus timing to find.
 
 ## Goal
 
@@ -63,7 +64,7 @@ checked by a unit test, so a wrong cycle fails instead of passing silently.
 ```mermaid
 flowchart LR
     T["Simulation test<br/>(Verilator / iverilog)"] -->|"wave file (VCD / FST)<br/>or tick CSV"| C["Converter<br/>bus_wavedrom.py"]
-    R["Later: Tang recorder<br/>on the real rig, over serial"] -->|"same tick CSV"| C
+    R["Only if needed: Tang recorder<br/>on the real rig, over serial"] -->|"same tick CSV"| C
     C -->|"one WaveJSON text file<br/>per bus cycle"| J["cycle .json<br/>(text)"]
     J --> U["Unit test:<br/>compare with the<br/>expected .json"]
     J --> P["Docs site:<br/>WaveDrom draws it"]
@@ -92,7 +93,7 @@ flowchart LR
 5. **Pages:** the docs site draws the `.json` files with WaveDrom. Each page
    lists the signals and links to [nd-bus-interface-3202d.md](nd-bus-interface-3202d.md).
    The pictures are never edited by hand.
-6. **The rig (later):** a small recorder in the Tang top samples the bus pins
+6. **The rig (only if needed):** a small recorder in the Tang top samples the bus pins
    into block RAM on a trigger and dumps them over the console UART as the
    same tick CSV. Same converter, same expected files: board and simulation
    must agree, and where they do not, that is a finding.
