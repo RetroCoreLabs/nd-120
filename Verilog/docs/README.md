@@ -46,6 +46,8 @@ history of any deleted handoff or plan is in git.
   when nobody drives them; each fact names its source.
 - [`bus-waveform-docs-plan.md`](bus-waveform-docs-plan.md) - plan for the
   bus-cycle pictures; the pictures themselves: [`bus-cycles/index.md`](bus-cycles/index.md).
+- [`loki-pio-real-cpu-test-plan.md`](loki-pio-real-cpu-test-plan.md) - plan:
+  LOKI's PIO bus programs and C driver as a card on the simulated ND-120 bus.
 
 Device READMEs and validation plans that build on the above:
 `../ND-BUS-DEVICES/README.md`, `../floppyTester/PLAN-P3-dma-master-validation.md`,
