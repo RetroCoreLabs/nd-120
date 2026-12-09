@@ -153,18 +153,18 @@ The hex address map that stood here was internally inconsistent (it labelled
 
 ### Main Memory
 
-**Dynamic RAM**:
-- **Technology**: 4164/41256 series DRAM
-- **Organization**: 16-bit words
-- **Capacity**: Up to 8MB
-- **Refresh**: Every 2ms
-- **Access Time**: 150-200ns
+**Dynamic RAM** (sheet 49, `MEM_RAM_49`):
+- **Technology**: six 1M x 9 DRAM SIP modules (THM91020/THM91070), modelled by
+  `Verilog/Shared/support/SIP1M9.v`
+- **Organization**: 3 banks of 2 modules; each word is 18 bits (16 data + 2 parity)
+- **Capacity**: up to 1M words per bank
+- **Refresh**: CAS-before-RAS cycles run by the PAL_44902A RAS/CAS state machine
+- Details and the measured protocol: `Verilog/docs/nd120-dram-memory.md`
 
-**Static RAM**:
-- **Technology**: 6264/62256 series SRAM
-- **Organization**: 8-bit or 16-bit
-- **Usage**: Cache, buffers, register files
-- **Access Time**: <70ns
+**Static RAM** (the parts named in the board's Verilog):
+- **IDT6168A** (4K x 4): the writable control store, 32 chips (`CPU_CS_WCS_21_22.v`)
+- **IMS1403**: one MMU page-table RAM (`CPU_MMU_PT_29.v`)
+- **Am9150**: in the cache (`CPU_MMU_CACHE_25.v`)
 
 ### I/O Address Map
 
