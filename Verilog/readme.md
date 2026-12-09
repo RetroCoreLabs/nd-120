@@ -242,7 +242,7 @@ Two flows (details in
   [`fpga/tang-nano-20k/sdram-test/`](fpga/tang-nano-20k/sdram-test/README.md) -
   buildable with both Gowin EDA (`sdram_test.gprj`) and the OSS flow (`make`),
   with a passing iverilog testbench (`make sim`). **Verified on hardware**:
-  OSS-flow bitstream, 1 MB write+verify passes; that README also
+  OSS-flow bitstream, write+verify of all 8 MB passes; that README also
   documents the usbipd/WSL2 program-and-console workflow.
 
 Key shared facts:
