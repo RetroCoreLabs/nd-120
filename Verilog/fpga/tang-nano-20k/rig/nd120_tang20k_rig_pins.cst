@@ -1,6 +1,6 @@
-// nd120_tang20k_rig_pins.cst - the 32 rig wires of the bring-up rig build
+// nd120_tang20k_rig_pins.cst - the 33 rig wires of the bring-up rig build
 // (make RIG=1). The Makefile joins this file to src/nd120_tang20k.cst with
-// the LED lines (balls 15-20) and sd_dat1 (ball 85) taken out: those balls
+// the LED lines (balls 15-20) sd_dat1 (ball 85) and sd_dat2 (ball 80) taken out: those balls
 // are rig wires here.
 //
 // Balls and port names: LOKI docs/design/nd120_tang20k_rig.cst (the
@@ -51,6 +51,7 @@ IO_LOC "i_le_out1" 27;   IO_PORT "i_le_out1" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
 IO_LOC "i_le_out2" 28;   IO_PORT "i_le_out2" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
 IO_LOC "i_bd_oe_bus" 25; IO_PORT "i_bd_oe_bus" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "i_le_int" 30;    IO_PORT "i_le_int" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC "i_oe_int" 80;    IO_PORT "i_oe_int" IO_TYPE=LVCMOS33 PULL_MODE=UP;   // /OE_INT idle 1 = BINT released
 
 // Bus drives: Pico drives, Tang reads. NOT inverted: 0 = asserted, idle 1.
 IO_LOC "i_bapr_out" 31;   IO_PORT "i_bapr_out" IO_TYPE=LVCMOS33 PULL_MODE=UP;

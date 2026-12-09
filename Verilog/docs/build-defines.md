@@ -247,7 +247,7 @@ only, and CI builds its bitstream. Install and flow notes:
 |---|---|---|
 | `VARIANT=slow\|crawl\|mid\|fast20\|full` | slow | Clock variant via `-DTANG_VARIANT_*` |
 | `CACHE=1` | 0 (cache OUT) | `-DND120_FORCE_CACHE` |
-| `RIG=1` | 0 | Bring-up rig build: `-DTANG_RIG` and `rig/nd120_rig_card.v` (the LOKI card's latches, modelled). The 32 rig wires replace the six LEDs and SD DAT1 (ball 85 = BERROR), the SD card runs 1-bit. Pins: `src/nd120_tang20k.cst` without those lines + `rig/nd120_tang20k_rig_pins.cst`; output files get `-rig` in their name. OSS flow only (no `gowin_build.ps1` switch yet) |
+| `RIG=1` | 0 | Bring-up rig build: `-DTANG_RIG` and `rig/nd120_rig_card.v` (the LOKI card's latches, modelled). The 33 rig wires replace the six LEDs, SD DAT1 (ball 85 = BERROR) and SD DAT2 (ball 80 = /OE_INT), the SD card runs 1-bit. Pins: `src/nd120_tang20k.cst` without those lines + `rig/nd120_tang20k_rig_pins.cst`; output files get `-rig` in their name. OSS flow only (no `gowin_build.ps1` switch yet) |
 | `make check` | - | Netlist gates: `IO_sdram_dq` tristate + latch census |
 | `make load` / `flash` | - | Program SRAM / config flash |
 | `make gowin` | - | Delegates to `gowin_build.ps1` |

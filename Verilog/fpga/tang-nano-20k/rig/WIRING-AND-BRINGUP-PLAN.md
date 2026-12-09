@@ -15,8 +15,8 @@ point-to-point, no PCB (design phase). Seam: `nd_bus_if.h`.
 
 ## Decisions locked
 
-1. **Wire list = 32-wire latched-interrupt map** (the newer `.cst`: 31 wires plus BERROR
-   since 2026-12-02), not the older 34-wire `TANG-RIG-PIN-BUDGET.STALE.md`
+1. **Wire list = 33-wire latched-interrupt map** (the newer `.cst`: 31 wires plus BERROR
+   and /OE_INT), not the older 34-wire `TANG-RIG-PIN-BUDGET.STALE.md`
    individual-interrupt map. Interrupts are NOT dedicated pins: the Pico writes a 4-bit
    mask on DBUS and pulses `LE_INT`; that freed balls 79/80/85 (ball 31 now carries
    /BAPR_OUT, moved off ball 79 = onboard WS2812 LED; ball 85 now carries BERROR; ball 80
@@ -26,6 +26,22 @@ point-to-point, no PCB (design phase). Seam: `nd_bus_if.h`.
    is the **first commit of the rig gateware** here in nd-120, later grown into the
    latch-model top.
 3. **Host tool = C# .NET console**, driving both control UARTs.
+
+## Voltage: every wire is 3.3 V on both ends
+
+Checked against the two boards' schematics, not assumed:
+
+- **Tang Nano 20K** (`doc/tang_nano_20k_schematic_v1.3.pdf`, sheet 2 MAIN and
+  sheet 6 POWER): every I/O bank runs at 3.3 V. VCCO_0 (pin 78), VCCO_1 (67),
+  VCCO_3 (58) and VCCX/VCCO_2/6/7 (3, 12, 64) are on +3V3; VCCO_4 (44) and
+  VCCO_5 (23) each have their own ME6211C33 regulator, a fixed 3.3 V part.
+  So no rig ball is on a 1.8 V bank, and every rig pin is `IO_TYPE=LVCMOS33`.
+- **Olimex RP2350-PICO2-BB48R** (LOKI `docs/olimex/PICO2-BB48_Rev_A.kicad_sch`):
+  the only supplies are +3.3V, +1V1 (the chip's core) and the 5 V VBUS/VSYS.
+  There is no 1.8 V rail, so the RP2350's I/O (IOVDD) runs at 3.3 V.
+- **The danger is 5 V, not 1.8 V.** The Tang header J5 pin 1 is +5V and the
+  Pico has VBUS/VSYS pins. No rig wire goes to any of them. Neither chip's
+  pins take 5 V.
 
 ## Polarity on the wires
 
@@ -164,8 +180,9 @@ physical header pin once read from the Olimex board header.
   ND-bus bring-up (the Pico `nd_bus_gpio.c` path, still scaffold/gated-off today).
 
 ## State today (verified 08-SEP-2026; wire list updated 02-DEC-2026)
-- Wire list: 32 wires, `LE_INT` on GPIO3, BERROR on ball 85 / GPIO39, sniffs inverted.
-  The skeleton top in LOKI (`docs/design/nd120_tang20k_rig.v`) follows it.
+- Wire list: 33 wires, `LE_INT` on GPIO3, BERROR on ball 85 / GPIO39, /OE_INT on
+  ball 80 / GPIO40, sniffs inverted. The skeleton top and `.cst` in LOKI
+  (`docs/design/nd120_tang20k_rig.v`) still have 32 wires: /OE_INT is not in them yet.
 - Tang rig gateware: the CPU top with the rig wires, `make RIG=1` in
   `fpga/tang-nano-20k/` (define `TANG_RIG`). The card's chips are modelled by
   `rig/nd120_rig_card.v` (unit test `make -C rig/sim test-rig-card`); pins in
@@ -174,9 +191,10 @@ physical header pin once read from the Olimex board header.
   into a bitstream, not run on the board.** The core's own Verilog devices (floppy, SMD,
   WD, tape DMA) are joined to the bus inside the core, so the rig card does not see their
   cycles.
-- Not handled yet: the Olimex 2.2 k pull-up on GPIO3 gives `LE_INT` a rising edge while
-  the Pico is in reset, which loads DBUS into the interrupt latch (LOKI
-  `nd120_tang20k_rig-BUILD.md`, "Still open").
+- The Olimex 2.2 k pull-up on GPIO3 gives `LE_INT` a rising edge while the Pico is in
+  reset, which loads DBUS into the interrupt latch. Handled as on the card: wire 33
+  `/OE_INT` (ball 80, pull-up, idle 1) keeps BINT released and CAP_STROBE blocked until
+  the firmware drives it low after writing a clean mask (unit test checks both).
 - Pico `nd_bus_gpio.c`: **scaffold, unvalidated, CMake-gated OFF**.
 - Nothing physically wired.
 

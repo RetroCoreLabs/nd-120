@@ -32,6 +32,7 @@ module nd120_rig_card_tb;
     wire o_ingrant, o_inident, o_berror;
     reg i_oe_in0 = 1, i_oe_in1 = 1, i_oe_in2 = 1;
     reg i_le_out0 = 0, i_le_out1 = 0, i_le_out2 = 0, i_bd_oe_bus = 1, i_le_int = 0;
+    reg i_oe_int = 1;   // /OE_INT idles high: interrupt latch off
     reg i_bapr_out = 1, i_bdry_out = 1, i_binput_out = 1, i_bdap_out = 1, i_breq_out = 1;
 
     nd120_rig_card dut (
@@ -49,7 +50,7 @@ module nd120_rig_card_tb;
         .o_ingrant(o_ingrant), .o_inident(o_inident), .o_berror(o_berror),
         .i_oe_in0(i_oe_in0), .i_oe_in1(i_oe_in1), .i_oe_in2(i_oe_in2),
         .i_le_out0(i_le_out0), .i_le_out1(i_le_out1), .i_le_out2(i_le_out2),
-        .i_bd_oe_bus(i_bd_oe_bus), .i_le_int(i_le_int),
+        .i_bd_oe_bus(i_bd_oe_bus), .i_le_int(i_le_int), .i_oe_int(i_oe_int),
         .i_bapr_out(i_bapr_out), .i_bdry_out(i_bdry_out), .i_binput_out(i_binput_out),
         .i_bdap_out(i_bdap_out), .i_breq_out(i_breq_out)
     );
@@ -117,6 +118,18 @@ module nd120_rig_card_tb;
         pico_read_latches(w);
         check("address taken at BAPR~ fall", w, ~24'o00001700 & 24'o77777777);
 
+        // 3a. While /OE_INT is high (card latch still off, as at Pico reset)
+        //     a CAP_STROBE pulse must NOT capture and a mask must NOT assert.
+        pico_int_latch(8'h2F);
+        pico_int_latch(8'h00);
+        ticks(4);
+        pico_read_latches(w);
+        check("no capture while /OE_INT high", w, ~24'o00001700 & 24'o77777777);
+        pico_int_latch(8'h0F); ticks(4);
+        check("BINT released while /OE_INT high", card_bint_n, 4'b1111);
+        pico_int_latch(8'h00);
+        i_oe_int = 0; ticks(3);   // firmware enables the latch
+
         // 3. Data word: CAP_STROBE pulse (U16 bit 5, 0->1->0), 2 ns LE_INT edges.
         pico_int_latch(8'h20);
         pico_int_latch(8'h00);
@@ -142,6 +155,10 @@ module nd120_rig_card_tb;
         // 6. Interrupt mask: bit n -> BINT(10+n) asserted (low).
         pico_int_latch(8'h05); ticks(4);
         check("BINT10 and BINT12 asserted", card_bint_n, 4'b1010);
+        i_oe_int = 1; ticks(3);
+        check("/OE_INT high releases a set mask", card_bint_n, 4'b1111);
+        i_oe_int = 0; ticks(3);
+        check("/OE_INT low brings it back", card_bint_n, 4'b1010);
         pico_int_latch(8'h00); ticks(4);
         check("BINT released", card_bint_n, 4'b1111);
 

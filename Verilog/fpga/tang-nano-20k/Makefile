@@ -171,7 +171,7 @@ $(BUILD)/oss.cst: src/nd120_tang20k.cst sdram-test/src/sdram_pins_oss.cst | $(BU
 # RIG=1: the same pins without the LEDs and SD DAT1 (their balls are rig
 # wires), plus the rig wires. One source for every shared pin.
 $(BUILD)/oss-rig.cst: src/nd120_tang20k.cst rig/nd120_tang20k_rig_pins.cst sdram-test/src/sdram_pins_oss.cst | $(BUILD)
-	grep -v '"led\[\|"sd_dat1"' src/nd120_tang20k.cst > $@
+	grep -v '"led\[\|"sd_dat1"\|"sd_dat2"' src/nd120_tang20k.cst > $@
 	cat rig/nd120_tang20k_rig_pins.cst sdram-test/src/sdram_pins_oss.cst >> $@
 
 # 'rm -f $@' + pipefail are LOAD-BEARING, do not drop them (14-JUL-2026):

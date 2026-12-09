@@ -20,7 +20,9 @@
 **  - U16    interrupt/config latch, loaded from DBUS on the RISING edge of **
 **           LE_INT: bits 0-3 = assert BINT10-13, bit 5 = CAP_STROBE.        **
 **           (BUS-GLUE-LOGIC.md table "U16 bit"; nd_bus_gpio.c               **
-**           int_latch_flush.) /OE_INT is not a rig wire: outputs always on. **
+**           int_latch_flush.) /OE_INT (rig wire 33, idle 1) gates U16:    **
+**           1 = BINT10-13 released and CAP_STROBE held low (R46), as    **
+**           while the card firmware has not yet enabled the latch.       **
 **  - 74LVC14 inverters in front of the eleven sniff pins: a sniff wire is   **
 **           1 when its bus line is ASSERTED (low), so all are 0 on an idle  **
 **           bus (nd_bus_pins.h "POLARITY AT THE GPIO PINS").                **
@@ -87,6 +89,7 @@ module nd120_rig_card (
     input  wire        i_le_out0, i_le_out1, i_le_out2,
     input  wire        i_bd_oe_bus,
     input  wire        i_le_int,
+    input  wire        i_oe_int,     // /OE_INT: 0 = U16 outputs on, 1 = off
     input  wire        i_bapr_out, i_bdry_out, i_binput_out, i_bdap_out, i_breq_out
 );
 
@@ -109,20 +112,22 @@ module nd120_rig_card (
             cap_toggle <= 1'b0;
         end else begin
             int_latch <= io_dbus;
-            if (io_dbus[5] && !int_latch[5])
+            // CAP_STROBE only reaches the latch clock while U16 is enabled.
+            if (io_dbus[5] && !int_latch[5] && !i_oe_int)
                 cap_toggle <= ~cap_toggle;
         end
 
     // ======================================================================
     // Into the CPU clock: two flops on every Pico wire and latch output
     // ======================================================================
-    reg [1:0] s_bapr, s_bdry, s_binput, s_bdap, s_breq, s_bdoe, s_cap;
+    reg [1:0] s_bapr, s_bdry, s_binput, s_bdap, s_breq, s_bdoe, s_cap, s_oeint;
     reg [23:0] s_word0, s_word1;
     reg [3:0]  s_int0, s_int1;
     always @(posedge clk or negedge rst_n)
         if (!rst_n) begin
             s_bapr <= 2'b11; s_bdry <= 2'b11; s_binput <= 2'b11;
             s_bdap <= 2'b11; s_breq <= 2'b11; s_bdoe <= 2'b11; s_cap <= 2'b00;
+            s_oeint <= 2'b11;
             s_word0 <= 24'hFFFFFF; s_word1 <= 24'hFFFFFF;
             s_int0 <= 4'h0; s_int1 <= 4'h0;
         end else begin
@@ -132,6 +137,7 @@ module nd120_rig_card (
             s_bdap   <= {s_bdap[0],   i_bdap_out};
             s_breq   <= {s_breq[0],   i_breq_out};
             s_bdoe   <= {s_bdoe[0],   i_bd_oe_bus};
+            s_oeint  <= {s_oeint[0],  i_oe_int};
             s_cap    <= {s_cap[0],    cap_toggle};
             s_word0  <= out_word;    s_word1 <= s_word0;
             s_int0   <= int_latch[3:0]; s_int1 <= s_int0;
@@ -143,7 +149,7 @@ module nd120_rig_card (
     assign card_bdap_n   = s_bdap[1];
     assign card_breq_n   = s_breq[1];
     assign card_bd_n     = s_bdoe[1] ? 24'hFFFFFF : s_word1;   // /BD_OE_BUS low = drive
-    assign card_bint_n   = ~s_int1;                            // mask bit 1 = assert
+    assign card_bint_n   = s_oeint[1] ? 4'hF : ~s_int1;   // /OE_INT high: all released
 
     // ======================================================================
     // Input latches U1-U3: LATCH_CLK = BAPR_IN XOR CAP_STROBE

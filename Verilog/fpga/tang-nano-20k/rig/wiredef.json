@@ -3,11 +3,11 @@
   "meta": {
     "title": "Pico <-> Tang Nano 20K - ND-bus rig wiring",
     "authoritative_source": "LOKI/docs/design/nd120_tang20k_rig.cst + LOKI/src/hal/rp2350-card/nd_bus_pins.h",
-    "wire_count": 32,
+    "wire_count": 33,
     "voltage": "3.3V LVCMOS33, no level shifters",
     "directions": "dir is from the FPGA(Tang) view: OUT=Tang drives->Pico samples; IN=Pico drives->Tang samples; BIDIR=shared data bus",
-    "notes": "Interrupts are latched over DBUS via LE_INT (no dedicated BINT pins). Daisy OE not wired. NOTE two direction conventions: wires[].dir is Tang-view (OUT=Tang drives); the board columns kind is the ND-bus signal-name view (=Pico view, the opposite for non-BIDIR) - do NOT make them match. Cable 12 (LE_INT) ends on Pico GPIO3 since the LOKI pin swap of 2026-12-01 (it was GPIO39); cable 32 (BERROR, ball 85 to GPIO39) was added 2026-12-02. POLARITY (LOKI src/hal/rp2350-card/nd_bus_pins.h, 'POLARITY AT THE GPIO PINS'): a wire carries what the Pico PIN carries on the card, not the ND bus level. Wires with dir OUT (Tang drives: the sniffs and BERROR) are INVERTED, 1 = bus line asserted, idle 0, because the card has a 74LVC14A inverter in front of each such pin. The five /x_OUT wires (dir IN) are not inverted: 0 = the Pico asserts the line, idle 1. /OE_IN_n and /BD_OE_BUS: 0 = enabled, idle 1. LE_OUT_n and LE_INT: rising edge loads, idle 0. A leading '/' in a signal name names the bus line; it does not mean the wire is active low.",
-    "pin_overlap": "Tang balls 15-20 are the CPU's led[0-5] (repurposed by the bus HAL); balls 80-84 are the CPU SD card (kept free); ball 85 (sd D1) carries BERROR on the rig - the CPU's SD reader is 1-bit and an SD memory card leaves DAT1 as an input, but a rig top with the CPU in it must not also put sd_dat1 on ball 85; 'HSPI' silk pins carry no PSRAM (CPU memory is on-package SDRAM). See per-pin notes."
+    "notes": "Interrupts are latched over DBUS via LE_INT (no dedicated BINT pins). Daisy OE not wired. NOTE two direction conventions: wires[].dir is Tang-view (OUT=Tang drives); the board columns kind is the ND-bus signal-name view (=Pico view, the opposite for non-BIDIR) - do NOT make them match. Cable 12 (LE_INT) ends on Pico GPIO3 since the LOKI pin swap of 2026-12-01 (it was GPIO39); cable 32 (BERROR, ball 85 to GPIO39) was added 2026-12-02. POLARITY (LOKI src/hal/rp2350-card/nd_bus_pins.h, 'POLARITY AT THE GPIO PINS'): a wire carries what the Pico PIN carries on the card, not the ND bus level. Wires with dir OUT (Tang drives: the sniffs and BERROR) are INVERTED, 1 = bus line asserted, idle 0, because the card has a 74LVC14A inverter in front of each such pin. The five /x_OUT wires (dir IN) are not inverted: 0 = the Pico asserts the line, idle 1. /OE_IN_n and /BD_OE_BUS: 0 = enabled, idle 1. LE_OUT_n and LE_INT: rising edge loads, idle 0. A leading '/' in a signal name names the bus line; it does not mean the wire is active low. Cable 33 (/OE_INT, Pico GPIO40 to Tang ball 80) gates the interrupt latch as on the card: 1 = all BINT released and CAP_STROBE held low; idle 1 (Ronny's choice for the LE_INT reset edge).",
+    "pin_overlap": "Tang balls 15-20 are the CPU's led[0-5] (repurposed by the bus HAL); balls 81-84 are the CPU SD card (kept free); ball 80 (sd D2) carries /OE_INT on the rig - the rig build runs the SD card 1-bit; ball 85 (sd D1) carries BERROR on the rig - the CPU's SD reader is 1-bit and an SD memory card leaves DAT1 as an input, but a rig top with the CPU in it must not also put sd_dat1 on ball 85; 'HSPI' silk pins carry no PSRAM (CPU memory is on-package SDRAM). See per-pin notes."
   },
   "clock_reset": [
     {
@@ -272,8 +272,9 @@
           },
           {
             "pin": "G40",
-            "signal": "free",
-            "kind": "FREE"
+            "signal": "/OE_INT",
+            "kind": "OUT",
+            "note": "interrupt-latch output enable, 0 = BINT outputs on; idle 1 (card: 10 k pull-up R11)"
           },
           {
             "pin": "G41",
@@ -476,10 +477,10 @@
           },
           {
             "ball": "80",
-            "signal": "free",
-            "gpio": null,
-            "kind": "FREE",
-            "note": "CPU SD-card pin (sd D2); kept free"
+            "signal": "/OE_INT",
+            "gpio": "G40",
+            "kind": "OUT",
+            "note": "CPU SD-card pin (sd D2); /OE_INT on the rig, whose SD card runs 1-bit"
           },
           {
             "ball": "42",
@@ -877,6 +878,16 @@
       "tang_ball": 85,
       "group": "SLOW_SNIFF",
       "note": "added 2026-12-02. Inverted like the other sniffs: 1 = BERROR asserted (bus timeout), idle 0. Ball 85 is the microSD slot's DAT1; fit only after cable 12 has left GPIO39",
+      "series_r_ohm": null
+    },
+    {
+      "cable": 33,
+      "signal": "/OE_INT",
+      "dir": "IN",
+      "pico_gpio": 40,
+      "tang_ball": 80,
+      "group": "LATCH_CTRL",
+      "note": "interrupt-latch output enable as on the card (U16 /OE): 1 = BINT10-13 released and CAP_STROBE held low, 0 = the latched mask reaches the bus. Idle 1; the Tang ball has a pull-up",
       "series_r_ohm": null
     }
   ]

@@ -36,6 +36,7 @@ module ND120_TANG20K_TOP (
     input  wire i_oe_in0, i_oe_in1, i_oe_in2,
     input  wire i_le_out0, i_le_out1, i_le_out2,
     input  wire i_bd_oe_bus, i_le_int,
+    input  wire i_oe_int,   //! /OE_INT: 1 = card interrupt outputs off (ball 80, the SD DAT2 pin)
     input  wire i_bapr_out, i_bdry_out, i_binput_out, i_bdap_out, i_breq_out,
 `else
     output wire [5:0] led,  //! 6 board LEDs, ACTIVE LOW (pins 15-20)
@@ -51,8 +52,8 @@ module ND120_TANG20K_TOP (
     inout  wire sd_dat0,  //! bidirectional: card read data
 `ifndef TANG_RIG
     inout  wire sd_dat1,  //! 4-bit bus mode only; released (pulled high) otherwise
-`endif
     inout  wire sd_dat2,
+`endif
     inout  wire sd_dat3,
 
     // Embedded SDRAM ("magic" port names - Gowin EDA connects these to the
@@ -2160,7 +2161,11 @@ module ND120_TANG20K_TOP (
 `endif
       .sd_dat1_o (s_sd_dat1_o),
       .sd_dat1_oe(s_sd_dat1_oe),
+`ifdef TANG_RIG
+      .sd_dat2_i (1'b1),                // no DAT2 pin: ball 80 carries /OE_INT
+`else
       .sd_dat2_i (sd_dat2),
+`endif
       .sd_dat2_o (s_sd_dat2_o),
       .sd_dat2_oe(s_sd_dat2_oe),
       .sd_dat3_i (sd_dat3),
@@ -2213,8 +2218,8 @@ module ND120_TANG20K_TOP (
   // including DAT3 at CMD0 (SD-native mode select).
 `ifndef TANG_RIG
   assign sd_dat1 = s_sd_dat1_oe ? s_sd_dat1_o : 1'bz;
-`endif
   assign sd_dat2 = s_sd_dat2_oe ? s_sd_dat2_o : 1'bz;
+`endif
   assign sd_dat3 = s_sd_dat3_oe ? s_sd_dat3_o : 1'bz;
 
   /**********************************************
@@ -2549,7 +2554,7 @@ module ND120_TANG20K_TOP (
       .o_ingrant(o_ingrant), .o_inident(o_inident), .o_berror(o_berror),
       .i_oe_in0(i_oe_in0), .i_oe_in1(i_oe_in1), .i_oe_in2(i_oe_in2),
       .i_le_out0(i_le_out0), .i_le_out1(i_le_out1), .i_le_out2(i_le_out2),
-      .i_bd_oe_bus(i_bd_oe_bus), .i_le_int(i_le_int),
+      .i_bd_oe_bus(i_bd_oe_bus), .i_le_int(i_le_int), .i_oe_int(i_oe_int),
       .i_bapr_out(i_bapr_out), .i_bdry_out(i_bdry_out), .i_binput_out(i_binput_out),
       .i_bdap_out(i_bdap_out), .i_breq_out(i_breq_out)
   );
