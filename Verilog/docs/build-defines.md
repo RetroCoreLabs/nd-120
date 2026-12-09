@@ -36,6 +36,7 @@ hand-edited defines.
 | `USE_TRANSPARENT_LATCHES` | Derived, never set directly: `VERILATOR_SIM && !FPGA_FF_MODE` (`ND120_TOP.v:23-27`). Guards the latch branches in the PALs, `AM29841.v`, `CPU_CS_ACAL_17.v` | derived | follows the two above |
 | `TARGET_NEXYS4DDR` / `TARGET_TANG20K` / `TARGET_BASYS3` / `TARGET_CMOD_A7` / `TARGET_XILINX7` | Board/vendor markers for the few places RTL must know the board (clock wiring in `ND120_TOP.v`, board tops) | each board's build flow | one per board build; none in sim |
 | `GOWIN` | Gowin BRAM/PROM primitives instead of Xilinx inference (`CPU_CS_PROM_19.v`) | `fpga/tang-nano-20k/src/tang20k_defines.v:14` | Tang: ON. Everything else: OFF |
+| `TANG_RIG` | Tang bring-up rig top: rig wires instead of LEDs and SD DAT1, the LOKI card glue (`fpga/tang-nano-20k/rig/nd120_rig_card.v`) on the core's C-plug ports, SD 1-bit | Tang OSS `make RIG=1` | OFF everywhere |
 
 ### Memory backend (exactly one per FPGA build - `MEM_43.v` errors if none is selected)
 
@@ -244,8 +245,9 @@ only, and CI builds its bitstream. Install and flow notes:
 
 | Variable / target | Default | What it does |
 |---|---|---|
-| `VARIANT=slow\|crawl\|full` | slow | Clock variant via `-DTANG_VARIANT_*`. Does NOT accept `mid`/`fast20` (`Makefile:45-53`; the ps1 does) |
+| `VARIANT=slow\|crawl\|mid\|fast20\|full` | slow | Clock variant via `-DTANG_VARIANT_*` |
 | `CACHE=1` | 0 (cache OUT) | `-DND120_FORCE_CACHE` |
+| `RIG=1` | 0 | Bring-up rig build: `-DTANG_RIG` and `rig/nd120_rig_card.v` (the LOKI card's latches, modelled). The 32 rig wires replace the six LEDs and SD DAT1 (ball 85 = BERROR), the SD card runs 1-bit. Pins: `src/nd120_tang20k.cst` without those lines + `rig/nd120_tang20k_rig_pins.cst`; output files get `-rig` in their name. OSS flow only (no `gowin_build.ps1` switch yet) |
 | `make check` | - | Netlist gates: `IO_sdram_dq` tristate + latch census |
 | `make load` / `flash` | - | Program SRAM / config flash |
 | `make gowin` | - | Delegates to `gowin_build.ps1` |

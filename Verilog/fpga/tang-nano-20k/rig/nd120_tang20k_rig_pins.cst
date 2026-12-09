@@ -1,0 +1,60 @@
+// nd120_tang20k_rig_pins.cst - the 32 rig wires of the bring-up rig build
+// (make RIG=1). The Makefile joins this file to src/nd120_tang20k.cst with
+// the LED lines (balls 15-20) and sd_dat1 (ball 85) taken out: those balls
+// are rig wires here.
+//
+// Balls and port names: LOKI docs/design/nd120_tang20k_rig.cst (the
+// authoritative pin map, see WIRING-AND-BRINGUP-PLAN.md) and wiredef.json.
+//
+// PULL_MODE (LOKI docs/design/nd120_tang20k_rig-BUILD.md, "Pull-ups, open
+// drain and idle levels on the rig"): an RP2350 pad leaves reset with its
+// pull-DOWN on, so until the firmware runs, a Pico-driven wire reads LOW.
+//   - The five bus drives and the four enables are active low: LOW would
+//     mean "asserted" / "enabled". PULL_MODE=UP holds them idle instead.
+//     NOT MEASURED: whether the Gowin pull-up wins against the RP2350
+//     pull-down; if it does not, a 10 k resistor to the Pico's 3.3 V per
+//     wire is the fix (BUILD.md).
+//   - LE_OUT_0..2 idle 0 and load on a RISING edge: PULL_MODE=DOWN keeps
+//     them at their idle level.
+//   - LE_INT: NONE. The Olimex module has a fixed 2.2 k pull-up on GPIO3,
+//     which a Tang pull-down would only fight.
+//   - The sniffs and DBUS: Tang-driven / both-way, no pull (as the LOKI file).
+
+IO_LOC "io_dbus[0]" 42; IO_PORT "io_dbus[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[1]" 41; IO_PORT "io_dbus[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[2]" 56; IO_PORT "io_dbus[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[3]" 54; IO_PORT "io_dbus[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[4]" 51; IO_PORT "io_dbus[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[5]" 48; IO_PORT "io_dbus[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[6]" 55; IO_PORT "io_dbus[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "io_dbus[7]" 49; IO_PORT "io_dbus[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+
+// Sniffs: Tang drives, Pico samples. Wire 1 = line asserted, idle 0.
+IO_LOC "o_bapr" 15;     IO_PORT "o_bapr" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_bioxe" 16;    IO_PORT "o_bioxe" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_bdap" 76;     IO_PORT "o_bdap" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_bdry_in" 86;  IO_PORT "o_bdry_in" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_bmem" 17;     IO_PORT "o_bmem" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_binack" 18;   IO_PORT "o_binack" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_bmcl" 26;     IO_PORT "o_bmcl" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_binput" 29;   IO_PORT "o_binput" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_ingrant" 19;  IO_PORT "o_ingrant" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_inident" 20;  IO_PORT "o_inident" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC "o_berror" 85;   IO_PORT "o_berror" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+
+// Latch control: Pico drives, Tang reads.
+IO_LOC "i_oe_in0" 73;    IO_PORT "i_oe_in0" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_oe_in1" 74;    IO_PORT "i_oe_in1" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_oe_in2" 75;    IO_PORT "i_oe_in2" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_le_out0" 77;   IO_PORT "i_le_out0" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC "i_le_out1" 27;   IO_PORT "i_le_out1" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC "i_le_out2" 28;   IO_PORT "i_le_out2" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC "i_bd_oe_bus" 25; IO_PORT "i_bd_oe_bus" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_le_int" 30;    IO_PORT "i_le_int" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+
+// Bus drives: Pico drives, Tang reads. NOT inverted: 0 = asserted, idle 1.
+IO_LOC "i_bapr_out" 31;   IO_PORT "i_bapr_out" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_bdry_out" 72;   IO_PORT "i_bdry_out" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_binput_out" 71; IO_PORT "i_binput_out" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_bdap_out" 53;   IO_PORT "i_bdap_out" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC "i_breq_out" 52;   IO_PORT "i_breq_out" IO_TYPE=LVCMOS33 PULL_MODE=UP;

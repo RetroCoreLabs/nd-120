@@ -102,11 +102,23 @@ ifeq ($(CACHE),1)
   VDEFS += -DND120_FORCE_CACHE
 endif
 
+# RIG=1: the bring-up rig build (LOKI on the Olimex Pico, dupont wires).
+# Defines TANG_RIG: the 32 rig wires replace the LEDs and SD DAT1, the SD
+# card runs 1-bit, and rig/nd120_rig_card.v (the card's latches, modelled)
+# sits between the wires and the core's bus. Plan: rig/WIRING-AND-BRINGUP-PLAN.md.
+RIG ?= 0
+ifeq ($(RIG),1)
+  VDEFS += -DTANG_RIG
+endif
+
 # One source of truth: the ordered .v list from the Gowin project file
 # (src/tang20k_defines.v is first; yosys keeps `defines across a single
 # read_verilog file list, same as the Gowin ordered compilation unit).
 # Absolute, because yosys runs in the build folder.
 SRCS := $(abspath $(shell grep -o '<File path="[^"]*"' $(GPRJ) | sed 's/<File path="//;s/"//' | grep '\.v$$'))
+ifeq ($(RIG),1)
+  SRCS += $(abspath rig/nd120_rig_card.v)
+endif
 
 # The SD-FAT sources `include "sd_fat_features.vh" - give yosys the path.
 # (Gowin EDA resolves includes from the file list's own directories.)
@@ -115,7 +127,8 @@ SRCS := $(abspath $(shell grep -o '<File path="[^"]*"' $(GPRJ) | sed 's/<File pa
 # why the path has to be explicit here.
 INCS = -I$(abspath ../../SD-FAT/circuit) -I$(abspath ../../Shared/support)
 
-OSS_BASE  = $(BUILD)/nd120_tang20k_oss-$(VARIANT)
+OSS_BASE  = $(BUILD)/nd120_tang20k_oss-$(VARIANT)$(if $(filter 1,$(RIG)),-rig)
+OSS_CST   = $(BUILD)/oss$(if $(filter 1,$(RIG)),-rig).cst
 FS_OSS    = $(OSS_BASE).fs
 FS_GOWIN  = $(BUILD)/nd120_tang20k_build/impl/pnr/nd120_tang20k_build.fs
 
@@ -155,18 +168,24 @@ $(OSS_BASE).json: $(SRCS) $(GPRJ) | $(BUILD)
 $(BUILD)/oss.cst: src/nd120_tang20k.cst sdram-test/src/sdram_pins_oss.cst | $(BUILD)
 	cat $^ > $@
 
+# RIG=1: the same pins without the LEDs and SD DAT1 (their balls are rig
+# wires), plus the rig wires. One source for every shared pin.
+$(BUILD)/oss-rig.cst: src/nd120_tang20k.cst rig/nd120_tang20k_rig_pins.cst sdram-test/src/sdram_pins_oss.cst | $(BUILD)
+	grep -v '"led\[\|"sd_dat1"' src/nd120_tang20k.cst > $@
+	cat rig/nd120_tang20k_rig_pins.cst sdram-test/src/sdram_pins_oss.cst >> $@
+
 # 'rm -f $@' + pipefail are LOAD-BEARING, do not drop them (14-JUL-2026):
 # nextpnr writes nothing when it fails, and `| tee` hides its exit status, so
 # the old `test -f $@` passed against a PREVIOUS run's file. A failed PnR then
 # reported success and `make load` flashed a stale bitstream - measured here as
 # a 2-day-old .fs presented as a fresh build.
-$(OSS_BASE)_pnr.json: $(OSS_BASE).json $(BUILD)/oss.cst
+$(OSS_BASE)_pnr.json: $(OSS_BASE).json $(OSS_CST)
 	rm -f $@
 	set -o pipefail; nextpnr-himbaechel --json $(OSS_BASE).json \
 	    --write $@ \
 	    --device $(DEVICE) \
 	    --vopt family=$(FAMILY) \
-	    --vopt cst=$(BUILD)/oss.cst 2>&1 | tee $(OSS_BASE)-pnr.log
+	    --vopt cst=$(OSS_CST) 2>&1 | tee $(OSS_BASE)-pnr.log
 	@test -f $@
 
 $(FS_OSS): $(OSS_BASE)_pnr.json

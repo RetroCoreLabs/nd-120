@@ -115,11 +115,12 @@ are authoritative.
 `.cst` and `wiredef.json` (`wire_count` 32).
 
 Ball 85 is the microSD slot's DAT1 (10 kΩ pull-up on the Tang board) and is also on the
-header. The CPU top places `sd_dat1` there (`src/nd120_tang20k.cst`) and never drives it:
-its SD reader is 1-bit. An SD memory card keeps DAT1 as an input unless the host switches
-it to the 4-bit bus (SD Physical Layer spec: DAT1-DAT3 are inputs after power-up), so a
-card in the slot does not fight the BERROR wire. A rig top that has the CPU in it must
-not also put `sd_dat1` on ball 85.
+header. The normal CPU top places `sd_dat1` there (`src/nd120_tang20k.cst`) and DOES
+drive it: its SD card runs the 4-bit bus (`USE_4BIT(1)` in `src/ND120_TANG20K_TOP.v`).
+The rig build (`make RIG=1`, define `TANG_RIG`) therefore drops `sd_dat1` and runs the SD
+card 1-bit. An SD memory card keeps DAT1 as an input unless the host switches it to the
+4-bit bus (SD Physical Layer spec: DAT1-DAT3 are inputs after power-up), so with the
+1-bit host a card in the slot does not fight the BERROR wire.
 
 **On an already wired rig, two changes:** move the Pico end of cable 12 (`LE_INT`) from
 GPIO39 to GPIO3, then add cable 32 from Tang ball 85 to Pico GPIO39. In that order: GPIO39
@@ -165,7 +166,17 @@ physical header pin once read from the Olimex board header.
 ## State today (verified 08-SEP-2026; wire list updated 02-DEC-2026)
 - Wire list: 32 wires, `LE_INT` on GPIO3, BERROR on ball 85 / GPIO39, sniffs inverted.
   The skeleton top in LOKI (`docs/design/nd120_tang20k_rig.v`) follows it.
-- Tang rig gateware: **not written** (the `.cst` says so).
+- Tang rig gateware: the CPU top with the rig wires, `make RIG=1` in
+  `fpga/tang-nano-20k/` (define `TANG_RIG`). The card's chips are modelled by
+  `rig/nd120_rig_card.v` (unit test `make -C rig/sim test-rig-card`); pins in
+  `rig/nd120_tang20k_rig_pins.cst`, with pull-ups on the Pico-driven active-low wires.
+  Passes the netlist gates (`make check RIG=1`). **Not yet placed and routed, not built
+  into a bitstream, not run on the board.** The core's own Verilog devices (floppy, SMD,
+  WD, tape DMA) are joined to the bus inside the core, so the rig card does not see their
+  cycles.
+- Not handled yet: the Olimex 2.2 k pull-up on GPIO3 gives `LE_INT` a rising edge while
+  the Pico is in reset, which loads DBUS into the interrupt latch (LOKI
+  `nd120_tang20k_rig-BUILD.md`, "Still open").
 - Pico `nd_bus_gpio.c`: **scaffold, unvalidated, CMake-gated OFF**.
 - Nothing physically wired.
 

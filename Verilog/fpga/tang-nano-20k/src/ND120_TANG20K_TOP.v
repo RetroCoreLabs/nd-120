@@ -24,17 +24,34 @@ module ND120_TANG20K_TOP (
     input wire uart_rxp,  //! UART receive (from BL616, pin 70)
     output wire uart_txp, //! UART transmit (to BL616, pin 69)
 
+`ifdef TANG_RIG
+    // Bring-up rig (LOKI on the Olimex Pico, dupont wires). Balls 15-20 carry
+    // rig wires, so the LEDs are gone; ball 85 is the BERROR wire, so SD
+    // DAT1 is gone and the SD card runs 1-bit. Wire list, polarity and balls:
+    // fpga/tang-nano-20k/rig/wiredef.json and WIRING-AND-BRINGUP-PLAN.md.
+    // The card chips are modelled by rig/nd120_rig_card.v.
+    inout  wire [7:0] io_dbus,
+    output wire o_bapr, o_bioxe, o_bdap, o_bdry_in,
+    output wire o_bmem, o_binack, o_bmcl, o_binput, o_ingrant, o_inident, o_berror,
+    input  wire i_oe_in0, i_oe_in1, i_oe_in2,
+    input  wire i_le_out0, i_le_out1, i_le_out2,
+    input  wire i_bd_oe_bus, i_le_int,
+    input  wire i_bapr_out, i_bdry_out, i_binput_out, i_bdap_out, i_breq_out,
+`else
     output wire [5:0] led,  //! 6 board LEDs, ACTIVE LOW (pins 15-20)
+`endif
 
     // microSD slot (SD-native mode). Pin map and PULL_MODE come from the
     // silicon-proven sd-fat-test/src/nano20k_sd.cst - the slot has external
-    // 10K pull-ups (R53-R57), so released lines idle high. Only CMD and DAT0
-    // are used: the storage reader is 1-bit (the 4-bit writer is not built in
-    // this design), so DAT1-3 are not brought out at all.
+    // 10K pull-ups (R53-R57), so released lines idle high. All four DAT lines
+    // are used: the storage runs the 4-bit bus (nd_storage_devices USE_4BIT,
+    // below). The rig build runs it 1-bit and has no DAT1 (ball 85 = BERROR).
     output wire sd_clk,
     inout  wire sd_cmd,   //! bidirectional: host commands / card responses
     inout  wire sd_dat0,  //! bidirectional: card read data
+`ifndef TANG_RIG
     inout  wire sd_dat1,  //! 4-bit bus mode only; released (pulled high) otherwise
+`endif
     inout  wire sd_dat2,
     inout  wire sd_dat3,
 
@@ -138,6 +155,35 @@ module ND120_TANG20K_TOP (
   wire [15:0] s_ireq_15_0_n /* synthesis syn_keep=1 */;  // raw interrupt-request vector (active low) for grant-source capture
   wire [15:0] s_xmic_dbg /* synthesis syn_keep=1 */;  // microsequencer address-advance probe (Tang 06000-hang root cause)
 
+  // The CPU board's own drives of the C-plug lines (bus levels). Used by the
+  // rig card below; unused (and removed by synthesis) in every other build.
+  wire [23:0] s_core_bd_n_out;
+  wire s_core_bapr_n_out, s_core_bdry_n_out, s_core_binput_n_out, s_core_bdap_n_out;
+  wire s_core_berror_n, s_core_binack_n, s_core_bioxe_n, s_core_bmem_n;
+  wire s_core_outgrant_n, s_core_outident_n, s_core_mcl_n;
+
+`ifdef TANG_RIG
+  // What the rig card (the LOKI firmware on the Pico) drives onto the bus.
+  wire [23:0] s_rig_bd_n;
+  wire s_rig_bapr_n, s_rig_bdry_n, s_rig_binput_n, s_rig_bdap_n, s_rig_breq_n;
+  wire [3:0] s_rig_bint_n;   // {BINT13,BINT12,BINT11,BINT10}
+
+  wire BREQ_n = s_rig_breq_n;
+  wire BINT10_n = s_rig_bint_n[0];
+  wire BINT11_n = s_rig_bint_n[1];
+  wire BINT12_n = s_rig_bint_n[2];
+  wire BINT13_n = s_rig_bint_n[3];
+  wire BINT15_n = 1'b1;
+  wire POWSENSE_n = 1'b1;
+
+  wire [23:0] BD_23_0_n_IN = s_rig_bd_n;
+
+  wire SEMRQ_n_IN = 1'b1;
+  wire BINPUT_n_IN = s_rig_binput_n;
+  wire BDAP_n_IN = s_rig_bdap_n;
+  wire BDRY_n_IN = s_rig_bdry_n;
+  wire BAPR_n_IN = s_rig_bapr_n;
+`else
   wire BREQ_n = 1'b1;
   wire BINT10_n = 1'b1;
   wire BINT11_n = 1'b1;
@@ -153,6 +199,7 @@ module ND120_TANG20K_TOP (
   wire BDAP_n_IN = 1'b1;
   wire BDRY_n_IN = 1'b1;
   wire BAPR_n_IN = 1'b1;
+`endif
 
   // Installation number, the s_high/s_low helpers, SEL_TESTMUX and the baud
   // rate thumbwheel (8 = 9600 baud, BAUDV microcode page 158) are CPU-board
@@ -2022,7 +2069,11 @@ module ND120_TANG20K_TOP (
       // card never accepted the ACMD6 width switch and every 4-bit transfer
       // read garbage; the reader's published card_rca is now wired through
       // (gate: make test-nds-mount-4bit in SD-FAT/sim).
+`ifdef TANG_RIG
+      .USE_4BIT      (0),               // rig: ball 85 (DAT1) is the BERROR wire
+`else
       .USE_4BIT      (1),
+`endif
       .SIMULATE(0),                     // real card: full-length SD init
       .INCLUDE_TAPE(TANG_INC_TAPE),
       .INCLUDE_FLOPPY(TANG_INC_FLOPPY),
@@ -2102,7 +2153,11 @@ module ND120_TANG20K_TOP (
       .sd_dat0_oe(s_sd_dat0_oe),
       .dbg_sd_busy   (s_dbg_sd_busy),
       .dbg_cache_pend(s_dbg_cache_pend),
+`ifdef TANG_RIG
+      .sd_dat1_i (1'b1),                // no DAT1 pin: idles high as on the pulled-up slot
+`else
       .sd_dat1_i (sd_dat1),
+`endif
       .sd_dat1_o (s_sd_dat1_o),
       .sd_dat1_oe(s_sd_dat1_oe),
       .sd_dat2_i (sd_dat2),
@@ -2156,7 +2211,9 @@ module ND120_TANG20K_TOP (
   // netlist 12-JUL-2026 - see fpga/tang-nano-20k/sd-fat-test/README.md. The pads idle
   // released and the slot's external 10K pull-ups hold the lines high,
   // including DAT3 at CMD0 (SD-native mode select).
+`ifndef TANG_RIG
   assign sd_dat1 = s_sd_dat1_oe ? s_sd_dat1_o : 1'bz;
+`endif
   assign sd_dat2 = s_sd_dat2_oe ? s_sd_dat2_o : 1'bz;
   assign sd_dat3 = s_sd_dat3_oe ? s_sd_dat3_o : 1'bz;
 
@@ -2230,6 +2287,7 @@ module ND120_TANG20K_TOP (
       else if (|s_led_sd_stretch)      s_led_sd_stretch <= s_led_sd_stretch - 24'd1;
     end
 
+`ifndef TANG_RIG   // the rig build has no LEDs: balls 15-20 are rig wires
   assign led[0] = ~|s_led_rd_stretch; // ON = storage BLOCK READ in the last ~150 ms
   assign led[1] = ~|s_led_wr_stretch; // ON = storage BLOCK WRITE in the last ~150 ms
 `ifdef TANG_PC_HISTORY
@@ -2250,6 +2308,7 @@ module ND120_TANG20K_TOP (
   assign led[3] = ~s_sd_status[0];    // sd_status low bit
   assign led[4] = ~s_sd_status[1];    // sd_status high bit (both lit = OK)
   assign led[5] = clockTicks[24];     // heartbeat ~0.8 Hz (clock alive)
+`endif
 
   /* verilator lint_off UNUSEDSIGNAL */
   wire unused_analyzer_leds = &{1'b0, s_dbg_memw, dbg_dumping, wdec_seen,
@@ -2286,27 +2345,27 @@ module ND120_TANG20K_TOP (
       .POWSENSE_n(POWSENSE_n),
 
       .BD_23_0_n_IN(BD_23_0_n_IN),
-      .BD_23_0_n_OUT(),
+      .BD_23_0_n_OUT(s_core_bd_n_out),
 
       .SEMRQ_n_IN(SEMRQ_n_IN),
       .SEMRQ_n_OUT(),
       .BINPUT_n_IN(BINPUT_n_IN),
-      .BINPUT_n_OUT(),
+      .BINPUT_n_OUT(s_core_binput_n_out),
       .BDAP_n_IN(BDAP_n_IN),
-      .BDAP_n_OUT(),
+      .BDAP_n_OUT(s_core_bdap_n_out),
       .BDRY_n_IN(BDRY_n_IN),
-      .BDRY_n_OUT(),
+      .BDRY_n_OUT(s_core_bdry_n_out),
       .BAPR_n_IN(BAPR_n_IN),
-      .BAPR_n_OUT(),
+      .BAPR_n_OUT(s_core_bapr_n_out),
 
       .BREF_n(),
-      .BERROR_n(),
-      .BINACK_n(),
-      .BIOXE_n(),
-      .BMEM_n(),
-      .OUTGRANT_n(),
-      .OUTIDENT_n(),
-      .MCL(),
+      .BERROR_n(s_core_berror_n),
+      .BINACK_n(s_core_binack_n),
+      .BIOXE_n(s_core_bioxe_n),
+      .BMEM_n(s_core_bmem_n),
+      .OUTGRANT_n(s_core_outgrant_n),
+      .OUTIDENT_n(s_core_outident_n),
+      .MCL(s_core_mcl_n),   // the bus line MCL~, active low (ND120_CORE.v "Polarity")
 
       // UART console (BL616 USB serial)
       .RXD(uart_rxp),
@@ -2430,5 +2489,70 @@ module ND120_TANG20K_TOP (
       .wd_trace_done(wd_trace_done)
 `endif
   );
+
+`ifdef TANG_RIG
+  /**********************************************
+  *  Bring-up rig: the LOKI card's bus glue     *
+  ***********************************************/
+  // The card sees the backplane: the CPU board's drive AND its own (wired-
+  // AND). LIMIT: the Verilog devices INSIDE ND120_CORE (floppy, SMD, WD, tape
+  // DMA masters) are joined to the bus inside the core and are not visible
+  // here, so the card does not see their cycles. The CPU's own cycles, which
+  // are what the card answers, are complete.
+  //
+  // The lines both sides drive are joined by ND_BUS_TERMINATOR, the one
+  // module that stands for the backplane (both drivers always enabled: each
+  // already gives 1 when it lets go).
+  wire [23:0] s_rigbus_bd_n;
+  wire        s_rigbus_bapr_n, s_rigbus_bdap_n, s_rigbus_bdry_n, s_rigbus_binput_n;
+  genvar gr;
+  generate
+    for (gr = 0; gr < 24; gr = gr + 1) begin : g_rig_bd
+      ND_BUS_TERMINATOR #(.N(2)) TERM_BD (
+          .DRIVE_n({s_core_bd_n_out[gr], s_rig_bd_n[gr]}), .OE(2'b11), .LINE_n(s_rigbus_bd_n[gr]));
+    end
+  endgenerate
+  ND_BUS_TERMINATOR #(.N(2)) TERM_RIG_BAPR (
+      .DRIVE_n({s_core_bapr_n_out, s_rig_bapr_n}), .OE(2'b11), .LINE_n(s_rigbus_bapr_n));
+  ND_BUS_TERMINATOR #(.N(2)) TERM_RIG_BDAP (
+      .DRIVE_n({s_core_bdap_n_out, s_rig_bdap_n}), .OE(2'b11), .LINE_n(s_rigbus_bdap_n));
+  ND_BUS_TERMINATOR #(.N(2)) TERM_RIG_BDRY (
+      .DRIVE_n({s_core_bdry_n_out, s_rig_bdry_n}), .OE(2'b11), .LINE_n(s_rigbus_bdry_n));
+  ND_BUS_TERMINATOR #(.N(2)) TERM_RIG_BINPUT (
+      .DRIVE_n({s_core_binput_n_out, s_rig_binput_n}), .OE(2'b11), .LINE_n(s_rigbus_binput_n));
+
+  nd120_rig_card RIG (
+      .clk          (clk_cpu),
+      .rst_n        (sys_rst_n),
+      .bus_bd_n     (s_rigbus_bd_n),
+      .bus_bapr_n   (s_rigbus_bapr_n),
+      .bus_bioxe_n  (s_core_bioxe_n),
+      .bus_bdap_n   (s_rigbus_bdap_n),
+      .bus_bdry_n   (s_rigbus_bdry_n),
+      .bus_bmem_n   (s_core_bmem_n),
+      .bus_binack_n (s_core_binack_n),
+      .bus_bmcl_n   (s_core_mcl_n),
+      .bus_binput_n (s_rigbus_binput_n),
+      .bus_ingrant_n(s_core_outgrant_n),
+      .bus_inident_n(s_core_outident_n),
+      .bus_berror_n (s_core_berror_n),
+      .card_bd_n    (s_rig_bd_n),
+      .card_bapr_n  (s_rig_bapr_n),
+      .card_bdry_n  (s_rig_bdry_n),
+      .card_binput_n(s_rig_binput_n),
+      .card_bdap_n  (s_rig_bdap_n),
+      .card_breq_n  (s_rig_breq_n),
+      .card_bint_n  (s_rig_bint_n),
+      .io_dbus      (io_dbus),
+      .o_bapr(o_bapr), .o_bioxe(o_bioxe), .o_bdap(o_bdap), .o_bdry_in(o_bdry_in),
+      .o_bmem(o_bmem), .o_binack(o_binack), .o_bmcl(o_bmcl), .o_binput(o_binput),
+      .o_ingrant(o_ingrant), .o_inident(o_inident), .o_berror(o_berror),
+      .i_oe_in0(i_oe_in0), .i_oe_in1(i_oe_in1), .i_oe_in2(i_oe_in2),
+      .i_le_out0(i_le_out0), .i_le_out1(i_le_out1), .i_le_out2(i_le_out2),
+      .i_bd_oe_bus(i_bd_oe_bus), .i_le_int(i_le_int),
+      .i_bapr_out(i_bapr_out), .i_bdry_out(i_bdry_out), .i_binput_out(i_binput_out),
+      .i_bdap_out(i_bdap_out), .i_breq_out(i_breq_out)
+  );
+`endif
 
 endmodule

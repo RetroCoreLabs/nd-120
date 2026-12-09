@@ -1,24 +1,25 @@
 # Plan: bus-cycle signal pictures made from test runs (WaveDrom)
 
-Next: connect the ND-120 core to the rig top.
+Next: place and route the rig build (`make RIG=1` in `fpga/tang-nano-20k/`)
+to measure how much room the Tang has left for the recorder.
 
 The converter, `make bus-cycles` / `make test-bus-cycles`, the bus test
 device at IOX 1700, the bus test memory card at physical word 20000000
 (`ND-BUS-DEVICES/BUS-TESTDEV/circuit/ND_BUS_TESTMEM.v`, answers CPU memory
 reads and writes), the named handshake rules (`tests/bus_cycle_rules.py`,
-`make test-bus-rules`) and the pages in [bus-cycles/index.md](bus-cycles/index.md)
-are in place. What is left, in order:
+`make test-bus-rules`), the pages in [bus-cycles/index.md](bus-cycles/index.md)
+and the rig build of the Tang top (core + modelled LOKI card glue + rig pins
+with pull-ups, `make RIG=1`; netlist gates pass, not yet placed or run - see
+`fpga/tang-nano-20k/rig/WIRING-AND-BRINGUP-PLAN.md` "State today") are in
+place. What is left, in order:
 
 ## Phase 3 - the real rig (Tang Nano 20K + LOKI)
 
-1. Connect the ND-120 core to the rig top (`docs/design/nd120_tang20k_rig.v`
-   in the LOKI repository is still a shell: every line tied idle).
-2. Pull-ups on the Pico-to-Tang bus inputs, so a line the Pico is not yet
-   driving reads idle instead of "asserted". (The BERROR~ wire on ball 85 is
-   already in `fpga/tang-nano-20k/rig/wiredef.json`.)
-3. The rig recorder: sample the bus pins in the Tang, dump the same tick CSV
-   over the console, draw it with the same converter. Measure the Tang's free
-   room first - it is nearly full.
+1. Place and route the rig build; read the free logic and block RAM.
+2. The rig recorder: sample the bus pins in the Tang, dump the same tick CSV
+   over the console, draw it with the same converter.
+3. On the board: wire the rig, run the wiring test, then record cycles and
+   compare them with the simulation's pictures.
 
 ## Goal
 
