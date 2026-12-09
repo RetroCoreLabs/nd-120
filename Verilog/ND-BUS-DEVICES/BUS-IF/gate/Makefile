@@ -20,10 +20,10 @@ include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))../../../../paths.mk
 
 VERILATOR ?= verilator
 
-# The portable C device cores. INTENDED to be the nd-120 submodule at
-# Verilog/ND-BUS-DEVICES/portable once it is wired; until then override to the
-# populated NDModulE copy (see the header above).
+# The portable C device cores: the copy in Verilog/ND-BUS-DEVICES/portable.
 NDDEVICECORE ?= ../../portable
+# Absolute, because verilator compiles inside obj_dir/, one folder deeper.
+NDDEVICECORE := $(abspath $(NDDEVICECORE))
 
 RTL   := ../circuit/ND_BUS_SLAVE.v
 CORES := $(NDDEVICECORE)/src/nd_device.c \

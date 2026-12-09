@@ -740,6 +740,8 @@ REGISTRY=(
   "fpga/tang-nano-20k/sd-fat-test/sim :: test-errtexts  :: TB_RESULT: PASS"
   # --- ND-100 external bus devices --------------------------------------
   "ND-BUS-DEVICES/BUS-IF/sim :: test-bus-slave :: TB_RESULT: PASS"
+  # Seam gate: the real portable C device cores driven through ND_BUS_SLAVE.v in Verilator
+  "ND-BUS-DEVICES/BUS-IF/gate :: test :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY/sim :: test-floppy-pio :: TB_RESULT: PASS"
   # --- backlog burn-down: previously orphaned tbs, verified passing, registered 27-AUG-2026 ---
   "ND-BUS-DEVICES/FLOPPY/sim :: test-floppy-ioxmap :: TB_RESULT: PASS"
