@@ -750,6 +750,8 @@ REGISTRY=(
   "ND-BUS-DEVICES/BUS-TESTDEV/sim :: test-busdev :: TB_RESULT: PASS"
   # Named ND-bus handshake rules on the docs/bus-cycles text + self-test (fast, no sim)
   "sim :: test-bus-rules :: 49 rules checked, 0 failed"
+  # Rig: the LOKI card glue modelled in the Tang (latches, U16, sniff inverters)
+  "fpga/tang-nano-20k/rig/sim :: test-rig-card :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-dma :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-boot :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/FLOPPY-DMA/sim :: test-floppy-iox :: TB_RESULT: PASS"
