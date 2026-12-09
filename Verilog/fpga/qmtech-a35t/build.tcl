@@ -273,7 +273,7 @@ if {$wns < 0} {
 #
 # WHAT IT COSTS, stated honestly: Vivado's timing analysis through these paths
 # is not trustworthy, so the WNS gate above is a FLOOR, not a guarantee. On
-# this netlist the CPU domain closed at +5.255 ns over 27,698 endpoints with
+# this netlist the CPU domain closed at +4.645 ns over 27,692 endpoints with
 # none failing, which is a wide floor - but the Cmod A7, same die family, has
 # the same loops cut at a different point and misses by 89.8 ns. Remove this
 # downgrade the day the ring is cut in RTL.
