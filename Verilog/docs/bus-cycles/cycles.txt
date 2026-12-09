@@ -206,3 +206,12 @@ refresh                  start 5308913  length 11
 refresh                  start 5309425  length 11
 refresh                  start 5309937  length 11
 refresh                  start 5310449  length 11
+mem_read_semaphore       start 6811471  length 14
+mem_write                start 6811496  length 13
+mem_read                 start 6811582  length 14
+refresh                  start 6811633  length 11
+refresh                  start 6812145  length 11
+refresh                  start 6812657  length 11
+refresh                  start 6813169  length 11
+refresh                  start 6813681  length 11
+refresh                  start 6814193  length 11

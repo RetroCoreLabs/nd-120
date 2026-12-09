@@ -107,6 +107,28 @@ PART3 = {
     0o120: 0o054321,
 }
 
+# Part 4: a semaphore (locked read-then-write) cycle on the bus. TSETP reads a
+# physical word and writes -1 back to it as one locked operation; the decode
+# gate array's SSEMA flag makes the CPU board pull SEMRQ~ low on the read
+# (docs/nd-bus-interface-3202d.md "Semaphore"). The target is the test memory
+# card's word 0, which part 3 left holding 054321.
+#   140 150406  SEX
+#   141 171100  SAT 100        ; T = bank 100
+#   142 171400  SAX 0          ; X = offset 0 -> physical word 20000000
+#   143 140516  TSETP          ; A = old word, word = 177777
+#   144 004014  STA 160        ; expect 054321
+#   145 170400  SAA 0
+#   146 143300  LDATX          ; read the word back
+#   147 004012  STA 161        ; expect 177777 (pre-set to 0)
+#   150 150005  TRA IIC
+#   151 004011  STA 162        ; expect 0
+#   152 151000  WAIT
+PART4 = {
+    0o140: 0o150406, 0o141: 0o171100, 0o142: 0o171400, 0o143: 0o140516,
+    0o144: 0o004014, 0o145: 0o170400, 0o146: 0o143300, 0o147: 0o004012,
+    0o150: 0o150005, 0o151: 0o004011, 0o152: 0o151000,
+}
+
 
 def run_command(p, cmd, chunk=200000, limit=40):
     """Type `cmd` + CR at MOPC and run until it has echoed and a new '#'
@@ -149,6 +171,11 @@ def main():
             p.deposit(a, 0o177777)
         for a, v in PART3.items():
             p.deposit(a, v)
+        p.deposit(0o160, 0o177777)
+        p.deposit(0o161, 0)
+        p.deposit(0o162, 0o177777)
+        for a, v in PART4.items():
+            p.deposit(a, v)
 
         # One window from the first IOX of part 1 to the end of the DMA.
         p.open(os.path.join(OUT, "testdev.csv"))
@@ -170,6 +197,12 @@ def main():
         p.rule("mem", "%sBAPR_n_OUT==0" % TOP, ["csv", "log"])
         run_command(p, "100!")
         p.rule_clear("all")
+
+        # Part 4: the semaphore cycle, its own window.
+        p.set(pre=200, post=3000)
+        p.rule("sem", "%sBAPR_n_OUT==0" % TOP, ["csv", "log"])
+        run_command(p, "140!")
+        p.rule_clear("all")
         p.capture(off=True)
 
         print("seed read back      (042): %06o" % p.examine(0o42))
@@ -182,6 +215,9 @@ def main():
             print("memory %06o: %06o" % (a, p.examine(a)))
         print("bus memory read back(121): %06o" % p.examine(0o121))
         print("IIC after bus memory(122): %06o" % p.examine(0o122))
+        print("TSETP old word      (160): %06o" % p.examine(0o160))
+        print("word after TSETP    (161): %06o" % p.examine(0o161))
+        print("IIC after TSETP     (162): %06o" % p.examine(0o162))
         print("[end] console tail: %r" % p.console_text()[-80:])
 
 

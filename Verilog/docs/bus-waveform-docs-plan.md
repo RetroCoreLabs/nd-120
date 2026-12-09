@@ -1,6 +1,6 @@
 # Plan: bus-cycle signal pictures made from test runs (WaveDrom)
 
-Next: draw a semaphore (SEMRQ~) read-modify-write cycle.
+Next: the named-rule checks.
 
 The converter, `make bus-cycles` / `make test-bus-cycles`, the bus test
 device at IOX 1700, the bus test memory card at physical word 20000000
@@ -8,20 +8,19 @@ device at IOX 1700, the bus test memory card at physical word 20000000
 reads and writes) and the pages in [bus-cycles/index.md](bus-cycles/index.md)
 are in place. What is left, in order:
 
-## Phase 2 - the cycles still missing from the diagrams
+## Phase 2 - checks on the cycle text
 
-1. A semaphore (SEMRQ~) read-modify-write cycle.
-2. The named-rule checks (point 4 of "How it works"): rules read from the
+1. The named-rule checks (point 4 of "How it works"): rules read from the
    cycle text, such as "BAPR~ low for 2 ticks", so a failure says what broke.
 
 ## Phase 3 - the real rig (Tang Nano 20K + LOKI)
 
-3. Connect the ND-120 core to the rig top (`docs/design/nd120_tang20k_rig.v`
+2. Connect the ND-120 core to the rig top (`docs/design/nd120_tang20k_rig.v`
    in the LOKI repository is still a shell: every line tied idle).
-4. Pull-ups on the Pico-to-Tang bus inputs, so a line the Pico is not yet
+3. Pull-ups on the Pico-to-Tang bus inputs, so a line the Pico is not yet
    driving reads idle instead of "asserted". (The BERROR~ wire on ball 85 is
    already in `fpga/tang-nano-20k/rig/wiredef.json`.)
-5. The rig recorder: sample the bus pins in the Tang, dump the same tick CSV
+4. The rig recorder: sample the bus pins in the Tang, dump the same tick CSV
    over the console, draw it with the same converter. Measure the Tang's free
    room first - it is nearly full.
 

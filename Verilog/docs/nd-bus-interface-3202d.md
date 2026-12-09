@@ -325,8 +325,15 @@ sequenceDiagram
     Note over CPU: SEM ends when the CPU's activity ends
 ```
 
-Which instruction or microcode step sets SSEMA is **NOT FOUND** (traced only as
-far as gate A206).
+SSEMA is a flag in the decode gate array (`DECODE_DGA_COMM.v`, output SSEMAN),
+set by IDB command 21 with M=01 (`DECODE-GateArray/DGA/sim/DECODE_DGA_COMM_tb.v`)
+and held while the memory request lasts. The instruction **TSETP** (140516,
+locked read of a physical word, then write -1 to it) makes this cycle (PROBE:
+`sim/examples/bus_testdev_probe.py` part 4, against the test memory card). On
+the bus SEMRQ~ falls with BMEM~ on the read and rises after BDRY~ ends; the
+write follows as its own cycle 25 ticks later. Picture:
+[bus-cycles/index.md](bus-cycles/index.md#mem-read-semaphore). Which microword
+issues command 21/M=01 is not traced here.
 
 ### Refresh
 
