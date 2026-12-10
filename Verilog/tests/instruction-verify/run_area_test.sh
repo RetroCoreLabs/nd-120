@@ -29,6 +29,12 @@ if [ -z "${ND_REPOS:-}" ]; then
     echo "TB_RESULT: FAIL (ND_REPOS not set - area NOT tested)"
     exit 1
 fi
+# local.mk may hold ND_REPOS as a Windows path (X:\...). Under WSL that does
+# not resolve, so turn it into /mnt/x/... (the same as paths.mk's nd120_hostpath).
+case "$ND_REPOS" in
+    [A-Za-z]:[\\/]*)
+        if command -v wslpath >/dev/null 2>&1; then ND_REPOS=$(wslpath -u "$ND_REPOS"); fi ;;
+esac
 GOLDEN="$ND_REPOS/ND110Compile/traces/TRACE-INSTRUCTION-VERIFY-${AREA}.md"
 OUT="${TMPDIR:-/tmp}/nd120_iverify_${AREA}"
 TRACE="$OUT.md"
