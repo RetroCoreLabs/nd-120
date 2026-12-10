@@ -617,7 +617,7 @@ int main(int argc, char **argv)
 		       "        program off the papertape itself (%s)\n", env_tcore);
 	} else {
 		printf("[ND120] no BPUN pre-deposit: RAM starts empty, '400$' must load the\n"
-		       "        program off the SD card itself\n");
+		       "        program off its boot device itself (SD card, C papertape, ...)\n");
 	}
 
 	// LED bits

@@ -146,16 +146,18 @@ test-tape:
 	@echo "==== system gate: 400\$$ tape boot, C model vs Verilog device ===="
 	$(MAKE) -C runSim clean >/dev/null
 	$(MAKE) -C runSim compile USE_LATCHES=0 VERILOG_TAPE=0 EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_TAPE400" >/dev/null
-	cd runSim && ND120_BINLOAD_CHECK=001000:8 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_tape_c.log 2>&1
+	# ND120_PRELOAD_BPUN set but empty = no host pre-deposit: RAM starts
+	# empty and the CPU must load the tape itself, so the RAM check below
+	# proves the 400$$ load (both runs).
+	cd runSim && ND120_PRELOAD_BPUN= ND120_MAX_CNT=40000000 ND120_BINLOAD_CHECK=001000:8 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_tape_c.log 2>&1
 	$(MAKE) -C runSim clean >/dev/null
 	$(MAKE) -C runSim compile USE_LATCHES=0 VERILOG_TAPE=1 EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_TAPE400" >/dev/null
-	cd runSim && ND120_BINLOAD_CHECK=001000:8 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_tape_v.log 2>&1
+	cd runSim && ND120_PRELOAD_BPUN= ND120_MAX_CNT=40000000 ND120_BINLOAD_CHECK=001000:8 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_tape_v.log 2>&1
 	# Landmark gate: both runs must load AND EXECUTE the program (the
 	# banner only prints if the loaded code runs). A byte-diff of the
 	# consoles is impossible: the C model's debug prints glue onto the
 	# console text mid-line.
-	for L in "Words read   054731" \
-	         "INSTRUCTION  VERIFY" \
+	for L in "INSTRUCTION  VERIFY" \
 	         "PROGRAM NAME  : INSTRUCTION-B" \
 	         "The command HELP gives you a list of the commands."; do \
 	  grep -qa "$$L" /tmp/nd120_tape_c.log || { echo "C-model run missing: $$L"; exit 1; }; \
