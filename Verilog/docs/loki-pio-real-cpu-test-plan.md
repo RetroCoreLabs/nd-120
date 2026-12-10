@@ -338,22 +338,25 @@ check PASSES. Nothing is moved on while one is red.
 - **Runtime** may push `make test-full` past what is comfortable; measured
   at M2 before deciding where the sweeps run.
 
-## 8. Open questions for Ronny
+## 8. Ronny's decisions
 
-1. **Which CPU clock should the simulation assume?** The sim CPU has no real
-   time; the card's 150 MHz clock needs one. Proposal: 20.25 MHz (the fast
-   Tang) as the main run and 6.75 MHz as a second run. The real ND-120's
-   clock is a third option if it is known.
-2. **May LOKI get two small file splits?** (a) the PIO state-machine set-up
-   in a file of its own, so the LOKI test, the firmware set-up and this gate
-   use one copy instead of three; (b) the timed board model in a file of its
-   own, so this gate can check set-up and hold (M8). Without them nd-120
-   keeps a copy that can drift.
-3. **Which NDDeviceCore copy:** the one inside LOKI (what the firmware
-   builds with) or nd-120's own submodule (what the other nd-120 gates use)?
-   Proposal: LOKI's, because the test is about the firmware.
-4. **Where the gate runs:** in `make test-full` only (proposal), or also in
-   the fast `make test`.
+1. **CPU clock:** the bus must behave like the original hardware at any CPU
+   speed (5, 20, 30 or 40 MHz). That comes first: the long bus times (memory
+   refresh and the bus time-out it drives) are now real-time on every board
+   (the change in `IO_DCD_38.v`, test `test-iodcd38-refresh`,
+   see [bus-timing-vs-clock-analysis.md](bus-timing-vs-clock-analysis.md));
+   short edges stay in clock ticks and are never shorter than the original up
+   to 39.3216 MHz. This gate then runs at several CPU clocks, not one.
+2. **LOKI file splits:** yes - the PIO set-up and the timed board model go into
+   files of their own in LOKI, so this gate uses LOKI's real code.
+3. **NDDeviceCore copy:** there is one shared repository; LOKI and nd-120 must
+   be pinned to the SAME commit, moved to the newest before tests run, with a
+   check in nd-120 that fails when the two pins differ.
+4. **Where the gate runs:** in `make test-full` only.
+
+Also decided: LOKI's IDENT chain block now changes only at a BAPR~ falling
+edge (ND-06.016.01 p IV-2-9/IV-2-10, the 3207 card), not after a 320 ns quiet
+time, so it no longer depends on how soon the search follows BAPR~.
 
 ## 9. Unverified items (checked at the milestone named)
 
