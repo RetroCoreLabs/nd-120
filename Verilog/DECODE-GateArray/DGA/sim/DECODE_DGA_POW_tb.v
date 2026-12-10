@@ -120,7 +120,7 @@ module DECODE_DGA_POW_tb;
   localparam [20:0] TB_LIM20 = 21'd511;   // 25600/50 - 1
   localparam [20:0] TB_LIM5  = 21'd127;   // 25600/200 - 1
 `else
-  localparam [20:0] TB_LIM20 = 21'd1999999;  // 100 MHz default
+  localparam [20:0] TB_LIM20 = 21'd1999999;  // BOARD_CLK_FREQ=100000000 (Makefile)
   localparam [20:0] TB_LIM5  = 21'd499999;
 `endif
 

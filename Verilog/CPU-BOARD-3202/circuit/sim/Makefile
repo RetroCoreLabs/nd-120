@@ -737,7 +737,7 @@ test-pgf-committed-ff: PGF_COMMITTED_ACCESS_ff_tb_bin
 #
 # This CANNOT be a Verilator boot test: MEM_RAM_49_SIM.v provides all three
 # banks, so a misdirected bank still finds memory and the boot succeeds.
-BDBANK_DEFS = -DMAIN_RAM_SDRAM -DND_SDRAM_PACK16
+BDBANK_DEFS = -DMAIN_RAM_SDRAM -DND_SDRAM_PACK16 -DBOARD_CLK_FREQ=39321600
 BDBANK_LIBS = -y $(CIRCUIT) \
               -y ../../../DELILAH-CPU/CGA/circuit \
               -y ../../../DELILAH-CPU/CGA_ALU/circuit \

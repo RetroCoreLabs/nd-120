@@ -27,7 +27,15 @@ SUPPRESS_FLAGS = -Wno-UNOPTFLAT -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN \
 # suppression when that lands.
 
 # USE_LATCHES=0 (FF mode) - the default every build uses.
-SIM_DEFINES = -DVERILATOR_SIM -DFPGA_FF_MODE -DND_SDRAM_PACK16 -DND120_VERILOG_DEVICES $(EXTRA_VDEFINES)
+# BOARD_CLK_FREQ: the board clock in Hz. REQUIRED by every build (no default
+# in the RTL): the refresh clock RTOSC is made from it in real time
+# (IO_DCD_38.v). A simulation tick stands for one 39.3216 MHz crystal tick
+# (25.43 ns), so the value is 39321600 - at that value the refresh divider is
+# exactly the old /256 and the traces do not change. It also reaches the
+# other users of BOARD_CLK_FREQ (ND120_CORE.v device delays, IO_PANCAL_40.v
+# panel hold), which used their own 100 MHz fallback before.
+BOARD_CLK_FREQ ?= 39321600
+SIM_DEFINES = -DVERILATOR_SIM -DFPGA_FF_MODE -DND_SDRAM_PACK16 -DND120_VERILOG_DEVICES -DBOARD_CLK_FREQ=$(BOARD_CLK_FREQ) $(EXTRA_VDEFINES)
 
 ###############################################################################
 # BOARD-PARITY BUILDS (24-AUG-2026, after the ADDR_BITS=15 hunt: the LFN

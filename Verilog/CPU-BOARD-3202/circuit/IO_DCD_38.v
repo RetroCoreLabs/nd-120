@@ -399,22 +399,82 @@ module IO_DCD_38 (
    ** Here all sub-circuits are defined                                          **
    *******************************************************************************/
 
+  // ---------------------------------------------------------------------------
+  // RTOSC - the refresh clock, made in REAL time from BOARD_CLK_FREQ.
+  //
+  // On the 3202D board RTOSC is the 39.3216 MHz crystal divided by 256 in two
+  // 74393 stages (chip 13C): 153.6 kHz. In the DGA it is halved to RFCLK
+  // (76.8 kHz) - one refresh request every 13020.83 ns - and the same RFCLK
+  // times the bus time-out: TOUT comes 1.5 .. 2.5 refresh periods
+  // (19531.25 .. 32552.08 ns) after a bus cycle that never ends
+  // (DECODE_DGA_POW.v A630/A631/A636). The FPGA boards run this clock at
+  // other speeds (6.75 .. 33.333 MHz), so a fixed /256 made refresh and the
+  // time-out run at the wrong speed (at 6.75 MHz refresh came every 75.9 us).
+  //
+  // The divider is therefore a counter that adds 153600 every board clock
+  // and wraps at BOARD_CLK_FREQ (a fractional divider): RTOSC is high while
+  // the counter is in the upper half. Its average rate is exactly 153.6 kHz
+  // at every board clock; a single period is uneven by at most one board
+  // clock. With BOARD_CLK_FREQ = 39321600 (the crystal, and the value every
+  // simulation sets) 256 * 153600 = 39321600, so the counter holds
+  // 153600 * n and RTOSC is high exactly when n mod 256 >= 128: bit for bit
+  // the old /256 (bit 7 of an 8-bit count from CLOSC), in both modes.
+  //
+  // Every reader of RTOSC (all inside DECODE_DGA_POW.v):
+  //   A633 -> RFCLK -> refresh request (A630) and bus time-out (A631, A636);
+  //   A629 -> PANOSC -> IO_PANCAL_40 "TIMER" pin, which nothing uses (it sits
+  //           in that module's unused-bits keep list; the panel clock model
+  //           times itself from BOARD_CLK_FREQ);
+  //   A623..A619 -> TESTO (not connected on sheet 39) and, through A620, the
+  //           old A624/A616/A618/A617/A627/A626 chain, whose outputs nothing
+  //           reads since the RTC became a BOARD_CLK_FREQ counter.
+  // So only refresh and the time-out depend on it, and both are now real time.
+  //
+  // BOARD_CLK_FREQ has no default: a build that does not say how fast its
+  // board clock runs stops here, with the reason in the module name below.
+  // See docs/bus-timing-vs-clock-analysis.md and docs/build-defines.md.
+  // ---------------------------------------------------------------------------
+`ifndef BOARD_CLK_FREQ
+  BOARD_CLK_FREQ_IS_NOT_DEFINED__EVERY_BUILD_MUST_SET_IT_IN_HZ__SIMULATIONS_USE_39321600 u_no_board_clk_freq ();
+`else
+  localparam integer RT_FREQ_HZ = 153600;            // 39.3216 MHz / 256
+  localparam integer RT_CLK_HZ  = `BOARD_CLK_FREQ;   // board clock (sysclk) in Hz
+  localparam [31:0]  RT_STEP    = RT_FREQ_HZ;
+  localparam [31:0]  RT_WRAP    = RT_CLK_HZ;
+  localparam [31:0]  RT_HALF    = RT_CLK_HZ / 2;
+  // The counter needs at least two board clocks per RTOSC period, so
+  // BOARD_CLK_FREQ must be 307200 or more (the slowest build, the Tang crawl
+  // variant, is 3375000). Not checked here: a module-name trap inside a
+  // generate-if stops Verilator even when the branch is not taken.
+
+  reg  [31:0] r_rt_acc = 32'd0;  // starts at 0 like the 74393 model it replaces
+  wire [31:0] s_rt_sum  = r_rt_acc + RT_STEP;
+  wire [31:0] s_rt_next = (s_rt_sum >= RT_WRAP) ? (s_rt_sum - RT_WRAP) : s_rt_sum;
+  assign s_XRTOSC = (r_rt_acc >= RT_HALF);  // RTOSC to DGA (153.6 kHz average)
+`endif
+
   // PPOSC baud-rate reference always derived from sysclk (100MHz/8 = 12.5MHz),
   // NOT from XTAL1/clk1, so the UART speed is unaffected by SW2 clock divider.
 `ifdef FPGA_FF_MODE
-  // P3 (docs/plan-fix-unconstrained-clocks.md): the two ripple 74393s made
-  // s_div_16 / s_XRTOSC register-driven clock roots. One synchronous 8-bit
-  // counter is bit-exact to the cascade (the second counter incremented on
-  // the s_div_16 fall = bits[3:0] wrap = bit 4 of a plain binary counter),
-  // only shifted from negedge to posedge sysclk.
-  reg [7:0] r_rt_cnt;
+  // P3 (docs/plan-fix-unconstrained-clocks.md): the ripple 74393 made s_div_16
+  // a register-driven clock root. One synchronous counter is bit-exact to it,
+  // only shifted from negedge to posedge sysclk. Its bits 7:4 used to be
+  // RTOSC; that is the real-time counter above now.
+  reg [3:0] r_rt_cnt;
   always @(posedge sysclk) begin
-    if (s_closc) r_rt_cnt <= 8'd0;
-    else r_rt_cnt <= r_rt_cnt + 8'd1;
+    if (s_closc) r_rt_cnt <= 4'd0;
+    else r_rt_cnt <= r_rt_cnt + 4'd1;
   end
   assign s_pposc  = r_rt_cnt[2];  // period 8 sysclk (12.5MHz at 100MHz, for UART)
   assign s_div_16 = r_rt_cnt[3];
-  assign s_XRTOSC = r_rt_cnt[7];  // period 256 sysclk -> RTOSC to DGA
+
+`ifdef BOARD_CLK_FREQ
+  // Same edge and the same clear as the old r_rt_cnt[7]
+  always @(posedge sysclk) begin
+    if (s_closc) r_rt_acc <= 32'd0;
+    else r_rt_acc <= s_rt_next;
+  end
+`endif
 `else
   TTL_74393 CHIP_13C_1 (
       .CLK_n(sysclk),
@@ -425,14 +485,15 @@ module IO_DCD_38 (
       .QD(s_div_16)
   );
 
-  TTL_74393 CHIP_13C_2 (
-      .CLK_n(s_div_16),
-      .RESET(s_closc),
-      .QA(),
-      .QB(),
-      .QC(),
-      .QD(s_XRTOSC)  // Signal RTOSC going to DGA (153.6Khz)
-  );
+  // The second 74393 (CHIP_13C_2, clocked by s_div_16, QD = RTOSC) is replaced
+  // by the real-time counter. It steps on the same falling sysclk edge the
+  // 74393 pair counted on, with the same asynchronous CLOSC clear.
+`ifdef BOARD_CLK_FREQ
+  always @(negedge sysclk or posedge s_closc) begin
+    if (s_closc) r_rt_acc <= 32'd0;
+    else r_rt_acc <= s_rt_next;
+  end
+`endif
 `endif
 
 

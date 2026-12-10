@@ -95,7 +95,7 @@ Status and open faults: `docs/CACHE-STATUS.md`.
 
 | Define | What it does | Who sets it | Default |
 |---|---|---|---|
-| `BOARD_CLK_FREQ` | The CPU/bus clock in Hz. Every derived count (UART baud divisor, RTC tick, watchdogs) comes from it - it MUST match the real clock or the console garbles | `Shared/support/SC2661_UART.v:140` fallback; Nexys clk table; Basys3 `=16666667`; runSim `EXTRA_VDEFINES` | fallback 100000000 |
+| `BOARD_CLK_FREQ` | The CPU/bus clock in Hz. Every derived count (UART baud divisor, RTC tick, watchdogs, the refresh clock RTOSC and through it the bus time-out) comes from it - it MUST match the real clock or the console garbles and refresh runs at the wrong rate. **Required**: `IO_DCD_38.v` and `DECODE_DGA_POW.v` stop the build (an unknown module named `BOARD_CLK_FREQ_IS_NOT_DEFINED__...`) when it is missing. Simulations set 39321600 (the 3202D crystal; one sim tick = 25.43 ns), where the refresh divider is exactly the old /256 | Nexys clk table; Basys3 `=16666667`; Tang `tang20k_defines.v`; MiSTer/Azure `.qsf`; MEGA65/Cmod/QMTECH `build.tcl`; sim/, runSim/, dmaSim/ make variable `BOARD_CLK_FREQ` (default 39321600) | none (the old 100000000 fallback in `DECODE_DGA_POW.v` is gone; `SC2661_UART.v`, `IO_PANCAL_40.v` and `ND120_CORE.v` still carry their own 100 MHz fallback, never reached now that the DGA requires it) |
 | `UART_BAUD_RATE` | Console wire speed. The emulated SC2661 times bits off `DELAY_FRAMES = BOARD_CLK_FREQ / UART_BAUD_RATE` (`SC2661_UART.v:157`), regardless of the 9600-max thumbwheel the microcode believes - so the machine can THINK 9600 while the wire runs 115200 | `SC2661_UART.v:143` fallback; Nexys `baud` arg; Basys3 `=9600` | 115200 (Basys3: 9600) |
 | `ND120_UART_DELAY_FRAMES` | Console UART clocks per bit, stated outright instead of `BOARD_CLK_FREQ / UART_BAUD_RATE` (so a missing `BOARD_CLK_FREQ` cannot silently fall back to 100 MHz) | `fpga/mister/nd120.qsf` = 173 (20 MHz / 115200) | derived |
 | `ND120_CONSOLE_DATA_BITS` / `ND120_CONSOLE_PARITY` | Data bits and parity of the Nexys console receivers (serial and VGA terminal). SINTRAN sends 7E1 (software parity in bit 7) | fallback in `nd120_nexys4ddr_top.v:490-495` | 7 / 1 (even parity on) |
@@ -183,7 +183,8 @@ variable on the `make` command line, e.g. `make compile CACHE=0 PANEL_CLOCK=1`.
 | `SD_CARD_IMG` | `../SD-FAT/sim/nd_boot_card.img` | The card image (build artefact; `make card` builds it) |
 | `TIMING` | 0 (forced 1 by SD_STORAGE) | Verilator `--timing` - changes the scheduler for the whole build |
 | `DEVICECORE` (+ `DEVICECORE_FLOPPY` / `_DEMODMA` / `_BUSMASTER` / `_TAPE`, `NDDEVICECORE_DIR`) | 0 | Compile in the portable-C NDDeviceCore device models (the NDModulE seam) |
-| `EXTRA_VDEFINES` | empty | Extra Verilog defines, e.g. `-DRTC_REAL_PERIOD -DBOARD_CLK_FREQ=16666667`, `-DND120_SIM_RAM_64K`, the escape hatches above |
+| `EXTRA_VDEFINES` | empty | Extra Verilog defines, e.g. `-DRTC_REAL_PERIOD`, `-DND120_SIM_RAM_64K`, the escape hatches above. Never `-DBOARD_CLK_FREQ` here: that is the make variable below |
+| `BOARD_CLK_FREQ` | 39321600 | The board clock the simulated tick stands for (Hz). 39321600 keeps the refresh divider exactly /256 and the golden traces unchanged; e.g. `BOARD_CLK_FREQ=16666667 EXTRA_VDEFINES=-DRTC_REAL_PERIOD` reproduces the Basys3 real-time pacing |
 | `EXTRA_CFLAGS` | empty | Extra C++ defines for the harness, e.g. `-DND120_COUNT_STERR` (execution-phase STERR counter, `Run120.cpp:693`), `-DND120_TRACE_VERIFY` (golden-trace emitter, `Run120.cpp:2100`) |
 | `FLOPPY_IMG`, `RTC_BPUN` | see Makefile | Test images for specific targets |
 

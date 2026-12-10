@@ -8,7 +8,15 @@ USE_LATCHES ?= 1
 
 # VERILATOR_SIM is always defined for Verilator builds (enables bus ports, fast UART, sim RAM size).
 # USE_LATCHES controls latch vs FF behavior independently.
-SIM_DEFINES = -DVERILATOR_SIM
+# BOARD_CLK_FREQ: the board clock in Hz. REQUIRED by every build (no default
+# in the RTL): the refresh clock RTOSC is made from it in real time
+# (IO_DCD_38.v). A simulation tick stands for one 39.3216 MHz crystal tick
+# (25.43 ns), so the value is 39321600 - at that value the refresh divider is
+# exactly the old /256 and the traces do not change. It also reaches the
+# other users of BOARD_CLK_FREQ (ND120_CORE.v device delays, IO_PANCAL_40.v
+# panel hold), which used their own 100 MHz fallback before.
+BOARD_CLK_FREQ ?= 39321600
+SIM_DEFINES = -DVERILATOR_SIM -DBOARD_CLK_FREQ=$(BOARD_CLK_FREQ)
 ifeq ($(USE_LATCHES),0)
   # Add FPGA_FF_MODE to override latch behavior while keeping VERILATOR_SIM for bus ports
   SIM_DEFINES += -DFPGA_FF_MODE
@@ -138,13 +146,13 @@ COMPARE_SOURCES = latch_ff_compare.cpp ../simDevices/NDDevices.cpp ../simDevices
 COMPARE_VFLAGS = -Wall --cc ../ND120_TOP.v $(SUPPRESS_FLAGS) -Wno-SYNCASYNCNET
 
 compare_latch: latch_ff_compare.cpp
-	$(VERILATOR) $(COMPARE_VFLAGS) -DVERILATOR_SIM $(VERILATOR_DIRS) --exe $(COMPARE_SOURCES) -CFLAGS "$(VERILATOR_DIRS) -I../../simDevices" --Mdir obj_dir_latch
+	$(VERILATOR) $(COMPARE_VFLAGS) -DVERILATOR_SIM -DBOARD_CLK_FREQ=$(BOARD_CLK_FREQ) $(VERILATOR_DIRS) --exe $(COMPARE_SOURCES) -CFLAGS "$(VERILATOR_DIRS) -I../../simDevices" --Mdir obj_dir_latch
 	cd obj_dir_latch && make -f VND120_TOP.mk VND120_TOP
 	./obj_dir_latch/VND120_TOP > trace_latch.csv
 	@echo "=== Latch trace written to trace_latch.csv ==="
 
 compare_ff: latch_ff_compare.cpp
-	$(VERILATOR) $(COMPARE_VFLAGS) -DVERILATOR_SIM -DFPGA_FF_MODE $(VERILATOR_DIRS) --exe $(COMPARE_SOURCES) -CFLAGS "$(VERILATOR_DIRS) -I../../simDevices" --Mdir obj_dir_ff
+	$(VERILATOR) $(COMPARE_VFLAGS) -DVERILATOR_SIM -DFPGA_FF_MODE -DBOARD_CLK_FREQ=$(BOARD_CLK_FREQ) $(VERILATOR_DIRS) --exe $(COMPARE_SOURCES) -CFLAGS "$(VERILATOR_DIRS) -I../../simDevices" --Mdir obj_dir_ff
 	cd obj_dir_ff && make -f VND120_TOP.mk VND120_TOP
 	./obj_dir_ff/VND120_TOP > trace_ff.csv
 	@echo "=== FF trace written to trace_ff.csv ==="
@@ -161,7 +169,7 @@ compare: compare_latch compare_ff
 #   make probe                 # FF mode default (USE_LATCHES=0) for investigations
 # NOTE: default USE_LATCHES for the probe is 0 (FF mode = shipped path).
 PROBE_SOURCES = nd120_probe.cpp ../simDevices/NDDevices.cpp ../simDevices/NDBus.cpp
-PROBE_DEFINES = -DVERILATOR_SIM
+PROBE_DEFINES = -DVERILATOR_SIM -DBOARD_CLK_FREQ=$(BOARD_CLK_FREQ)
 ifneq ($(USE_LATCHES),1)
   # Probe defaults to FF mode unless the caller explicitly sets USE_LATCHES=1.
   PROBE_DEFINES += -DFPGA_FF_MODE

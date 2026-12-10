@@ -342,11 +342,15 @@ module DECODE_DGA_POW (
   //
   // Simulation: short count (256 cycles) so boot completes quickly.
   // FPGA: real-time 20ms/5ms count at 100MHz.
-  // BOARD_CLK_FREQ: actual frequency of sysclk in Hz. The Basys3 build defines
-  // it (vivado_build.tcl: 16666667 for the 16.67 MHz clk_cpu); default matches
-  // the SC2661_UART.v fallback so both timers share one clock assumption.
+  // BOARD_CLK_FREQ: actual frequency of sysclk in Hz. Every board build sets
+  // it with its clock (build-defines.md), and every simulation sets 39321600
+  // (the 3202D crystal). There is NO default any more: the refresh clock
+  // RTOSC is made from it (IO_DCD_38.v), so refresh and the bus time-out
+  // would silently run at the wrong speed under a guessed value. A build
+  // without it stops with the reason in the module name below.
 `ifndef BOARD_CLK_FREQ
-  `define BOARD_CLK_FREQ 100_000_000
+  BOARD_CLK_FREQ_IS_NOT_DEFINED__EVERY_BUILD_MUST_SET_IT_IN_HZ__SIMULATIONS_USE_39321600 u_no_board_clk_freq ();
+  `define BOARD_CLK_FREQ 39321600  // only so the lines below parse; the build has already failed
 `endif
 
 `ifdef RTC_REAL_PERIOD

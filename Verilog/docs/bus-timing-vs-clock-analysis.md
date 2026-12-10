@@ -3,11 +3,14 @@
 Question: does the ND-120 make its ND-100 bus cycles the same as the original
 board, whatever clock the FPGA build runs the CPU at (5, 20, 40 MHz ...)?
 
-Short answer: **no**. Every bus timing in the RTL is a count of ticks of one
-clock, and that clock is the CPU clock. Change the CPU clock and every bus
-time changes with it. Nothing on the bus side uses `BOARD_CLK_FREQ`.
+Short answer: **no** for the short bus edges, which are counts of ticks of
+the CPU clock. **Yes** for refresh and the bus time-out since Part A of the fix
+(section 5) was done: the refresh clock RTOSC is now made from
+`BOARD_CLK_FREQ`, so refresh and the time-out are the original's real time on
+every board.
 
-This is an analysis only. No RTL was changed.
+Sections 1-4 describe the RTL as it was when this analysis was written (the
+fixed /256 divider). Section 5, Part A, says what changed.
 
 Labels used below: **READ** = read in the file and line given; **CAPTURE** =
 decoded from the recorded bus-cycle pictures in [bus-cycles/](bus-cycles/index.md)
@@ -148,7 +151,47 @@ made **never shorter** than the original (which the bus allows: the manual
 gives minimums) - that is already true below 39.32 MHz. The long timers can
 be made **exact in real time** at any clock.
 
-### Part A - one real-time time base for the long timers (recommended first)
+### Part A - one real-time time base for the long timers (DONE)
+
+**Done as follows.** `IO_DCD_38.v` makes RTOSC with a counter that adds
+153600 every board clock and wraps at `BOARD_CLK_FREQ`; RTOSC is high while
+the counter is in its upper half. It replaces the second 74393 (CHIP_13C_2)
+in latch mode and bits 7:4 of the FF-mode counter; PPOSC (the UART reference)
+is untouched. At 39321600 the counter holds 153600 * n, so RTOSC is bit for
+bit the old /256 in both modes. `BOARD_CLK_FREQ` has no default any more in
+`IO_DCD_38.v` and `DECODE_DGA_POW.v`: a build without it stops. All
+simulations set 39321600.
+
+Every reader of RTOSC was traced (all in `DECODE_DGA_POW.v`): A633 -> RFCLK
+-> refresh request (A630) and time-out (A631, A636); A629 -> PANOSC -> the
+68705 TIMER pin in `IO_PANCAL_40.v`, which nothing uses (it is in that
+module's unused-bits list; the panel clock model counts `BOARD_CLK_FREQ`
+itself); A623..A619 -> TESTO (not connected on sheet 39) and, through A620,
+the old A624/A616/A618/A617/A627/A626 RTC chain, whose outputs nothing reads
+since the RTC became a `BOARD_CLK_FREQ` counter. So the PANOSC risk in
+section 7 is closed: PANOSC changes rate on boards other than 39.3216 MHz,
+and nothing reads it.
+
+Measured by `CPU-BOARD-3202/sim/IO_DCD_38_refresh_tb.v` (make
+`test-iodcd38-refresh`, registered), whole sheet 38 with the DGA, both modes,
+at 5, 6.75, 13.5, 20, 20.25, 27, 33.333, 39.3216 and 40 MHz: refresh average
+13020.00-13022.22 ns (13020.83 exact at 39.3216 MHz), every single period
+within one board clock of 13020.83 ns, time-out after a held cycle 19200 ns
+(5 MHz, worst) to 32325 ns against the 19531.25-32552.08 ns window (the bench
+allows 2 board clocks: 1 for the divider, 1 for edge sampling), TOUT high
+6510.42 ns +- one board clock. On the old /256 the same bench failed at every
+clock but 39.3216 MHz (refresh 102.4 us at 5 MHz, 75.9 us at 6.75 MHz,
+15.36 us at 33.333 MHz, 12.8 us at 40 MHz).
+
+Side effect to know: the simulations now define `BOARD_CLK_FREQ`, so the
+other users of it in a sim build see 39321600 instead of their own 100 MHz
+fallback: `ND120_CORE.v` `DEV_CLK_HZ` (SMD / Winchester delays in board
+clocks, 2.54 times fewer) and `IO_PANCAL_40.v` `PANEL_HOLD_CYCLES` (panel
+clock builds). The sim/ start-up trace does not use them; the runSim gates
+that run the Verilog disc devices or the panel clock must be rerun.
+
+The original proposal:
+
 
 1. Replace the fixed `/256` RTOSC divider (`IO_DCD_38.v:407-417`) with a
    counter that makes 153.6 kHz from `BOARD_CLK_FREQ`: a fractional
@@ -214,10 +257,11 @@ there is a large change to the board's structure.
 
 ## 7. Risks
 
-- RTOSC feeds the panel oscillator too; changing it changes PANOSC. What
-  reads PANOSC was not traced (UNVERIFIED).
+- RTOSC feeds the panel oscillator too; changing it changes PANOSC. Traced
+  since (section 5, Part A): nothing reads PANOSC.
 - The fractional divider makes RFCLK edges one tick uneven; the time-out
-  flip-flops sample on those edges. Must be shown harmless in the unit test.
+  flip-flops sample on those edges. Shown harmless by
+  `IO_DCD_38_refresh_tb.v` at nine clocks (section 5, Part A).
 - At low clocks the refresh request now comes more often in CPU ticks: at
   5 MHz every 64 ticks instead of 512, so refresh takes a larger share of the
   bus (10-tick refresh cycle: about 16% instead of 2%). CPU speed at 5 MHz

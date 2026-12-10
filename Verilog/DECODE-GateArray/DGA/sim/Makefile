@@ -16,7 +16,7 @@ DGA_ROOT = ${VERILOG_ROOT}/DECODE-GateArray
 COMPONENT_ROOT = ${DGA_ROOT}/${TEST_FOLDER}/circuit
 
 #VERILATOR_FLAGS = --trace -Wall --cc ../circuit/DECODE_DGA.v --exe test_dga.cpp $(SUPPRESS_FLAGS)  
-VERILATOR_FLAGS = --trace -Wall --cc ${COMPONENT_ROOT}/${TOP_FILE}.v --exe ${TEST_PROGRAM} $(SUPPRESS_FLAGS)  
+VERILATOR_FLAGS = --trace -Wall --cc ${COMPONENT_ROOT}/${TOP_FILE}.v --exe ${TEST_PROGRAM} $(SUPPRESS_FLAGS) -DBOARD_CLK_FREQ=39321600  
 
 DGA_COMPONENTS = -I${DGA_ROOT}
 VERILATOR_DIRS = -I$(COMPONENT_ROOT) ${SHARED_COMPONENTS} $(DGA_COMPONENTS)
@@ -138,8 +138,8 @@ test-dga-idbs:
 # DECODE_DGA_POW - power-up/master-clear/RTC/bus-timeout sheet. Sequential
 # (F595 RS latches, A572 capture FF, sysclk RTC counter, RTOSC ripple
 # chain + F617 TOUT pair). FIVE builds cover every ifdef path: plain
-# (sync F595 + ripple chain, default 100MHz-derived RTC limit checked
-# statically), VERILATOR_SIM (transparent F595, 8192/2048 RTC + runtime
+# (sync F595 + ripple chain, BOARD_CLK_FREQ=100000000 so the derived RTC
+# limit 1999999 is checked statically - there is no default frequency), VERILATOR_SIM (transparent F595, 8192/2048 RTC + runtime
 # period pokes), VERILATOR_SIM+RTC_SIM_20MS=600 (build-knob override -
 # the tb hard-codes 600/150, keep the -D value paired), FPGA_FF_MODE+
 # BOARD_CLK_FREQ=25600 (synchronous chain, derived limit 511/127 run
@@ -157,19 +157,19 @@ POW_SRCS = $(VERILOG_ROOT)/DECODE-GateArray/DGA/circuit/DECODE_DGA_POW.v \
            $(VERILOG_ROOT)/Shared/logisim/D_FLIPFLOP.v
 
 test-dga-pow:
-	$(IVERILOG) -g2012 -o DECODE_DGA_POW_tb DECODE_DGA_POW_tb.v $(POW_SRCS)
+	$(IVERILOG) -g2012 -DBOARD_CLK_FREQ=100000000 -o DECODE_DGA_POW_tb DECODE_DGA_POW_tb.v $(POW_SRCS)
 	./DECODE_DGA_POW_tb | tee pow_result.tmp
 	@grep -q "TB_RESULT: PASS" pow_result.tmp && rm -f pow_result.tmp
-	$(IVERILOG) -g2012 -DVERILATOR_SIM -o DECODE_DGA_POW_tb_vs DECODE_DGA_POW_tb.v $(POW_SRCS)
+	$(IVERILOG) -g2012 -DVERILATOR_SIM -DBOARD_CLK_FREQ=39321600 -o DECODE_DGA_POW_tb_vs DECODE_DGA_POW_tb.v $(POW_SRCS)
 	./DECODE_DGA_POW_tb_vs | tee pow_result.tmp
 	@grep -q "TB_RESULT: PASS" pow_result.tmp && rm -f pow_result.tmp
-	$(IVERILOG) -g2012 -DVERILATOR_SIM -DRTC_SIM_20MS=600 -o DECODE_DGA_POW_tb_vs20 DECODE_DGA_POW_tb.v $(POW_SRCS)
+	$(IVERILOG) -g2012 -DVERILATOR_SIM -DBOARD_CLK_FREQ=39321600 -DRTC_SIM_20MS=600 -o DECODE_DGA_POW_tb_vs20 DECODE_DGA_POW_tb.v $(POW_SRCS)
 	./DECODE_DGA_POW_tb_vs20 | tee pow_result.tmp
 	@grep -q "TB_RESULT: PASS" pow_result.tmp && rm -f pow_result.tmp
 	$(IVERILOG) -g2012 -DFPGA_FF_MODE -DBOARD_CLK_FREQ=25600 -o DECODE_DGA_POW_tb_ff DECODE_DGA_POW_tb.v $(POW_SRCS)
 	./DECODE_DGA_POW_tb_ff | tee pow_result.tmp
 	@grep -q "TB_RESULT: PASS" pow_result.tmp && rm -f pow_result.tmp
-	$(IVERILOG) -g2012 -DVERILATOR_SIM -DFPGA_FF_MODE -o DECODE_DGA_POW_tb_vsff DECODE_DGA_POW_tb.v $(POW_SRCS)
+	$(IVERILOG) -g2012 -DVERILATOR_SIM -DFPGA_FF_MODE -DBOARD_CLK_FREQ=39321600 -o DECODE_DGA_POW_tb_vsff DECODE_DGA_POW_tb.v $(POW_SRCS)
 	./DECODE_DGA_POW_tb_vsff | tee pow_result.tmp
 	@grep -q "TB_RESULT: PASS" pow_result.tmp && rm -f pow_result.tmp
 
@@ -260,10 +260,10 @@ test-f924:
 # Built and run in BOTH modes: default (XCLK-clocked) and FPGA_FF_MODE
 # (sysclk + XCLK_EN clock enable).
 test-dga-top:
-	$(IVERILOG) -g2012 $(IV_YLIB) -o DECODE_DGA_tb DECODE_DGA_tb.v
+	$(IVERILOG) -g2012 -DBOARD_CLK_FREQ=39321600 $(IV_YLIB) -o DECODE_DGA_tb DECODE_DGA_tb.v
 	./DECODE_DGA_tb | tee dgatop_result.tmp
 	@grep -q "TB_RESULT: PASS" dgatop_result.tmp && rm -f dgatop_result.tmp
-	$(IVERILOG) -g2012 -DFPGA_FF_MODE $(IV_YLIB) -o DECODE_DGA_tb_ff DECODE_DGA_tb.v
+	$(IVERILOG) -g2012 -DFPGA_FF_MODE -DBOARD_CLK_FREQ=39321600 $(IV_YLIB) -o DECODE_DGA_tb_ff DECODE_DGA_tb.v
 	./DECODE_DGA_tb_ff | tee dgatop_result.tmp
 	@grep -q "TB_RESULT: PASS" dgatop_result.tmp && rm -f dgatop_result.tmp
 

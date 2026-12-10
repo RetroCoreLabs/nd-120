@@ -359,6 +359,10 @@ REGISTRY=(
   "CPU-BOARD-3202/sim         :: test-cmddec34-ff     :: TB_RESULT: PASS"
   "CPU-BOARD-3202/sim         :: test-iodcd38-latch   :: TB_RESULT: PASS"
   "CPU-BOARD-3202/sim         :: test-iodcd38-ff      :: TB_RESULT: PASS"
+  # refresh clock + bus time-out in real time at 5 .. 40 MHz board clocks,
+  # both modes (IO_DCD_38_refresh_tb.v): refresh every 13020.83 ns, time-out
+  # 19531.25 .. 32552.08 ns after a held bus cycle, whatever BOARD_CLK_FREQ is
+  "CPU-BOARD-3202/sim         :: test-iodcd38-refresh :: ^ALL REFRESH RUNS: TB_RESULT: PASS$"
   "CPU-BOARD-3202/sim         :: test-ioreg41-latch   :: TB_RESULT: PASS"
   "CPU-BOARD-3202/sim         :: test-ioreg41-ff      :: TB_RESULT: PASS"
   "CPU-BOARD-3202/sim         :: test-iouart42-latch  :: TB_RESULT: PASS"

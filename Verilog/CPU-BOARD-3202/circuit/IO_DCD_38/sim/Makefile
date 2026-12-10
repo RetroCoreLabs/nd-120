@@ -16,10 +16,10 @@ PAL_COMPONENTS = --I${VERILOG_ROOT}/PAL
 
 TOP_3202D_COMPONENTS = --I${CGA_ROOT}/circuit  ${SHARED_COMPONENTS} ${PAL_COMPONENTS} $(DGA_COMPONENTS) ${CPU_BOARD_COMPONENTS}
 
-VERILATOR_FLAGS = --trace -Wall --cc ../../${TOP_FILE}.v --exe test_code.cpp $(SUPPRESS_FLAGS) 
+VERILATOR_FLAGS = --trace -Wall --cc ../../${TOP_FILE}.v --exe test_code.cpp $(SUPPRESS_FLAGS) -DBOARD_CLK_FREQ=39321600 
 VERILATOR = verilator
 
-VERILATOR_FLAGS = --trace -Wall --cc ../../${TOP_FILE}.v --exe test_code.cpp $(SUPPRESS_FLAGS) 
+VERILATOR_FLAGS = --trace -Wall --cc ../../${TOP_FILE}.v --exe test_code.cpp $(SUPPRESS_FLAGS) -DBOARD_CLK_FREQ=39321600 
 # Specify C++ source files here
 CPP_SOURCES = test_code.cpp
 

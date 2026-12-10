@@ -3,7 +3,8 @@ VERILATOR = verilator
 SUPPRESS_FLAGS = -Wno-UNOPTFLAT -Wno-PINCONNECTEMPTY -Wno-UNUSED -Wno-UNDRIVEN -Wno-WIDTH -Wno-EOFNEWLINE -Wno-LATCH
 
 
-VERILATOR_FLAGS = --trace -Wall --cc ../circuit/ND3202D.v --exe test_top_3202d.cpp $(SUPPRESS_FLAGS)  
+# BOARD_CLK_FREQ is required (no RTL default); 39321600 = the 3202D crystal
+VERILATOR_FLAGS = --trace -Wall --cc ../circuit/ND3202D.v --exe test_top_3202d.cpp $(SUPPRESS_FLAGS) -DBOARD_CLK_FREQ=39321600  
 
 TOP_3202D_COMPONENTS = --I../circuit -I../../Shared/logisim   -I../../Shared/ndlib  -I../../Shared/support
 
@@ -136,11 +137,27 @@ test-cmddec34-ff: CPU_PROC_CMDDEC_34_tb.v $(CIRCUIT)/CPU_PROC_CMDDEC_34.v
 
 test-iodcd38: test-iodcd38-latch test-iodcd38-ff
 test-iodcd38-latch: IO_DCD_38_tb.v $(CIRCUIT)/IO_DCD_38.v
-	$(IV) -o IO_DCD_38_tb.vvp IO_DCD_38_tb.v $(CIRCUIT)/IO_DCD_38.v $(LIBS)
+	$(IV) -DBOARD_CLK_FREQ=39321600 -o IO_DCD_38_tb.vvp IO_DCD_38_tb.v $(CIRCUIT)/IO_DCD_38.v $(LIBS)
 	vvp IO_DCD_38_tb.vvp
 test-iodcd38-ff: IO_DCD_38_tb.v $(CIRCUIT)/IO_DCD_38.v
-	$(IV) -DFPGA_FF_MODE -o IO_DCD_38_ff_tb.vvp IO_DCD_38_tb.v $(CIRCUIT)/IO_DCD_38.v $(LIBS)
+	$(IV) -DFPGA_FF_MODE -DBOARD_CLK_FREQ=39321600 -o IO_DCD_38_ff_tb.vvp IO_DCD_38_tb.v $(CIRCUIT)/IO_DCD_38.v $(LIBS)
 	vvp IO_DCD_38_ff_tb.vvp
+
+# Refresh clock and bus time-out in REAL time (IO_DCD_38_refresh_tb.v): the
+# whole sheet 38 at every board clock a build uses (plus 5 and 40 MHz), both
+# modes. Each run builds with that BOARD_CLK_FREQ and checks the refresh
+# period (13020.83 ns), the time-out window after a held bus cycle
+# (19531.25 .. 32552.08 ns) and the TOUT length, all in nanoseconds.
+REFRESH_FREQS = 5000000 6750000 13500000 20000000 20250000 27000000 33333333 39321600 40000000
+test-iodcd38-refresh: IO_DCD_38_refresh_tb.v $(CIRCUIT)/IO_DCD_38.v
+	@set -e; for f in $(REFRESH_FREQS); do \
+	  for m in latch ff; do \
+	    d=""; if [ $$m = ff ]; then d="-DFPGA_FF_MODE"; fi; \
+	    $(IV) $$d -DBOARD_CLK_FREQ=$$f -o IO_DCD_38_refresh_tb.vvp IO_DCD_38_refresh_tb.v $(CIRCUIT)/IO_DCD_38.v $(LIBS); \
+	    vvp -n IO_DCD_38_refresh_tb.vvp > IO_DCD_38_refresh_tb.log; cat IO_DCD_38_refresh_tb.log; \
+	    grep -q "^TB_RESULT: PASS" IO_DCD_38_refresh_tb.log || { echo "REFRESH RUN FAILED: $$m $$f Hz"; rm -f IO_DCD_38_refresh_tb.log; exit 1; }; \
+	  done; \
+	done; rm -f IO_DCD_38_refresh_tb.log IO_DCD_38_refresh_tb.vvp; echo "ALL REFRESH RUNS: TB_RESULT: PASS"
 
 test-sheets: test-wca31 test-csr26 test-ptidb30 test-hit27 test-csctl18 \
              test-prom19 test-bdrv7 test-bifdpath9 test-ppnlbd14 \
@@ -149,7 +166,7 @@ test-sheets: test-wca31 test-csr26 test-ptidb30 test-hit27 test-csctl18 \
 clean-sheets:
 	rm -f *_tb.vvp *_tb.vcd AM27256_4513*.hex
 
-.PHONY: test-sheets clean-sheets $(addprefix test-,wca31 csr26 ptidb30 hit27 csctl18 prom19 bdrv7 bifdpath9 ppnlbd14 ioreg41 iouart42 cmddec34 iodcd38)
+.PHONY: test-sheets clean-sheets $(addprefix test-,wca31 csr26 ptidb30 hit27 csctl18 prom19 bdrv7 bifdpath9 ppnlbd14 ioreg41 iouart42 cmddec34 iodcd38 iodcd38-refresh)
 
 test-bdrv7: BIF_BCTL_BDRV_7_tb.v $(CIRCUIT)/BIF_BCTL_BDRV_7.v
 	$(IV) -o BIF_BCTL_BDRV_7_tb.vvp BIF_BCTL_BDRV_7_tb.v $(CIRCUIT)/BIF_BCTL_BDRV_7.v $(LIBS)

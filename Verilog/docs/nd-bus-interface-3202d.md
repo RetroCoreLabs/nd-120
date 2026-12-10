@@ -23,6 +23,10 @@ Every fact carries one of these tags:
 one period of the 39.3216 MHz crystal: **1 tick = 25.43 ns**. A time of "0"
 means "the same clock edge", not "no delay on a real board". All PROBE times
 are model behaviour, not measurements of real silicon.
+On the FPGA boards the bus clock is the CPU clock (6.75 to 33.333 MHz), so the
+short times scale with it; the refresh clock and the time-out below do not:
+they come from `BOARD_CLK_FREQ` and are the same real time on every board
+(see [bus-timing-vs-clock-analysis.md](bus-timing-vs-clock-analysis.md)).
 
 **About the signal names.** All bus lines are active low: a `~` (or `_n` in the
 Verilog) means 0 V = asserted. Pin names are C-plug row and pin (for example
@@ -200,8 +204,8 @@ flowchart LR
 
 | Item | Value | Source |
 | --- | --- | --- |
-| Refresh period | 512 ticks = 13.02 µs | PROBE |
-| Time-out window | about 766-1280 ticks = 19.5-32.5 µs | worked out from the logic |
+| Refresh period | 512 ticks = 13.02 µs; 13020.83 ns on average at every board clock | PROBE; `IO_DCD_38_refresh_tb.v` |
+| Time-out window | about 766-1280 ticks = 19.53-32.55 µs, the same in ns at every board clock | worked out from the logic; `IO_DCD_38_refresh_tb.v` |
 | Memory read nobody answers, BAPR~ to TOUT | 1163 ticks = 29.6 µs | PROBE |
 | IOX read / write nobody answers, BIOXE~ to TOUT | 761 / 1244 ticks = 19.4 / 31.6 µs | PROBE |
 | TOUT, BERROR~ and BDRY~ low | 3 ticks = 76 ns; BERROR~ and BDRY~ on the same tick | PROBE |
@@ -339,6 +343,14 @@ issues command 21/M=01 is not traced here.
 
 The arbiter's REF output drives BREF~ and BMEM~ low for **7 ticks (178 ns)**,
 every **512 ticks (13.02 µs)** (PROBE).
+
+The request comes from the refresh clock RTOSC (153.6 kHz), halved in the DGA
+to RFCLK. On the 3202D RTOSC is the crystal divided by 256. In the RTL it is a
+counter that adds 153600 every board clock and wraps at `BOARD_CLK_FREQ`
+(`IO_DCD_38.v`), so the request comes every 13020.83 ns on average at any
+board clock; one period is uneven by at most one board clock. At
+`BOARD_CLK_FREQ` = 39321600 (every simulation) this is exactly the old /256.
+The refresh cycle itself (7 ticks) still counts board clocks.
 
 ### Power-up and reset
 

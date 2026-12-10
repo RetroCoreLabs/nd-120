@@ -11,9 +11,19 @@ USE_LATCHES ?= 0
 
 # Enable larger RAM (1MB) for Verilator simulation instead of FPGA's 4KB
 # EXTRA_VDEFINES: extra Verilog-side defines, e.g.
-#   EXTRA_VDEFINES="-DRTC_REAL_PERIOD -DBOARD_CLK_FREQ=16666667"
+#   EXTRA_VDEFINES="-DRTC_REAL_PERIOD" BOARD_CLK_FREQ=16666667
 # to run the DGA real-time clock at the true FPGA period (OPCOM pacing repro).
-SIM_DEFINES = -DVERILATOR_SIM $(EXTRA_VDEFINES)
+# Set BOARD_CLK_FREQ as a make variable, never inside EXTRA_VDEFINES (that
+# would define it twice).
+# BOARD_CLK_FREQ: the board clock in Hz. REQUIRED by every build (no default
+# in the RTL): the refresh clock RTOSC is made from it in real time
+# (IO_DCD_38.v). A simulation tick stands for one 39.3216 MHz crystal tick
+# (25.43 ns), so the value is 39321600 - at that value the refresh divider is
+# exactly the old /256 and the traces do not change. It also reaches the
+# other users of BOARD_CLK_FREQ (ND120_CORE.v device delays, IO_PANCAL_40.v
+# panel hold), which used their own 100 MHz fallback before.
+BOARD_CLK_FREQ ?= 39321600
+SIM_DEFINES = -DVERILATOR_SIM -DBOARD_CLK_FREQ=$(BOARD_CLK_FREQ) $(EXTRA_VDEFINES)
 ifeq ($(USE_LATCHES),0)
   SIM_DEFINES += -DFPGA_FF_MODE
 endif
