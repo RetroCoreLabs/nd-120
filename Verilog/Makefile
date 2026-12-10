@@ -429,8 +429,13 @@ test-tape-core:
 	        EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_TAPE400" >/dev/null
 	# LAYER 3: prove no Verilog IO device exists before believing ANY result
 	$(MAKE) verify-devicecore-c-only
+	# ND120_MAX_CNT ENDS the run (Run120's main loop is while(true); the RAM
+	# check and the [tapecore] byte count print only after it exits). The
+	# banner's CACHE line arrives near cnt 11000000 and the HELP prompt soon
+	# after, so 40000000 leaves wide margin. Without it the gate never ended.
 	cd runSim && ND120_TAPECORE_IMG=$(TAPECORE_IMG) \
 	             ND120_BINLOAD_CHECK=001000:8 \
+	             ND120_MAX_CNT=40000000 \
 	             ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_tapecore.log 2>&1
 	grep -a "tapecore" /tmp/nd120_tapecore.log
 	# The core on the bus really is OURS ...
@@ -438,14 +443,18 @@ test-tape-core:
 	# ... and the legacy C++ model is NOT there (it prints on construction)
 	! grep -qa "PaperTape object created" /tmp/nd120_tapecore.log
 	# The CPU loaded AND EXECUTED the program off our tape (the banner only
-	# prints if the loaded code runs) - same landmarks as test-tape.
-	for L in "Words read   054731" \
-	         "INSTRUCTION  VERIFY" \
+	# prints if the loaded code runs). "Words read" is NOT a landmark here: it
+	# is printed by Run120's host-side BPUN pre-deposit, which a mounted tape
+	# switches off - so it can only ever appear when the CPU did NOT load.
+	for L in "INSTRUCTION  VERIFY" \
 	         "PROGRAM NAME  : INSTRUCTION-B" \
 	         "The command HELP gives you a list of the commands."; do \
 	  grep -qa "$$L" /tmp/nd120_tapecore.log || { echo "MISSING landmark: $$L"; exit 1; }; \
 	done
 	grep -a "RAM check" /tmp/nd120_tapecore.log
+	# The words the CPU stored at 001000 off the tape must be the image's own
+	# (INSTRUCTION-B.BPUN data words 001000-001007, read with nd100-dis).
+	grep -qa "RAM check @001000: 124020 054337 046002 135022 135030 046003 135017 045026" /tmp/nd120_tapecore.log
 	@echo ""
 	@echo "===================================================================="
 	@echo "  TAPE-CORE GATE PASSED (400\$$ booted INSTRUCTION-B through the"

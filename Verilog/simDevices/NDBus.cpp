@@ -208,6 +208,15 @@ void proccess_bif_signal(VND120_TOP *top)
 			top->BINPUT_n_IN = 1;
 			top->BDRY_n_IN = 1;
 		}
+		// Release DATA PRESENT too. An answered IDENT asserts BDAP_n_IN at
+		// BINACK (below), but only the end of an IOX (BIOXE rising) used to
+		// release it - and an IDENT has no BIOXE. So after the first IDENT a
+		// device ANSWERED, BDAP stayed asserted for good and the CPU's next
+		// bus cycles never completed. Measured on test-tape-core: the papertape
+		// answers IDENT PL12 with 2 during INSTRUCTION-B's interrupt clear-out
+		// loop (P 342-366), BDAP_n_IN stayed 0 after OUTIDENT rose, and the CPU
+		// stopped at P=343 on the loop's second pass.
+		top->BDAP_n_IN = 1;
 		// ALWAYS release the ident data lines when OUTIDENT deasserts, so no
 		// stale code can linger on BD into the next IDENT cycle (open-collector
 		// idle = 0xFFFFFF). Belt-and-suspenders with the no-match release above.
