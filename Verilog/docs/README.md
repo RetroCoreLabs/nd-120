@@ -46,6 +46,9 @@ history of any deleted handoff or plan is in git.
   when nobody drives them; each fact names its source.
 - [`bus-waveform-docs-plan.md`](bus-waveform-docs-plan.md) - plan for the
   bus-cycle pictures; the pictures themselves: [`bus-cycles/index.md`](bus-cycles/index.md).
+- [`bus-timing-vs-clock-analysis.md`](bus-timing-vs-clock-analysis.md) - every
+  bus timing counts CPU clock ticks, so it changes with the build's clock;
+  table at 5/20/40 MHz and a proposed real-time fix.
 - [`loki-pio-real-cpu-test-plan.md`](loki-pio-real-cpu-test-plan.md) - plan:
   LOKI's PIO bus programs and C driver as a card on the simulated ND-120 bus.
 
