@@ -49,7 +49,7 @@ ND120_FPGA_DIR := $(ND120_ROOT)/Verilog/fpga
 ND120_VARS := ND120_BUILD_DIR ND120_VIVADO ND120_VIVADO_LICENSE ND120_GOWIN \
               ND120_QUARTUS ND120_OSS_CAD_SUITE ND120_W64DEVKIT ND_REPOS \
               ND120_ILA_CSV ND120_ORACLE_DIR ND120_SIM_WSLDIR ND120_FRESH_DIR \
-              ND120_BASYS3_PROJECT
+              ND120_BASYS3_PROJECT ND120_LOKI_DIR
 
 # The environment wins over local.mk: remember what came from the
 # environment, read local.mk, then put the environment values back. (A

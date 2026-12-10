@@ -72,6 +72,11 @@
 # golden traces and Verilog/sim/compare_boot.py need it.
 # ND_REPOS := <folder holding the ND repositories>
 
+# The LOKI card repository checkout. make test-full checks that LOKI and
+# nd-120 pin the same NDDeviceCore commit (Verilog/tests/check_devicecore_pin.py)
+# and fails when this is not set.
+# ND120_LOKI_DIR := <LOKI checkout>
+
 # An ILA capture exported from Vivado as CSV (Verilog/sim/analyze_ila.py,
 # Verilog/sim/compare_boot.py).
 # ND120_ILA_CSV := <file>

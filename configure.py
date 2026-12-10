@@ -140,6 +140,11 @@ SETTINGS = [
             "the instruction-verify golden traces and compare_boot.py",
             "<folder>",
             "Optional: the sibling checkouts (ND110Compile, nd120uc, NDDeviceCore, ...)."),
+    Setting("ND120_LOKI_DIR", "the LOKI checkout", "dir", "never",
+            "Verilog/tests/check_devicecore_pin.py (make test-full)",
+            "", "<folder>",
+            "The LOKI card repository. make test-full checks that LOKI and nd-120 "
+            "pin the same NDDeviceCore commit, and fails when this is not set."),
     Setting("ND120_ILA_CSV", "an ILA capture exported as CSV", "file", "never",
             "Verilog/sim/analyze_ila.py, Verilog/sim/compare_boot.py",
             "", "<file>"),

@@ -92,6 +92,10 @@ test-full: test
 # 148 ms simulated, measured 09-AUG-2026). TO_DATA is a real device timeout,
 # so it is not shortened to suit a testbench - the case lives here instead.
 # The other seven failure modes run in the fail-fast tier as test-nds-errors.
+	@echo "==== system gate: LOKI and nd-120 pin the same NDDeviceCore commit ===="
+# Ronny's decision (docs/loki-pio-real-cpu-test-plan.md section 8): one shared
+# NDDeviceCore commit in both repositories. Needs ND120_LOKI_DIR (local.mk).
+	python3 tests/check_devicecore_pin.py
 	@echo "==== storage gate: card-goes-silent reason code ===="
 	$(MAKE) -C SD-FAT/sim test-nds-errors-slow
 	@echo "==== system gate: sim/ FF start-up trace vs golden ===="
