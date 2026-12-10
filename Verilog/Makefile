@@ -390,7 +390,8 @@ test-floppy-core-iox:
 	grep -qa "FLP autoload ENTER" /tmp/nd120_floppycore_iox.log
 	# ... we fetched from the REAL diskette and raised ready-for-transfer
 	grep -qa "FLP autoload refill: 512 words from byte pos 0" /tmp/nd120_floppycore_iox.log
-	grep -qa "FLP status  100010  RFT=1" /tmp/nd120_floppycore_iox.log
+	# 140010: RFT (bit 3) + bit 15 + bit 14, the streamer-interface bit a 3112 card reports (ND-11.021 sec 3.7)
+	grep -qa "FLP status  140010  RFT=1" /tmp/nd120_floppycore_iox.log
 	# ... and served the real BPUN leader's first byte '0' (060 octal)
 	grep -qa "FLP autoload word\[0\] = 000060  low=060 '0'" /tmp/nd120_floppycore_iox.log
 	# NEGATIVE: autoload is pure IOX - the bus master must never be reached
@@ -503,7 +504,7 @@ test-floppy-core-boot:
 	grep -qa "FLP autoload EXIT after 143 words (byte pos 1024)" /tmp/nd120_fbootgate.log
 	# --- THE LOADED CODE RAN: these IOX writes are the BOOTED PROGRAM, not the
 	#     microcode - it is programming our controller for a DMA at 000072.
-	grep -qa "FLP-GO a=58" /tmp/nd120_fbootgate.log
+	grep -qa "FLP GO      command-block @ 000072" /tmp/nd120_fbootgate.log
 	# NEGATIVE: no media error anywhere
 	! grep -qa "autoload FAIL" /tmp/nd120_fbootgate.log
 	@echo ""
