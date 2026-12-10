@@ -583,6 +583,11 @@ int main(int argc, char **argv)
 	const bool floppy_mounted =
 	    (env_floppy != NULL && env_floppy[0] != '\0') ||
 	    (env_fcore  != NULL && env_fcore[0]  != '\0');
+	// A papertape in the C tape core is a boot medium too: '400$' must load it,
+	// so no default pre-deposit (DEBUG.BPUN is byte-identical to INSTRUCTION-B.BPUN
+	// and would make a tape-boot gate prove nothing).
+	const char *env_tcore   = getenv("ND120_TAPECORE_IMG");    // NDDeviceCore C-tape papertape
+	const bool tape_mounted = (env_tcore != NULL && env_tcore[0] != '\0');
 	// ND120_PRELOAD_BPUN set-but-EMPTY = explicitly NO pre-deposit (overrides
 	// the legacy default), so any boot gate can force an empty RAM regardless
 	// of build flags.
@@ -593,7 +598,7 @@ int main(int argc, char **argv)
 	else if (env_preload != NULL && env_preload[0] != '\0')
 		filename = strdup(env_preload);
 #ifndef ND120_SD_STORAGE
-	else if (!floppy_mounted && !preload_none)
+	else if (!floppy_mounted && !tape_mounted && !preload_none)
 		filename = strdup("DEBUG.BPUN");  // legacy default (C tape, no SD, no floppy)
 #endif
 
@@ -607,6 +612,9 @@ int main(int argc, char **argv)
 		printf("[ND120] no BPUN pre-deposit: RAM starts empty, '1560&' must load the\n"
 		       "        program off the diskette itself (%s)\n",
 		       (env_floppy != NULL && env_floppy[0] != '\0') ? env_floppy : env_fcore);
+	} else if (tape_mounted) {
+		printf("[ND120] no BPUN pre-deposit: RAM starts empty, '400$' must load the\n"
+		       "        program off the papertape itself (%s)\n", env_tcore);
 	} else {
 		printf("[ND120] no BPUN pre-deposit: RAM starts empty, '400$' must load the\n"
 		       "        program off the SD card itself\n");
