@@ -248,6 +248,13 @@ test-wd-sintran:
 	$(MAKE) -C runSim clean >/dev/null
 	$(MAKE) -C runSim compile USE_LATCHES=0 BUSDEV_COMPONENTS="$(WD_SINTRAN_BUSDEV)" EXTRA_VDEFINES="-DND120_INCLUDE_WD -DND120_DEV_DELAY_TICKS=216000" EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_WDBOOT" >/dev/null
 	cp "$(ND120_WD_SINTRAN_IMG)" /tmp/nd120_wd_sintran.img
+	# The image was last used by the nd100x emulator (CPU number 210) and its
+	# directory is still marked "entered" by that machine: page 0 words 1754B
+	# (flag, bit 15 = entered) and 1755B (owner system number, 322B = 210).
+	# SINTRAN (routine CHDSI) refuses a directory entered by another system
+	# number, and ours is 120, so the boot printed DIRECTORY ENTERED BY ANOTHER
+	# SYSTEM and NO MAIN DIRECTORY. ndtool --release clears both, on the COPY only.
+	ndtool --release /tmp/nd120_wd_sintran.img
 	cd runSim && { ND120_WD_IMG=/tmp/nd120_wd_sintran.img ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_wd_sintran.log 2>&1 & pid=$$!; \
 	  t=0; while kill -0 $$pid 2>/dev/null && ! grep -qa "SINTRAN III RUNNING" /tmp/nd120_wd_sintran.log && [ $$t -lt $(WD_SINTRAN_MAX_S) ]; do sleep 10; t=$$((t+10)); done; \
 	  kill $$pid 2>/dev/null; wait $$pid 2>/dev/null; true; }
@@ -255,6 +262,8 @@ test-wd-sintran:
 	tr -d '\000' < /tmp/nd120_wd_sintran.log | sed -n '/20500&/,$$p'
 	@for L in "SINTRAN III - VSX" "CPU NUMBER:    120" "SINTRAN III RUNNING"; do \
 	  grep -qa "$$L" /tmp/nd120_wd_sintran.log || { echo "TB_RESULT: FAIL missing on the console: $$L"; exit 1; }; done
+	@for L in "ENTERED BY ANOTHER SYSTEM" "NO MAIN DIRECTORY"; do \
+	  ! grep -qa "$$L" /tmp/nd120_wd_sintran.log || { echo "TB_RESULT: FAIL on the console: $$L"; exit 1; }; done
 	@echo "TB_RESULT: PASS (SINTRAN III booted from the Winchester disc)"
 
 test-smd-boot:
