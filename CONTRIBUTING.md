@@ -183,6 +183,7 @@ simulator targets need none of them.
 | `ND120_NETLISTSVG` | the `netlistsvg` program (npm, installed outside the repository) | `Verilog/tests/gen_schematics.py`: the module schematics | no (else `netlistsvg` from `PATH`; without it the schematics are not redrawn) |
 | `ND_REPOS` | the folder holding the sibling ND checkouts (`ND110Compile`, `RetroTerm`, `NDDeviceCore`, ...) | `Verilog/tests/instruction-verify/` (golden traces, listings), `Verilog/sim/compare_boot.py` | for `make test-instr` |
 | `ND120_LOKI_DIR` | the LOKI card repository checkout | `Verilog/tests/check_devicecore_pin.py` (LOKI and nd-120 must pin the same NDDeviceCore commit) | for `make test-full` |
+| `ND120_WD_SINTRAN_IMG` | a Winchester disc image that boots SINTRAN with `20500&` (the nd100x WD0 images) | `Verilog/Makefile` `test-wd-sintran` (boots a copy, never the image itself) | for `make test-full` |
 | `ND120_ILA_CSV` | an ILA capture exported from Vivado as CSV (`iladata.csv`) | `Verilog/sim/analyze_ila.py`, `compare_boot.py` | for those scripts |
 | `ND120_ORACLE_DIR` | where long trace captures are kept (too big to commit) | Tang capture scripts, `Verilog/sim/Makefile` | no |
 | `ND120_SIM_WSLDIR` | the `Verilog/sim` folder as WSL sees it; by default worked out from the script's own location | `Verilog/sim/nd120_probe.py` | no |

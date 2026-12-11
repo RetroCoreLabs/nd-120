@@ -40,6 +40,11 @@
 #                    (control to +3, ready polled on +2), block 0
 #                    (1024 words) DMA-lands at ND memory 0. ~12 min.
 #
+#   make test-wd-sintran  heavy system gate: SINTRAN III boots from the
+#                    Winchester disc ('20500&') until it prints SINTRAN III
+#                    RUNNING. Needs ND120_WD_SINTRAN_IMG (a copy is booted).
+#                    ~30 min.
+#
 #   make test-dma-rtl  heavy system gate for DMA bus mastering: the
 #                    Verilog ND_DMA_MASTER inside ND120_TOP requests the
 #                    bus from the REAL arbiter (PAL_44801A) while the CPU
@@ -72,7 +77,7 @@
 
 include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))../paths.mk
 
-.PHONY: test-audit verify-devicecore-c-only test-demodma test-floppy-core-iox test-floppy-core-boot test-tape-core test test-full test-tape test-dma-rtl test-dma-xcheck test-floppy-boot test-floppy-stdin test-smd-boot test-instr test-democore
+.PHONY: test-wd-sintran test-audit verify-devicecore-c-only test-demodma test-floppy-core-iox test-floppy-core-boot test-tape-core test test-full test-tape test-dma-rtl test-dma-xcheck test-floppy-boot test-floppy-stdin test-smd-boot test-instr test-democore
 
 test: test-audit
 	@bash tests/run_all_tests.sh
@@ -134,6 +139,7 @@ test-full: test
 	$(MAKE) -C fpga/azure-x930613/sim vtest-disk
 	$(MAKE) test-floppy-stdin
 	$(MAKE) test-smd-boot
+	$(MAKE) test-wd-sintran
 	$(MAKE) test-democore
 	@echo "==== system gate: BMCL reaches the I/O cards (power-up and MACL) ===="
 	$(MAKE) -C sim test-bmcl
@@ -213,6 +219,43 @@ test-floppy-stdin:
 	@echo "===================================================================="
 	@echo "  STDIN FLOPPY BOOT GATE PASSED (piped 1560& booted and EXECUTED)"
 	@echo "===================================================================="
+
+# test-wd-sintran - SINTRAN III boots from the Winchester disc, end to end.
+#
+# The whole machine (Verilog CPU + the Verilog Winchester card at IOX 500)
+# types 20500& at OPCOM, and the bootstrap loader, the SINTRAN start-up and
+# the disc traffic all run for real until SINTRAN prints
+# "SINTRAN III RUNNING". The Winchester unit tests check the device; this is
+# the only gate that proves a real operating system boots through it.
+#
+# The image comes from ND120_WD_SINTRAN_IMG (local.mk) and is never written:
+# the run boots a COPY, removed afterwards. Not set = the gate FAILS.
+#
+# How the run ends: Run120 has no stop-on-text switch, so the shell starts
+# the simulator in the background, watches its console for the landmark,
+# and stops it (by its own PID) once the landmark appears, or after
+# WD_SINTRAN_MAX_S seconds of wall clock (FAIL). The first boot measured
+# took about 30 minutes; the limit gives it four times that.
+# ND120_DEV_DELAY_TICKS=216000 is the same 8 ms drive latency at 27 MHz as
+# runSim's run-wd target.
+WD_SINTRAN_MAX_S ?= 7200
+WD_SINTRAN_BUSDEV = -I../ND-BUS-DEVICES/BUS-IF/circuit -I../ND-BUS-DEVICES/TAPE-400/circuit -I../ND-BUS-DEVICES/DMA/circuit -I../ND-BUS-DEVICES/FLOPPY/circuit -I../ND-BUS-DEVICES/FLOPPY-DMA/circuit -I../ND-BUS-DEVICES/SMD/circuit -I../ND-BUS-DEVICES/WINCHESTER/circuit
+test-wd-sintran:
+	@echo "==== system gate: 20500& SINTRAN III boot from the Winchester disc ===="
+	@if [ -z "$(ND120_WD_SINTRAN_IMG)" ] || [ ! -f "$(ND120_WD_SINTRAN_IMG)" ]; then \
+	  echo "TB_RESULT: FAIL ND120_WD_SINTRAN_IMG not set or not found ('$(ND120_WD_SINTRAN_IMG)') - run: python3 configure.py --set ND120_WD_SINTRAN_IMG=<image>"; exit 1; fi
+	$(MAKE) -C runSim card >/dev/null
+	$(MAKE) -C runSim clean >/dev/null
+	$(MAKE) -C runSim compile USE_LATCHES=0 BUSDEV_COMPONENTS="$(WD_SINTRAN_BUSDEV)" EXTRA_VDEFINES="-DND120_INCLUDE_WD -DND120_DEV_DELAY_TICKS=216000" EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_WDBOOT" >/dev/null
+	cp "$(ND120_WD_SINTRAN_IMG)" /tmp/nd120_wd_sintran.img
+	cd runSim && { ND120_WD_IMG=/tmp/nd120_wd_sintran.img ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_wd_sintran.log 2>&1 & pid=$$!; \
+	  t=0; while kill -0 $$pid 2>/dev/null && ! grep -qa "SINTRAN III RUNNING" /tmp/nd120_wd_sintran.log && [ $$t -lt $(WD_SINTRAN_MAX_S) ]; do sleep 10; t=$$((t+10)); done; \
+	  kill $$pid 2>/dev/null; wait $$pid 2>/dev/null; true; }
+	rm -f /tmp/nd120_wd_sintran.img
+	tr -d '\000' < /tmp/nd120_wd_sintran.log | sed -n '/20500&/,$$p'
+	@for L in "SINTRAN III - VSX" "CPU NUMBER:    120" "SINTRAN III RUNNING"; do \
+	  grep -qa "$$L" /tmp/nd120_wd_sintran.log || { echo "TB_RESULT: FAIL missing on the console: $$L"; exit 1; }; done
+	@echo "TB_RESULT: PASS (SINTRAN III booted from the Winchester disc)"
 
 test-smd-boot:
 	@echo "==== system gate: 1540& SMD mass boot (boot handshake -> RAM) ===="

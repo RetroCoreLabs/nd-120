@@ -77,6 +77,11 @@
 # and fails when this is not set.
 # ND120_LOKI_DIR := <LOKI checkout>
 
+# A Winchester disc image that boots SINTRAN with 20500& (78643200 bytes,
+# e.g. the WD0 images of the nd100x repository). make test-full boots a COPY
+# of it (Verilog/Makefile test-wd-sintran) and fails when this is not set.
+# ND120_WD_SINTRAN_IMG := <image file>
+
 # An ILA capture exported from Vivado as CSV (Verilog/sim/analyze_ila.py,
 # Verilog/sim/compare_boot.py).
 # ND120_ILA_CSV := <file>

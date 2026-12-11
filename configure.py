@@ -145,6 +145,12 @@ SETTINGS = [
             "", "<folder>",
             "The LOKI card repository. make test-full checks that LOKI and nd-120 "
             "pin the same NDDeviceCore commit, and fails when this is not set."),
+    Setting("ND120_WD_SINTRAN_IMG", "a SINTRAN Winchester disc image", "file", "never",
+            "Verilog/Makefile test-wd-sintran (make test-full)",
+            "", "<file>",
+            "A 78643200-byte Winchester image that boots SINTRAN with 20500& (the nd100x "
+            "WD0 images). The test boots a COPY, so the image is never written; "
+            "make test-full fails when this is not set."),
     Setting("ND120_ILA_CSV", "an ILA capture exported as CSV", "file", "never",
             "Verilog/sim/analyze_ila.py, Verilog/sim/compare_boot.py",
             "", "<file>"),
