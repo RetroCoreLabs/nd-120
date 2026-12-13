@@ -170,9 +170,10 @@ module m65_keys_to_ps2_tb;
     tap(K_RETURN);   expect1(8'h0D, "RETURN");
     tap(K_INS_DEL);  expect1(8'h7F, "INST/DEL -> DEL");
     tap(K_ESC);      expect1(8'h1B, "ESC");
-    // TAB = the TDV TAB key F47: ESC [ 16 _ (marker 0x80|16) with the
-    // Extended Control Mode On that this testbench runs in (09 with it Off).
-    tap(K_TAB);      expect1(8'h80 | 8'd16, "TAB");
+    // TAB = the TDV tab right key A49 (spec pc-keymap 1.1.0; the TAB key F47
+    // is Ctrl+TAB): ESC [ 40 _ (marker 0x80|40) with the Extended Control
+    // Mode On that this testbench runs in (09 with it Off).
+    tap(K_TAB);      expect1(8'h80 | 8'd40, "TAB");
 
     // --- the C64 keycaps the PS/2 table does not have ---------------------
     tap(K_COLON);    expect1(":", "colon key");
