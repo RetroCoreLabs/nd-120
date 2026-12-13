@@ -254,7 +254,10 @@ module ps2_ascii_table_tdv (
   reg [5:0] s_main_id, s_ext_id, s_alt_id;
 
   assign main_is_key = (s_main_id != K_NONE);
-  assign main_code   = key_code(s_main_id, shift, ctrl, ext_ctrl, lock);
+  // Ctrl + Tab reaches F47: there Ctrl is the way to the key, not the 4580
+  // CTRL modifier (as RetroCore's Tdv4580Keyboard does), so it is not passed on.
+  wire s_ctrl_tab = ctrl && (code == 8'h0D);
+  assign main_code   = key_code(s_main_id, shift, ctrl && !s_ctrl_tab, ext_ctrl, lock);
   assign ext_code    = key_code(s_ext_id,  shift, ctrl, ext_ctrl, lock);
   assign alt_code    = key_code(s_alt_id,  shift, ctrl, ext_ctrl, lock);
 
@@ -300,10 +303,15 @@ module ps2_ascii_table_tdv (
   //--------------------------------------------------------------------------
   // Special keys without the E0 prefix.
   //
-  // PC Backspace = the TDV left arrow B47 (08), as RetroCore maps it (owner's
-  // decision 2026-12-07). It sent DEL (7F) from 31-AUG-2026 because a
-  // destructive backspace was wanted in PED; PC Delete sends 7F (E14 DEL).
-  // PC Tab = F47 TAB (09 Off, ESC [ 16 _ On). Esc = G0.
+  // PC Backspace = E14 DEL (7F), the 4580 key in Backspace's place; the PC
+  // Left arrow alone is B47 cursor left (owner's decision 2026-12-11, "make
+  // sure ALL emulators agree"). From 2026-12-07 it was B47 (08), and before
+  // that DEL (7F) from 31-AUG-2026. PC Delete sends 7F (E14 DEL) too.
+  // PC Tab = A49 tab right, the same key as Alt+T (owner's decision
+  // 2026-12-11, "make all emulators the same": NOTIS-BG moves to the next
+  // form field only on A49, measured on nd100x). Ctrl+Tab = F47 TAB+ TAB-
+  // (09 Off, ESC [ 16 _ On), the key NOTIS-WP sets and removes tab stops
+  // with (reference card ND-99.007.2-NO). Until then PC Tab was F47. Esc = G0.
   //
   // The owner's PC key map (spec pc-keymap.json, 2026-12-07: "RetroCore's
   // map + nd-120's Alt keys", every clash decided for RetroCore):
@@ -339,8 +347,8 @@ module ps2_ascii_table_tdv (
       8'h75:   s_main_id = numlock ? K_NP8 : K_UP;     // keypad 8 (Nexys: also Up)
       8'h72:   s_main_id = numlock ? K_NP2 : K_DOWN;   // keypad 2 (Nexys: also Down)
       8'h6B:   s_main_id = numlock ? K_NP4 : K_LEFT;   // keypad 4 (Nexys: also Left)
-      8'h66:   s_main_id = K_LEFT;   // Backspace
-      8'h0D:   s_main_id = K_TAB;    // Tab
+      8'h66:   s_main_id = K_DEL;    // Backspace = E14 DEL
+      8'h0D:   s_main_id = ctrl ? K_TAB : K_TABR;  // Tab = A49, Ctrl+Tab = F47
       8'h76:   s_main_id = K_ESC;    // Esc
       8'h05:   s_main_id = K_PKEY;   // F1 -> P1
       8'h06:   s_main_id = K_PKEY;   // F2 -> P2

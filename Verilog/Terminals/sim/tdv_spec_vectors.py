@@ -129,6 +129,13 @@ def hex_bytes(s):
 def key_vectors(keys, keymap):
     by_pos = {k["position"]: k for k in keys["keys"]}
     lines = []
+    # PC keys whose Ctrl form is a separate entry with no 4580 modifier
+    # (Ctrl+Tab = F47): Ctrl there picks another key.
+    ctrl_reached = set()
+    for entry in keymap["keys"]:
+        if (entry["pcModifiers"].strip().lower() == "ctrl"
+                and not entry["positionModifiers"].strip()):
+            ctrl_reached.add(entry["pcKey"].split("/")[0])
     for entry in keymap["keys"]:
         pc = entry["pcKey"].split("/")[0]
         pc_mods = [m for m in entry["pcModifiers"].replace("+", " ").split() if m]
@@ -143,6 +150,17 @@ def key_vectors(keys, keymap):
             mods = case["modifiers"]
             if pos_mods and mods.split("+")[0] != pos_mods:
                 # e.g. Ctrl+F11 = G53 with Ctrl: only the Ctrl cases apply.
+                continue
+            if (not pos_mods and "ctrl" in mods.split("+")
+                    and any(m.lower() == "ctrl" for m in pc_mods)):
+                # e.g. Ctrl+Tab = F47 (spec 1.1.0): Ctrl is the way to the
+                # key, not the 4580 CTRL modifier, so the key's own Ctrl
+                # cases cannot be reached from the PC keyboard.
+                continue
+            if (not pc_mods and "ctrl" in mods.split("+")
+                    and pc in ctrl_reached):
+                # PC Tab = A49, but PC Ctrl+Tab is its own entry (F47), so
+                # A49's Ctrl cases are not what Ctrl+Tab does.
                 continue
             held = []
             pre = []
@@ -209,9 +227,11 @@ def main():
     with open(os.path.join(spec, "host-sequences.json"), encoding="utf-8") as f:
         host = json.load(f)
     for doc in (keys, keymap, host):
-        if doc.get("specVersion") != "1.0.0":
+        # 1.1.0 changed only pc-keymap.json (Tab = A49, Ctrl+Tab = F47,
+        # Backspace = E14); its layout is the same as 1.0.0.
+        if doc.get("specVersion") not in ("1.0.0", "1.1.0"):
             raise SystemExit(f"tdv_spec_vectors: {doc.get('file')} is spec version "
-                             f"{doc.get('specVersion')}, this script reads 1.0.0")
+                             f"{doc.get('specVersion')}, this script reads 1.0.0 and 1.1.0")
     # The cleared screen the spec starts every host case from.
     for st, cl in host["clearedScreen"].items():
         if cl["otherCells"]:

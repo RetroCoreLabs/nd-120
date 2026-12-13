@@ -239,7 +239,7 @@ module tdv_keys_tb;
     same_key(8'h74, 1'b1, 8'h18, "Right = B49 18");
     same_key(8'h6C, 1'b1, 8'h1D, "Home = B48 1D");
     same_key(8'h71, 1'b1, 8'h7F, "Delete = E14 7F");
-    same_key(8'h66, 1'b0, 8'h08, "Backspace = B47 left arrow 08");
+    same_key(8'h66, 1'b0, 8'h7F, "Backspace = E14 DEL 7F");
     // The keypad follows Num Lock (owner's decision 2026-12-07). Num Lock
     // starts ON: the bare codes 75/72/6B are the keypad 8, 2 and 4 and send
     // their digits (spec keys.json D52, B52, C51), nothing with Ctrl. The
@@ -271,7 +271,19 @@ module tdv_keys_tb;
     //------------------------------------------------------------------
     // Keys with the common pattern.
     //------------------------------------------------------------------
-    std_key(NONE, 8'h0D, 1'b0, 8'h09, 16, "Tab = F47 TAB");
+    // PC Tab = A49 tab right; Ctrl+Tab = F47 TAB with Ctrl NOT passed on
+    // (owner's decision 2026-12-11, same as RetroCore).
+    ext_ctrl = 1'b0;
+    tap(NONE,    8'h0D, 1'b0, {40'h0, 8'h09}, 1, "Tab = A49 tab right");
+    tap(SH,      8'h0D, 1'b0, {40'h0, 8'h09}, 1, "Shift+Tab = A49 tab right");
+    tap(CT,      8'h0D, 1'b0, {40'h0, 8'h09}, 1, "Ctrl+Tab = F47 TAB");
+    tap(CT | SH, 8'h0D, 1'b0, {40'h0, 8'h09}, 1, "Ctrl+Shift+Tab = shifted F47");
+    ext_ctrl = 1'b1;
+    tap(NONE,    8'h0D, 1'b0, csi(40), 5, "Tab = A49 tab right");
+    tap(SH,      8'h0D, 1'b0, csi(41), 5, "Shift+Tab = shifted A49");
+    tap(CT,      8'h0D, 1'b0, csi(16), 5, "Ctrl+Tab = F47 TAB");
+    tap(CT | SH, 8'h0D, 1'b0, csi(17), 5, "Ctrl+Shift+Tab = shifted F47");
+    ext_ctrl = 1'b0;
     // The owner's PC map of 07-DEC-2026 (spec pc-keymap.json): F11 = HJELP,
     // F12 = SLUTT, Page Up = D47 RollUp, Page Down = D49 RollDown. Until
     // then F12 was ANGRE, F11 SKRIV and Page Up/Down the other way round.

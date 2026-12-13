@@ -111,9 +111,10 @@ keyboard send nothing here.
 | PC key | TDV key | Off | On (Shift = +1) |
 |---|---|---|---|
 | arrows, Home | arrows, Home | `1C` `0B` `08` `18` / `1D` | same |
-| Backspace | B47 left arrow | `08` | `08` |
+| Backspace | E14 DEL | `7F` | `7F` |
 | Delete | E14 DEL | `7F` | `7F` |
-| Tab | F47 TAB | `09` | `ESC [ 16 _` |
+| Tab | A49 tab right (same key as Alt+T) | `09` | `ESC [ 40 _` |
+| Ctrl+Tab | F47 TAB (Ctrl is not passed on) | `09` | `ESC [ 16 _` |
 | Esc | G0 ESC | `1B` | `1B` |
 | Enter / keypad Enter | carriage return / B54 ENTER | `0D` | `0D` |
 | F1-F8 | G1-G8 P1-P8 | nothing | nothing |
