@@ -12,14 +12,14 @@ turns its JSON into `sim/tdv_spec/*.vec`; `sim/tdv_spec_keys_tb.v`
 (`make test-tdv-spec-keys`) and `sim/tdv_spec_host_tb.v`
 (`make test-tdv-spec-host`) check every case.
 
-Result on 09-DEC-2026:
+Result on 13-DEC-2026:
 
 | File | Cases | Pass | Fail |
 |---|---|---|---|
 | keys.json (through pc-keymap.json) | 1372 | 1372 | 0 |
-| host-sequences.json | 653 | 609 | 44 |
+| host-sequences.json | 653 | 631 | 22 |
 
-(08-DEC-2026: host-sequences 588 pass, 65 fail.)
+(09-DEC-2026: host-sequences 609 pass, 44 fail; 08-DEC-2026: 588 pass, 65 fail.)
 
 The causes below are what the failure lines show (spec value against core
 value). Where a line says GUESS, the mechanism on the real terminal has not
@@ -48,13 +48,20 @@ rule are read off the spec data, not out of the firmware: why CSI 5;0 m
 keeps blink on, and what 22/24/25/27 do (the core clears 02/04/08/01 - GUESS;
 alone they store nothing, as the spec shows).
 
-### T1.3 - character sets, SO/SI and 8-bit bytes (14 host cases left of 31)
+### T1.3 - character sets, SO/SI and 8-bit bytes (10 host cases left of 31)
 
 Fixed 07-DEC-2026 with the same change (16 cases): ESC A .. ESC L (B-esc-41
-.. 4C: the character's top bits and attribute 40/80/C0; that the choice lasts
-one character is a GUESS - only one character after it is measured), SS2
-(B-esc-4E: bit 7 = character set 2), and with Extended Control On the bytes
-A0-FE printed with bit 7 dropped (B-high-A0, C1, E1).
+.. 4C: attribute 40/80/C0), SS2 (B-esc-4E: bit 7 = character set 2), and
+with Extended Control On the bytes A0-FE printed with bit 7 dropped
+(B-high-A0, C1, E1).
+
+Fixed 13-DEC-2026 (4 cases), read in 9 S U93: ESC A .. ESC L (2996), ESC N
+(28C0) and ESC O (28D1) read the NEXT byte at once, a C0 byte too. ESC A .. L
+store it as byte - 20h + 00/40/80/C0 (table at 29A8), so ESC H CR is AD/80
+(B-tab-esc-h, B-tab-esc-h-csi-0g). ESC O stores 30-4F as byte + 50h and
+50-6F as byte - 50h, drops the rest except 20 (B-esc-4F, B-esc-O-two). With
+Extended Control On and Graphic Rendition SGR, a byte of 80h or more is
+handled as its 7-bit byte (2333-236D), so 9B is ESC (B-high-9B, B-high-9b-43).
 
 Fixed 08-DEC-2026 (owner's decision): ESC 6 is swallowed and the next
 characters are stored plain (B-esc-36), as measured on the real firmware;
@@ -70,13 +77,19 @@ Still failing, and what is missing for each:
   becomes that attribute and that character is not decoded (facts file:
   "not decoded yet"). Cases: A-c0-mid-0E A-c0-top-0E A-high-8E A-high-A0
   A-high-C1 A-high-DB A-high-E1 A-so-si A-so-y-si
-- ESC O: ESC O a stores 11/00; the rule for any other character is not
-  known (only "a" is measured). Cases: B-esc-4F B-esc-O-two
-- 9B with Extended Control On: an 8-bit CSI (9B 42 stores nothing; 9B 43
-  42 stores A2/40). Not understood. Cases: B-high-9B B-high-9b-43
-- DB with Extended Control On stores 02/40 (the core stores 5B, bit 7 dropped
-  like A0/C1/E1). Not understood. Case: B-high-DB
-### T1.4 - CSI editing functions (12 host cases left of 19)
+- DB with Extended Control On stores 02/40 (the core stores 5B). Found in
+  9 S U93: DB becomes 5B, and every printed byte goes through 2B2C, which
+  sends 23-27, 40, 5B-60 and 7B-7E through the national table at 2A2C
+  (row = character, column = 5821, the nationality) and stores the result
+  with attribute 40. Norwegian (column 0) gives 5B -> 02. The Extended
+  Control Off ESC pairs the core stores (esc_off_code) are column 0 of the
+  same table. Why it stays open: the core does not do this for plain
+  printed text; text_screen.v maps six Norwegian codes at drawing time
+  instead (its `national` input). Moving that mapping to the store side
+  changes how every board shows text and needs the owner's decision.
+  Case: B-high-DB (and A-high-DB above)
+
+### T1.4 - CSI editing functions (1 host case left of 19)
 
 Fixed 09-DEC-2026 (7 cases), from the 9 S firmware U93 (research notes
 2026-12-09 in RetroCore's tdv2200-9s-hardware-facts.md, checked byte by byte
@@ -87,14 +100,22 @@ last parameter as the column (T1.6). `CSI 2 A` from row 2 is refused (T1.6).
 Cases now green: B-csi-2-41 B-csi-47 B-csi-2-47 B-csi-2-48 B-csi-64 B-csi-66
 B-csi-2-66.
 
-Still failing: `CSI @` (insert characters, 9 S U93 3895), `P` (delete
-characters, 389A), `L` / `M` (insert / delete lines, 3901 / 3906), `X`
-(erase characters, 363E), `Z` (tab back, 3A11) and `i` (3BAC) are not in the
-core. Their routines have not been read yet; the entry addresses are read from
-the table at 34B0 and the compare chain at 350D.
+Fixed 13-DEC-2026 (11 cases), routines read in 9 S U93 / U32 for the state
+the core models (Graphic Rendition SGR, normal-width line): `@` (3895) and
+`P` (389A) insert / delete characters in the cursor line, `L` (3901) and `M`
+(3906) insert / delete lines from the cursor row to row 25, `X` (363E)
+erases cells on into the next rows, `Z` (3A11 -> U32 9EB7) goes back to the
+previous tab stop and takes no count. GUESS, NOT VALIDATED, in the comments
+of `dispatch_csi`: that 5F2E is 0 in the spec state (the spec's L / M
+results match that branch) and that X writes attribute 00.
 
-Cases: B-csi-2-40 B-csi-2-4C B-csi-2-4D B-csi-2-50 B-csi-2-58 B-csi-2-5A
-B-csi-40 B-csi-4C B-csi-4D B-csi-50 B-csi-5A B-csi-69
+Still failing: `CSI i` (3BAC). With no parameter it calls U32 9923, which
+copies the screen to the printer port (99C4); `CSI 5 i` copies host bytes to
+the printer until `ESC [ 4 i`. The core has no printer port. On the spec run
+the `*` after `CSI i` never reached the screen; why (the print still running,
+or waiting for a printer that is not there) is NOT known.
+
+Case: B-csi-69
 
 ### T1.5 - DLE with an out-of-range address - FIXED 09-DEC-2026
 
@@ -118,27 +139,19 @@ to clamp at row 0; it now expects the cursor to stay.
 Not modelled: 2442 also reads 581B and limits the column to 40 when it is
 not 48 (2459-2469) - GUESS, NOT VALIDATED: a double-width line (T1.11).
 
-### T1.7 - HT and tab stops with Extended Control On (7 host cases)
+### T1.7 - HT and tab stops with Extended Control On - FIXED 13-DEC-2026
 
-With Extended Control On the 9 S moves the cursor for HT (AAAA, HT, Z puts Z
-in column 5; after `CSI 3 g` HT goes to column 79), and `ESC H` there is not
-a tab-stop set (it stores AD/80, a character-set cell, T1.3). The core does
-nothing for HT in either state.
-
-Read 09-DEC-2026 (9 S U93 2551, research notes): HT does nothing while
-Extended Control is off (5F22 = 0); otherwise it goes to the next column
-marked in the tab table at 5954, else column 80. At power-on 9E6F builds that
-table from set-up store bytes 10h-19h, one bit per column; `CSI 3 g` clears
-it. Why it is still open: the spec's stops (every second column: HT from
-column 0 lands on 1, from 1 on 3, from 4 on 5) come from whatever the spec
-run's set-up store held at 10h-19h. RetroCore's factory set-up only defines
-bytes 00h-0Bh, and the ROMs hold no default table, so those bytes are not
-known to be a real terminal's. Copying them into the core would copy an
-unexplained value. Needs: the real set-up bytes 10h-19h (or the owner's
-choice of tab stops), and 9E6F's bit order read.
-
-Cases: B-c0-mid-09 B-c0-top-09 B-tab-at-col-20 B-tab-csi-3g B-tab-esc-h
-B-tab-esc-h-csi-0g B-tab-plain
+HT (9 S U93 2551) does nothing while Extended Control is off (5F22 = 0);
+otherwise it goes to the next '+' in the tab table at 5954, else column 80
+(U32 9E99). `CSI g` / `CSI 0 g` clear the stop at the cursor (9EFE), `CSI 3 g`
+every stop (9F08). At power-on 9E6F builds the table from set-up store bytes
+10h-19h, bit 7 of byte 10h = column 1. The core starts with every column a
+stop: that is what an erased set-up store gives (an erased ER3400 word reads
+F, RetroCore Er3400.cs), and it is what every spec case shows. Still NOT
+known: whether a real terminal leaves the factory with those bytes
+programmed. All 7 cases pass (B-c0-mid-09 B-c0-top-09 B-tab-at-col-20
+B-tab-csi-3g B-tab-esc-h B-tab-esc-h-csi-0g B-tab-plain); the two ESC H
+cases needed the ESC H fix in T1.3.
 
 ### T1.8 - US (1F) (4 host cases)
 
@@ -152,6 +165,11 @@ Cases: A-c0-mid-1F A-c0-top-1F B-c0-mid-1F B-c0-top-1F
 
 `CSI 66 l` (Extended Control Off) and `ESC Q` (On, in the factory set-up)
 change the mode on the 9 S. In the core the mode is a board setting only.
+
+Read in 9 S U93 26D2: with 5F22 = 0, ESC followed by Q sets 5F22 = 1. Why it
+is still open: the same flag drives the keyboard (ps2_decoder_tdv.ext_ctrl),
+so a host switch needs a path from this core to the keyboard decoder on
+every board, not only a register here.
 
 Cases: A-csi-66l-esc-q-csi-c A-esc-q-then-csi-c B-csi-66l-then-csi-c
 

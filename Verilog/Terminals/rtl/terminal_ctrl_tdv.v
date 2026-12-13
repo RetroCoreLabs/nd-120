@@ -69,7 +69,7 @@ module terminal_ctrl_tdv #(
     //! "PED as a TDV gets one more text line... Line: 1-21... 25th row").
     parameter integer ROWS     = 25,
     parameter integer AWIDTH   = 11,
-    //! Not used any more: HT moves nowhere with the factory set-up (see the
+    //! Not used any more: HT goes to the 9 S tab table (s_tabs; see the
     //! 0x09 case). Kept so an instantiation that passes it still elaborates.
     parameter integer TAB_STOP = 8,
     //! The blink divider of the real board (RetroCore TdvDisplay.cs, from the
@@ -137,6 +137,11 @@ module terminal_ctrl_tdv #(
   localparam [2:0] ST_COPY_RD = 3'd2;
   localparam [2:0] ST_COPY_WR = 3'd3;
   localparam [2:0] ST_APPLY   = 3'd4;
+  //! The cell mover for the CSI editing functions @ P L M (insert/delete
+  //! characters and lines): read one cell, then write it to its new place.
+  //! When the move is done the cells left behind are erased (ST_CLEAR).
+  localparam [2:0] ST_MV_RD   = 3'd5;
+  localparam [2:0] ST_MV_WR   = 3'd6;
 
   reg [2:0] s_state;
 
@@ -146,16 +151,35 @@ module terminal_ctrl_tdv #(
   // P_CSI carry the same shape as terminal_ctrl.v, dispatching different
   // finals.
   //--------------------------------------------------------------------------
-  localparam [2:0] P_GROUND  = 3'd0;
-  localparam [2:0] P_ESC     = 3'd1;
-  localparam [2:0] P_ESCINT  = 3'd2;
-  localparam [2:0] P_CSI     = 3'd3;
-  localparam [2:0] P_DLE1    = 3'd4;  //! DLE seen, awaiting the row byte
-  localparam [2:0] P_DLE2    = 3'd5;  //! row byte seen, awaiting the column byte
-  localparam [2:0] P_DCS     = 3'd6;  //! inside ESC P ... - discard until ESC \
-  localparam [2:0] P_DCS_ESC = 3'd7;  //! saw ESC while skipping a DCS block
+  localparam [3:0] P_GROUND  = 4'd0;
+  localparam [3:0] P_ESC     = 4'd1;
+  localparam [3:0] P_ESCINT  = 4'd2;
+  localparam [3:0] P_CSI     = 4'd3;
+  localparam [3:0] P_DLE1    = 4'd4;  //! DLE seen, awaiting the row byte
+  localparam [3:0] P_DLE2    = 4'd5;  //! row byte seen, awaiting the column byte
+  localparam [3:0] P_DCS     = 4'd6;  //! inside ESC P ... - discard until ESC \
+  localparam [3:0] P_DCS_ESC = 4'd7;  //! saw ESC while skipping a DCS block
+  //! ESC N, ESC O or ESC A .. ESC L seen: the 9 S reads the NEXT byte at
+  //! once, whatever it is - a C0 byte too (U93 28C0, 28D1, 2996 call 21F1
+  //! for it) - so it is taken raw here, like the DLE bytes.
+  localparam [3:0] P_TAKE    = 4'd8;
 
-  reg [2:0] p_state;
+  reg [3:0] p_state;
+
+  //! The byte the parser acts on (outside the raw-byte states). With
+  //! Extended Control On a byte of 80h or more has bit 7 dropped and is then
+  //! handled as that 7-bit byte - 9B is ESC, 8E is SO, C1 is "A" - and 7F
+  //! that way is dropped (9 S U93 2333-236D, the branch for Graphic
+  //! Rendition SGR, 5F24 = 2). The core ties that branch to ext_ctrl: in the
+  //! spec's state B both come from set-up byte 6 = 0A (facts file); a board
+  //! with Extended Control On and another Graphic Rendition is not
+  //! modelled. With Extended Control Off (state A, 5F24 = 0) the 9 S goes
+  //! through 25F2 instead, which is not modelled (BUGS.md T1.3); those bytes
+  //! are dropped here.
+  //! Set with a blocking assignment at the top of the main sequencer, from
+  //! byte_data in the same clock (combinational, no register), so it reads
+  //! byte_data at exactly the moment the sequencer always has.
+  reg  [7:0] s_b;
   reg [7:0] s_par  [0:3];
   reg [2:0] s_npar;
   reg       s_priv;
@@ -179,14 +203,13 @@ module terminal_ctrl_tdv #(
   //! sets it (see AP_SGR). It was four VT100-style flag bits until
   //! 07-DEC-2026.
   reg [3:0] s_attr;
-  //! ESC A .. ESC L: the next character is stored in another character set,
-  //! chosen by the character code's top two bits and the attribute's top two
-  //! bits (spec host-sequences.json B-esc-41..4C: ESC A a = 41/40, ESC B a =
-  //! 81/40, ESC C a = C1/40, ESC D a = 01/40; E..H the same with 80, I..L
-  //! with C0). GUESS, NOT VALIDATED: that it lasts for ONE character, like
-  //! SS2 and ESC O (only one character after it is measured).
+  //! ESC A .. ESC L (9 S U93 2996): the NEXT byte, any byte, is stored as
+  //! ONE cell with code = byte - 20h + 00/40/80/C0 (A,E,I / B,F,J / C,G,K /
+  //! D,H,L; the table at 29A8) and attribute bits 7-6 = 1 (A-D), 2 (E-H) or
+  //! 3 (I-L) through 0181, set back to 0 after it. Spec B-esc-41..4C (ESC A
+  //! a = 41/40, ESC D a = 01/40) and B-tab-esc-h (ESC H CR = AD/80).
   reg       s_lset_armed;
-  reg [1:0] s_lset_code;  //! the character code's new bits 7:6
+  reg [1:0] s_lset_code;  //! the offset's bits 7:6 (00 = A, 01 = B, 10 = C, 11 = D ...)
   reg [1:0] s_lset_attr;  //! the attribute's bits 7:6 (01 = 40, 10 = 80, 11 = C0)
   reg s_shift;    //! SO/SI: 0 = G0 active, 1 = G1 active
 
@@ -210,6 +233,11 @@ module terminal_ctrl_tdv #(
   //! the real TDV2200 character ROM as dumped in RetroCore's FontTDV2200.cs
   //! (font/tdv2200_set2_from_retrocore.py).
   reg s_ss2_armed;
+  //! ESC O (9 S U93 28D1): the next byte 20 is stored as 20; 30-4F as
+  //! byte + 50 (80-9F); 50-6F as byte - 50 (00-1F) when Graphic Rendition is
+  //! not 0 (5F24; the core models SGR, 2); every other byte is dropped.
+  //! Spec B-esc-4F: ESC O a = 11/00.
+  reg s_ss3_armed;
 
   reg s_pending;  //! last-column flag of the VT100-derived autowrap. Never set
                   //! any more: the 9 S with its factory set-up (End of Line
@@ -222,6 +250,29 @@ module terminal_ctrl_tdv #(
   reg [7:0] s_cp_dst;
   reg [7:0] s_cp_col;
   reg       s_cp_down;
+
+  //! The cell mover (ST_MV_RD/ST_MV_WR), in screen coordinates: the cell
+  //! read (src) and the cell written (dst) step together, forward for a
+  //! delete, backward for an insert, wrapping from column 79 to column 0 of
+  //! the next row (or back). s_mv_left counts the cells still to move; the
+  //! erase of the cells left behind (s_mv_c*) follows.
+  reg [7:0]  s_mv_srow, s_mv_scol, s_mv_drow, s_mv_dcol;
+  reg [10:0] s_mv_left;
+  reg        s_mv_back;
+  reg [7:0]  s_mv_cr1, s_mv_cc1, s_mv_cr2, s_mv_cc2;
+
+  //! The tab table of the 9 S (RAM 5954, one byte per column, '+' = a stop;
+  //! here one bit per column, bit 0 = column 0). At power-on 9 S U32 9E6F
+  //! builds it from set-up store bytes 10h-19h, bit 7 of byte 10h first =
+  //! column 1. The core starts with EVERY column a stop: that is what an
+  //! erased set-up store gives (an erased ER3400 word reads F, RetroCore
+  //! Er3400.cs ErasedWord), and it is what the spec run measured (HT from
+  //! column 0 lands on 1, from 20 on 21, from 4 on 5; CSI Z from 3 on 2).
+  //! Whether a real terminal left the factory with those bytes programmed is
+  //! NOT known. Nothing sets a stop here: no host sequence that calls the
+  //! 9 S's stop-set routine (9EF4) has been read. ESC c does not rebuild the
+  //! table - GUESS, NOT VALIDATED (9E6F is only known to run at power-on).
+  reg [COLS-1:0] s_tabs;
 
   //! Deferred cursor-move commit - same two-phase reasoning as
   //! terminal_ctrl.v (latch operands one cycle, commit the next) to keep
@@ -319,7 +370,43 @@ module terminal_ctrl_tdv #(
   endfunction
 
   wire [7:0] s_cp_src = s_cp_down ? (s_cp_dst - 8'd1) : (s_cp_dst + 8'd1);
-  assign ram_raddr2 = cell_addr(stored_row(top_row, s_cp_src), s_cp_col);
+  // The cell mover reads through the same port. Registered read: the RAM
+  // takes the address in ST_MV_RD and the cell is on ram_rdata2 in ST_MV_WR.
+  assign ram_raddr2 = (s_state == ST_MV_RD || s_state == ST_MV_WR)
+                    ? cell_addr(stored_row(top_row, s_mv_srow), s_mv_scol)
+                    : cell_addr(stored_row(top_row, s_cp_src), s_cp_col);
+
+  //! The next tab stop after column `col` (from 0), else the last column:
+  //! 9 S U32 9E99 (HT) walks the table from the column after the cursor and
+  //! stops at the first '+' or at column 80.
+  function automatic [7:0] tab_next;
+    input [COLS-1:0] tabs;
+    input [7:0]      col;
+    integer i;
+    reg found;
+    begin
+      tab_next = COLS[7:0] - 8'd1;
+      found = 1'b0;
+      for (i = 0; i < COLS; i = i + 1)
+        if (!found && i > col && tabs[i]) begin
+          tab_next = i[7:0];
+          found = 1'b1;
+        end
+    end
+  endfunction
+
+  //! The tab stop before column `col`, else column 0: 9 S U32 9EB7 (CSI Z)
+  //! walks back and stops at the first '+' or at column 1.
+  function automatic [7:0] tab_prev;
+    input [COLS-1:0] tabs;
+    input [7:0]      col;
+    integer i;
+    begin
+      tab_prev = 8'd0;
+      for (i = 0; i < COLS; i = i + 1)
+        if (i < col && tabs[i]) tab_prev = i[7:0];
+    end
+  endfunction
 
   //--------------------------------------------------------------------------
   // Blink phase - the TDV board's divider, not terminal_ctrl.v's square wave.
@@ -368,6 +455,28 @@ module terminal_ctrl_tdv #(
       s_cl_erow <= r2;
       s_cl_ecol <= c2;
       s_state   <= ST_CLEAR;
+    end
+  endtask
+
+  //! Move `count` cells from (sr,sc) to (dr,dc), stepping backward when
+  //! `back`, then erase (r1,c1)..(r2,c2). With nothing to move it is only
+  //! the erase.
+  task automatic start_move;
+    input [7:0]  sr; input [7:0] sc;
+    input [7:0]  dr; input [7:0] dc;
+    input [10:0] count;
+    input        back;
+    input [7:0]  r1; input [7:0] c1;
+    input [7:0]  r2; input [7:0] c2;
+    begin
+      s_mv_srow <= sr; s_mv_scol <= sc;
+      s_mv_drow <= dr; s_mv_dcol <= dc;
+      s_mv_left <= count;
+      s_mv_back <= back;
+      s_mv_cr1  <= r1; s_mv_cc1 <= c1;
+      s_mv_cr2  <= r2; s_mv_cc2 <= c2;
+      if (count == 11'd0) start_clear(r1, c1, r2, c2);
+      else s_state <= ST_MV_RD;
     end
   endtask
 
@@ -440,8 +549,9 @@ module terminal_ctrl_tdv #(
       //   - ESC A .. ESC L: the top two bits replaced (s_lset_code);
       //   - otherwise the character as received (ESC 6 does not change it:
       //     spec B-esc-36, ESC 6 a stores plain 61/00).
-      code = s_ss2_armed  ? (ch | 8'h80)
-           : s_lset_armed ? {s_lset_code, 1'b0, ch[4:0]}  // 'a' 61 -> 41/81/C1/01: bit 5 cleared too (only 'a' measured)
+      code = s_ss2_armed  ? ((ch == 8'h20) ? ch : (ch | 8'h80))   // U93 28C3: 20 stays 20
+           : s_ss3_armed  ? ((ch == 8'h20) ? ch : (ch < 8'h50) ? (ch + 8'h50) : (ch - 8'h50))
+           : s_lset_armed ? (ch - 8'h20 + {s_lset_code, 6'b0})
            : ch;
       // The attribute: the SGR code in bits 3-0; bits 7-6 from ESC A .. L;
       // 40 for the Extended Control Off ESC pairs.
@@ -449,6 +559,7 @@ module terminal_ctrl_tdv #(
            | (upper40 ? 8'h40 : 8'h00);
       ram_wdata    <= {attr, code};
       s_ss2_armed  <= 1'b0;
+      s_ss3_armed  <= 1'b0;
       s_lset_armed <= 1'b0;
       // No wrap: in the last column the cursor stays, and the next character
       // overwrites column 79. MEASURED on the 9 S firmware, factory set-up
@@ -470,6 +581,7 @@ module terminal_ctrl_tdv #(
       s_lset_attr  <= 2'b00;
       s_shift      <= 1'b0;
       s_ss2_armed  <= 1'b0;
+      s_ss3_armed  <= 1'b0;
       s_pending    <= 1'b0;
       leds         <= 4'b0000;
       p_state      <= P_GROUND;
@@ -494,8 +606,78 @@ module terminal_ctrl_tdv #(
 
   task automatic dispatch_csi;
     input [7:0] fin;
+    reg [7:0] n;     // the count: the FIRST parameter, 0 or none = 1 (9 S U93 39EF)
+    reg [7:0] m;     // cells from the cursor to the end of the line
+    reg [7:0] k;     // rows from the cursor row to the bottom
+    reg [8:0] lin;   // ECH: the last erased cell, as columns past the cursor's line start
+    reg [7:0] erow, ecol;
     begin
+      n = par_or(s_par[0], 8'd1);
+      m = COLS[7:0] - cursor_col;
+      k = ROWS[7:0] - cursor_row;
+      lin = {1'b0, cursor_col} + {1'b0, n} - 9'd1;
+      if      (lin >= 9'd320) begin erow = cursor_row + 8'd4; ecol = lin[7:0] - 8'd64; end  // 320 = 256 + 64
+      else if (lin >= 9'd240) begin erow = cursor_row + 8'd3; ecol = lin - 9'd240; end
+      else if (lin >= 9'd160) begin erow = cursor_row + 8'd2; ecol = lin - 9'd160; end
+      else if (lin >= 9'd80)  begin erow = cursor_row + 8'd1; ecol = lin - 9'd80;  end
+      else                    begin erow = cursor_row;        ecol = lin[7:0];     end
+      if (erow >= ROWS) begin erow = ROWS[7:0] - 8'd1; ecol = COLS[7:0] - 8'd1; end
       case (fin)
+        // The editing functions, finals read from the table at 9 S U93 34B0.
+        // The routines' state tests were read for the state the core
+        // models: Graphic Rendition SGR (5F24 = 2), a normal-width line
+        // (581B = 48), and 5F2E = 0. GUESS, NOT VALIDATED: that 5F2E is 0 in
+        // the spec state - the spec's L and M results (lines move down / up
+        // to the bottom row) are the 5F2E = 0 branch (392F); the other
+        // branch moves the lines above the cursor. The other 5F24 values
+        // (scan for a 1x attribute cell, 38A6 / 3912) are not modelled.
+        // The cells left behind are erased to 00/00, as the spec shows.
+        //
+        // @ (3895) inserts n blank cells at the cursor; the rest of the line
+        // moves right and what passes column 80 is lost (the region ends at
+        // the start of the next row, 38B7). P (389A) deletes n cells; the
+        // rest of the line moves left and blanks come in at the end.
+        "@": if (n >= m) start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
+             else start_move(cursor_row, COLS[7:0] - 8'd1 - n,
+                             cursor_row, COLS[7:0] - 8'd1,
+                             {3'd0, m - n}, 1'b1,
+                             cursor_row, cursor_col, cursor_row, cursor_col + n - 8'd1);
+        "P": if (n >= m) start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
+             else start_move(cursor_row, cursor_col + n,
+                             cursor_row, cursor_col,
+                             {3'd0, m - n}, 1'b0,
+                             cursor_row, COLS[7:0] - n, cursor_row, COLS[7:0] - 8'd1);
+        // L (3901) inserts n blank lines at the cursor row, the lines below
+        // move down and those that pass row 25 are lost; M (3906) deletes n
+        // lines and blank lines come in at the bottom. The count is limited
+        // to the rows left (39AD). The cursor does not move (spec B-csi-4C,
+        // B-csi-4D).
+        "L": if (n >= k) start_clear(cursor_row, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+             else start_move(ROWS[7:0] - 8'd1 - n, COLS[7:0] - 8'd1,
+                             ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1,
+                             {3'd0, k - n} * 11'd80, 1'b1,
+                             cursor_row, 8'd0, cursor_row + n - 8'd1, COLS[7:0] - 8'd1);
+        "M": if (n >= k) start_clear(cursor_row, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+             else start_move(cursor_row + n, 8'd0,
+                             cursor_row, 8'd0,
+                             {3'd0, k - n} * 11'd80, 1'b0,
+                             ROWS[7:0] - n, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+        // X (363E) erases n cells from the cursor on, going on into the next
+        // rows and stopping at the end of the screen; the cursor stays.
+        // GUESS, NOT VALIDATED: that the attribute is written 00 too - the
+        // routine writes 0 through 0145 after selecting with 00A3, and the
+        // spec's cells had attribute 00 already.
+        "X": start_clear(cursor_row, cursor_col, erow, ecol);
+        // Z (3A11) goes back to the tab stop before the cursor, else column
+        // 1 (9EB7); it takes no count (CSI 2 Z = CSI Z, spec B-csi-2-5A).
+        "Z": cursor_col <= tab_prev(s_tabs, cursor_col);
+        // g (3A3C): no parameter or 0 clears the stop at the cursor (9EFE),
+        // 3 clears every stop (9F08), any other value does nothing.
+        "g": begin
+          if (s_par[0] == 8'd0) s_tabs[cursor_col] <= 1'b0;
+          else if (s_par[0] == 8'd3) s_tabs <= {COLS{1'b0}};
+        end
+
         "A": begin s_pending<=1'b0; s_ap_kind<=AP_CUU; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
         "B": begin s_pending<=1'b0; s_ap_kind<=AP_CUD; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
         "C": begin s_pending<=1'b0; s_ap_kind<=AP_CUF; s_ap_phase<=1'b0; s_state<=ST_APPLY; end
@@ -629,10 +811,15 @@ module terminal_ctrl_tdv #(
       s_ap_kind <= AP_CUP; s_ap_phase <= 1'b0; s_ap_idx <= 3'd0;
       s_ap_row_q <= 8'd0; s_ap_col_q <= 8'd0;
       dbg_saw_esc6 <= 1'b0;
+      s_mv_srow <= 8'd0; s_mv_scol <= 8'd0; s_mv_drow <= 8'd0; s_mv_dcol <= 8'd0;
+      s_mv_left <= 11'd0; s_mv_back <= 1'b0;
+      s_mv_cr1 <= 8'd0; s_mv_cc1 <= 8'd0; s_mv_cr2 <= 8'd0; s_mv_cc2 <= 8'd0;
+      s_tabs    <= {COLS{1'b1}};
       reset_modes;
     end else begin
       ram_we <= 1'b0;
       bell   <= 1'b0;
+      s_b = (ext_ctrl && byte_data[7]) ? {1'b0, byte_data[6:0]} : byte_data;
 
       case (s_state)
 
@@ -670,6 +857,33 @@ module terminal_ctrl_tdv #(
             s_cp_dst <= s_cp_dst + 8'd1;
             s_state  <= ST_COPY_RD;
           end
+        end
+
+        //----------------------------------------------------------------
+        // The cell mover (CSI @ P L M): one cell per two clocks.
+        //----------------------------------------------------------------
+        ST_MV_RD: begin
+          s_state <= ST_MV_WR;
+        end
+
+        ST_MV_WR: begin
+          ram_we    <= 1'b1;
+          ram_waddr <= cell_addr(stored_row(top_row, s_mv_drow), s_mv_dcol);
+          ram_wdata <= ram_rdata2;
+          if (s_mv_back) begin
+            if (s_mv_scol == 8'd0) begin s_mv_scol <= COLS[7:0] - 8'd1; s_mv_srow <= s_mv_srow - 8'd1; end
+            else s_mv_scol <= s_mv_scol - 8'd1;
+            if (s_mv_dcol == 8'd0) begin s_mv_dcol <= COLS[7:0] - 8'd1; s_mv_drow <= s_mv_drow - 8'd1; end
+            else s_mv_dcol <= s_mv_dcol - 8'd1;
+          end else begin
+            if (s_mv_scol == COLS - 1) begin s_mv_scol <= 8'd0; s_mv_srow <= s_mv_srow + 8'd1; end
+            else s_mv_scol <= s_mv_scol + 8'd1;
+            if (s_mv_dcol == COLS - 1) begin s_mv_dcol <= 8'd0; s_mv_drow <= s_mv_drow + 8'd1; end
+            else s_mv_dcol <= s_mv_dcol + 8'd1;
+          end
+          s_mv_left <= s_mv_left - 11'd1;
+          if (s_mv_left == 11'd1) start_clear(s_mv_cr1, s_mv_cc1, s_mv_cr2, s_mv_cc2);
+          else s_state <= ST_MV_RD;
         end
 
         //----------------------------------------------------------------
@@ -802,6 +1016,21 @@ module terminal_ctrl_tdv #(
                 cursor_row <= {1'b0, s_dle_row};
                 cursor_col <= {1'b0, byte_data[6:0]};
               end
+            end else if (p_state == P_TAKE) begin
+              p_state <= P_GROUND;
+              // Which bytes are stored is per sequence (see s_ss2_armed,
+              // s_ss3_armed, s_lset_armed); put_cell turns the byte into the
+              // code. A byte that is dropped clears the choice.
+              if (s_lset_armed ||
+                  (s_ss2_armed && byte_data >= 8'h20 && byte_data < 8'h7F) ||
+                  (s_ss3_armed && (byte_data == 8'h20 ||
+                                   (byte_data >= 8'h30 && byte_data < 8'h70)))) begin
+                put_char(byte_data);
+              end else begin
+                s_ss2_armed  <= 1'b0;
+                s_ss3_armed  <= 1'b0;
+                s_lset_armed <= 1'b0;
+              end
             end else if (p_state == P_DCS) begin
               if (byte_data == 8'h1B) p_state <= P_DCS_ESC;
               // else: still inside the DCS payload, discard the byte.
@@ -819,8 +1048,8 @@ module terminal_ctrl_tdv #(
             // do this, and nothing here has evidence it does NOT apply to
             // a TDV too).
             //--------------------------------------------------------------
-            end else if (byte_data < 8'h20) begin
-              case (byte_data)
+            end else if (s_b < 8'h20) begin
+              case (s_b)
                 8'h02, 8'h03: ;                                          // STX/ETX video off/on - not modeled
                 // The C0 meanings marked MEASURED below were read on the 9 S
                 // firmware with its factory set-up (RetroCore,
@@ -834,10 +1063,12 @@ module terminal_ctrl_tdv #(
                 8'h06: leds[1] <= 1'b1;                                  // ACK LED2 on
                 8'h07: bell <= 1'b1;                                     // BEL
                 8'h08: begin s_pending <= 1'b0; if (cursor_col != 0) cursor_col <= cursor_col - 8'd1; end  // BS cursor left
-                // HT: the factory set-up has no tab stops, and the cursor does
-                // not move (MEASURED). It used to jump to the next multiple of
-                // 8. Setting tab stops is not modelled (not measured yet).
-                8'h09: ;
+                // HT (9 S U93 2551): nothing with Extended Control Off (5F22
+                // = 0, MEASURED); with it On, the next tab stop or the last
+                // column (U32 9E99, see s_tabs). On a normal-width line (581B
+                // = 48) the column is used as it is; the double-width path
+                // (255E) is not modelled.
+                8'h09: if (ext_ctrl) begin s_pending <= 1'b0; cursor_col <= tab_next(s_tabs, cursor_col); end
                 8'h0A: begin s_pending <= 1'b0; do_index; end            // LF cursor down
                 8'h0B: begin s_pending <= 1'b0; do_down_stop; end        // VT cursor down, no roll on row 24 (MEASURED)
                 // FF: the picture rolls UP one line, the cursor stays in the
@@ -886,25 +1117,24 @@ module terminal_ctrl_tdv #(
 
                 //--------------------------------------------------------
                 P_GROUND: begin
-                  // A0-FE with Extended Control On: printed with bit 7
-                  // dropped (spec B-high-A0 / C1 / E1: A0 stores 20, C1 41,
-                  // E1 61; facts file "C1 (bit 7 set): shown as 41"). DB is
-                  // the exception the spec shows (02/40, B-high-DB) and is
-                  // not understood - BUGS.md T1.3.
-                  if (byte_data < 8'h7F ||
-                      (ext_ctrl && byte_data >= 8'hA0 && byte_data != 8'hFF)) begin
+                  // A0-FE with Extended Control On arrive here as 20-7E
+                  // (s_b, bit 7 dropped; spec B-high-A0 / C1 / E1). DB is
+                  // 5B, which the 9 S prints through its national table
+                  // (02/40 in Norwegian, B-high-DB) - not modelled, BUGS.md
+                  // T1.3.
+                  if (s_b < 8'h7F) begin
                     if (s_pending) begin
                       s_pending  <= 1'b0;
                       cursor_col <= 8'd0;
                       s_wr_hold  <= 1'b1;
-                      s_wr_char  <= {1'b0, byte_data[6:0]};
+                      s_wr_char  <= {1'b0, s_b[6:0]};
                       do_index;
                     end else begin
-                      put_char({1'b0, byte_data[6:0]});
+                      put_char({1'b0, s_b[6:0]});
                     end
                   end
-                  // 0x7F DEL as a display byte, 0x80-0x9F and FF, and with
-                  // Extended Control Off all of 0x80-0xFF: dropped.
+                  // 0x7F DEL as a display byte (and FF with Extended
+                  // Control On), and with it Off all of 0x80-0xFF: dropped.
                 end
 
                 // P_DLE1/P_DLE2/P_DCS/P_DCS_ESC are handled in the
@@ -924,12 +1154,12 @@ module terminal_ctrl_tdv #(
                   // ESC Q swallowed, every other pair printed without the
                   // ESC) is in the spec, host-sequences.json A-esc-XX - see
                   // esc_off_stored / esc_off_dropped.
-                  if (!ext_ctrl && esc_off_stored(byte_data)) begin
-                    put_cell(esc_off_code(byte_data), 1'b1);
-                  end else if (!ext_ctrl && esc_off_dropped(byte_data)) begin
-                    put_char(byte_data);
+                  if (!ext_ctrl && esc_off_stored(s_b)) begin
+                    put_cell(esc_off_code(s_b), 1'b1);
+                  end else if (!ext_ctrl && esc_off_dropped(s_b)) begin
+                    put_char(s_b);
                   end else
-                  case (byte_data)
+                  case (s_b)
                     "[": p_state <= P_CSI;
                     "P": p_state <= P_DCS;             // DCS - see above
                     // Only ESC # takes a third byte. ESC SP, ESC %, ESC (,
@@ -939,7 +1169,7 @@ module terminal_ctrl_tdv #(
                     // with Extended Control On). Until 07-DEC-2026 they were
                     // treated as VT100 intermediates and ate that byte.
                     "#": begin
-                      s_escint <= byte_data;
+                      s_escint <= s_b;
                       p_state  <= P_ESCINT;
                     end
                     "c": begin                          // RIS-equivalent full reset
@@ -954,23 +1184,25 @@ module terminal_ctrl_tdv #(
                     // lines come from character set 2 through ESC N
                     // (below), one character at a time.
                     "1", "2", "3", "4", "5", "6", "7", "8", "9": begin
-                      if (byte_data == "6") dbg_saw_esc6 <= 1'b1;
+                      if (s_b == "6") dbg_saw_esc6 <= 1'b1;
                     end
                     // SS2 (ESC N): single-shift the NEXT character only
                     // through the graphics font - see s_ss2_armed's
                     // declaration for why this, not NDSS6, is PED's real
-                    // box-drawing mechanism. SS3 (ESC O) would shift to
-                    // G3/GraphicsII (circles/shapes) - no font page built
-                    // for it yet, swallowed same as before (default arm).
-                    "N": s_ss2_armed <= 1'b1;
+                    // box-drawing mechanism. ESC O stores the next byte
+                    // moved by 50h (see s_ss3_armed); both take the next
+                    // byte raw (P_TAKE).
+                    "N": begin s_ss2_armed <= 1'b1; p_state <= P_TAKE; end
+                    "O": begin s_ss3_armed <= 1'b1; p_state <= P_TAKE; end
                     // ESC A .. ESC L: the next character in another set (see
                     // s_lset_armed). A, E, I give code bits 01; B, F, J 10;
                     // C, G, K 11; D, H, L 00. A-D attribute 40, E-H 80, I-L C0.
                     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L": begin
                       s_lset_armed <= 1'b1;
-                      s_lset_code  <= byte_data[1:0];  // 41 -> 01, 42 -> 10, 43 -> 11, 44 -> 00 ...
-                      s_lset_attr  <= (byte_data <= "D") ? 2'b01
-                                    : (byte_data <= "H") ? 2'b10 : 2'b11;
+                      s_lset_code  <= s_b[1:0] - 2'd1;  // 41 -> 00, 42 -> 01, 43 -> 10, 44 -> 11 ...
+                      p_state      <= P_TAKE;
+                      s_lset_attr  <= (s_b <= "D") ? 2'b01
+                                    : (s_b <= "H") ? 2'b10 : 2'b11;
                     end
                     // "Q" (exit/enable EC switch) and anything else
                     // unrecognised: swallowed.
@@ -989,8 +1221,8 @@ module terminal_ctrl_tdv #(
                 // leaks as garbage text either way.
                 //--------------------------------------------------------
                 P_ESCINT: begin
-                  if (byte_data >= 8'h20 && byte_data <= 8'h2F) begin
-                    s_escint <= byte_data;
+                  if (s_b >= 8'h20 && s_b <= 8'h2F) begin
+                    s_escint <= s_b;
                   end else begin
                     p_state <= P_GROUND;  // final byte consumed, nothing acted on
                   end
@@ -998,31 +1230,31 @@ module terminal_ctrl_tdv #(
 
                 //--------------------------------------------------------
                 P_CSI: begin
-                  if (byte_data >= "0" && byte_data <= "9") begin
+                  if (s_b >= "0" && s_b <= "9") begin
                     // Over 255 marks the sequence to be dropped (9 S U93 28A6).
                     if (s_npar <= 3'd1) begin
-                      if (par_over(s_par[0], byte_data)) s_ovf <= 1'b1;
+                      if (par_over(s_par[0], s_b)) s_ovf <= 1'b1;
                     end else if (s_npar <= 3'd4) begin
-                      if (par_over(s_par[s_npar[1:0] - 2'd1], byte_data)) s_ovf <= 1'b1;
+                      if (par_over(s_par[s_npar[1:0] - 2'd1], s_b)) s_ovf <= 1'b1;
                     end
                     if (s_npar == 3'd0) begin
                       s_npar   <= 3'd1;
-                      s_par[0] <= dig_acc(s_par[0], byte_data);
+                      s_par[0] <= dig_acc(s_par[0], s_b);
                     end else if (s_npar <= 3'd4) begin
                       s_par[s_npar[1:0] - 2'd1]
-                        <= dig_acc(s_par[s_npar[1:0] - 2'd1], byte_data);
+                        <= dig_acc(s_par[s_npar[1:0] - 2'd1], s_b);
                     end
-                  end else if (byte_data == ";") begin
+                  end else if (s_b == ";") begin
                     if (s_npar == 3'd0) s_npar <= 3'd2;
                     else if (s_npar < 3'd4) s_npar <= s_npar + 3'd1;
                     else s_ign <= 1'b1;
-                  end else if (byte_data >= 8'h3C && byte_data <= 8'h3F) begin
+                  end else if (s_b >= 8'h3C && s_b <= 8'h3F) begin
                     s_priv <= 1'b1;
-                  end else if (byte_data >= 8'h20 && byte_data <= 8'h2F) begin
+                  end else if (s_b >= 8'h20 && s_b <= 8'h2F) begin
                     s_ign <= 1'b1;
-                  end else if (byte_data >= 8'h40 && byte_data <= 8'h7E) begin
+                  end else if (s_b >= 8'h40 && s_b <= 8'h7E) begin
                     p_state <= P_GROUND;
-                    if (!s_ign && !s_ovf) dispatch_csi(byte_data);
+                    if (!s_ign && !s_ovf) dispatch_csi(s_b);
                   end else begin
                     p_state <= P_GROUND;
                   end

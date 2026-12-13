@@ -461,15 +461,17 @@ module terminal_ctrl_tdv_tb;
     read_screen(8'd5, 8'd0, s_cell);
     check(s_cell == {8'h00, 8'h00}, "a character wrapped to the next line");
 
-    // HT (09), factory set-up: the cursor does not move.
+    // HT (09) with Extended Control On (this section): the next tab stop.
+    // At power-on every column is a stop (the erased set-up store; spec
+    // B-c0-top-09, 9 S U93 2551 / U32 9E99), so HT goes one column right.
     send(8'h10); send(8'd4); send(8'd10); wait_ready;
     send(8'h09); wait_ready;
-    check(cursor_row == 4 && cursor_col == 10, "HT moved the cursor (no tab stops at power-on)");
+    check(cursor_row == 4 && cursor_col == 11, "HT with Extended Control On did not go to the next stop");
 
     // DEL (7F) from the host: ignored.
     send(8'h7F); wait_ready;
-    check(cursor_row == 4 && cursor_col == 10, "DEL moved the cursor");
-    read_screen(8'd4, 8'd10, s_cell);
+    check(cursor_row == 4 && cursor_col == 11, "DEL moved the cursor");
+    read_screen(8'd4, 8'd11, s_cell);
     check(s_cell == {8'h00, 8'h00}, "DEL wrote a cell");
 
     //------------------------------------------------------------------
