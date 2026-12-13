@@ -19,6 +19,7 @@
 #                            pc-keymap.json) through the PS/2 decoder - see BUGS.md
 #   make test-tdv-spec-host  every host-sequence case of the shared spec through the
 #                            TDV controller: cells, cursor, replies - see BUGS.md
+#   make test-tx-merge       the keyboard and the terminal's replies on one transmit line
 #   make tdv-spec-vectors    write tdv_spec/*.vec again from the spec JSON
 #                            (TDV_SPEC=<spec folder>, default ~/repos/RetroTermWeb/spec/tdv2200)
 #   make lint       Verilator lint over the whole terminal core
@@ -39,9 +40,9 @@ RTL       = ../rtl
 # elsewhere in this repo; -Wall to catch width mistakes early.
 IVFLAGS = -g2012 -Wall -I$(RTL)
 
-.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host tdv-spec-vectors lint clean
+.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tx-merge tdv-spec-vectors lint clean
 
-all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host
+all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tx-merge
 	@echo "terminal core: all testbenches passed"
 
 test-vga-timing: vga_timing_tb.vvp
@@ -106,6 +107,13 @@ test-key-tdv2200: key_tdv2200_tb.vvp
 	@grep -q "TB_RESULT: PASS" key_tdv2200_tb.log || { echo "key_tdv2200_tb FAILED"; exit 1; }
 
 key_tdv2200_tb.vvp: key_tdv2200_tb.v $(RTL)/key_tdv2200.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
+test-tx-merge: term_tx_merge_tb.vvp
+	@$(VVP) $< | tee term_tx_merge_tb.log
+	@grep -q "TB_RESULT: PASS" term_tx_merge_tb.log || { echo "term_tx_merge_tb FAILED"; exit 1; }
+
+term_tx_merge_tb.vvp: term_tx_merge_tb.v $(RTL)/term_tx_merge.v $(RTL)/key_tdv2200.v $(RTL)/console_uart_tx.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
 test-mips-counter: mips_counter_tb.vvp

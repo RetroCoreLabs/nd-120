@@ -17,9 +17,13 @@ Result on 13-DEC-2026:
 | File | Cases | Pass | Fail |
 |---|---|---|---|
 | keys.json (through pc-keymap.json) | 1372 | 1372 | 0 |
-| host-sequences.json | 653 | 631 | 22 |
+| host-sequences.json | 653 | 653 | 0 |
 
-(09-DEC-2026: host-sequences 609 pass, 44 fail; 08-DEC-2026: 588 pass, 65 fail.)
+(Earlier on 13-DEC-2026: 631 pass, 22 fail; 09-DEC-2026: 609 pass, 44 fail;
+08-DEC-2026: 588 pass, 65 fail.)
+
+Every case passes. What the core still does not do, and the guesses it
+rests on, is in T1.13.
 
 The causes below are what the failure lines show (spec value against core
 value). Where a line says GUESS, the mechanism on the real terminal has not
@@ -68,26 +72,27 @@ characters are stored plain (B-esc-36), as measured on the real firmware;
 the core's own ESC 6 box-drawing switch was removed. Frame lines come from
 character set 2 through ESC N.
 
-Still failing, and what is missing for each:
+Fixed 13-DEC-2026, the last 10 cases, read in 9 S U93 / U32:
 
-- Extended Control Off, SO .. SI and the bytes 8E, A0, C1, DB, E1: the 9 S
-  stores one cell with attribute 0F (character 11, 12, 14 or 1F) and gives
-  every following cell TO THE END OF THE SCREEN a new attribute (01, 02, 04 or
-  0F; A-so-si changes 2000 cells). How the byte after SO, or the high byte,
-  becomes that attribute and that character is not decoded (facts file:
-  "not decoded yet"). Cases: A-c0-mid-0E A-c0-top-0E A-high-8E A-high-A0
-  A-high-C1 A-high-DB A-high-E1 A-so-si A-so-y-si
-- DB with Extended Control On stores 02/40 (the core stores 5B). Found in
-  9 S U93: DB becomes 5B, and every printed byte goes through 2B2C, which
-  sends 23-27, 40, 5B-60 and 7B-7E through the national table at 2A2C
-  (row = character, column = 5821, the nationality) and stores the result
-  with attribute 40. Norwegian (column 0) gives 5B -> 02. The Extended
-  Control Off ESC pairs the core stores (esc_off_code) are column 0 of the
-  same table. Why it stays open: the core does not do this for plain
-  printed text; text_screen.v maps six Norwegian codes at drawing time
-  instead (its `national` input). Moving that mapping to the store side
-  changes how every board shows text and needs the owner's decision.
-  Case: B-high-DB (and A-high-DB above)
+- National letters on the store side (owner's decision). Every printed byte
+  in 23-27, 40, 5B-60, 7B-7E goes through the table at U93 2A2C (row = the
+  byte, column = the nationality, 5821) and is stored with attribute 40
+  (U32 94AB, U93 2B2C). Norwegian is column 0, US column 4. `text_screen.v`
+  no longer swaps codes at drawing time; the font ROM now holds all four
+  U63 blocks and attribute bits 7-6 pick the block. The table is generated
+  from the ROM (`font/tdv2200_national_from_rom.py`). The Extended Control
+  Off ESC pairs are the same mechanism: ESC with Extended Control Off reads
+  the next byte raw, Q turns Extended Control on, any other byte is handled
+  as a new byte (U93 26D9) - so ESC [ is the national '[' = 02/40.
+  Case: B-high-DB (and A-high-DB).
+- Graphic Rendition Attr. (5F24 = 0, the spec's state A): a byte of 80h or
+  more is an attribute mark (U93 25F2: the 7-bit value 20-2F gives attribute
+  02, 30-3F 08, 40-4F 01, 50-5F 04, 60-6F 0F, 70-7E 00; the cell gets
+  character 10 + attribute, attribute 0F). SO starts a loop where every byte
+  is a mark until SI or another C0 byte (25C2). The main loop's attribute
+  walk (2243-2297) then gives every cell the attribute of the last mark
+  before it on the screen. Cases: A-c0-mid-0E A-c0-top-0E A-high-8E
+  A-high-A0 A-high-C1 A-high-DB A-high-E1 A-so-si A-so-y-si.
 
 ### T1.4 - CSI editing functions (1 host case left of 19)
 
@@ -109,13 +114,13 @@ previous tab stop and takes no count. GUESS, NOT VALIDATED, in the comments
 of `dispatch_csi`: that 5F2E is 0 in the spec state (the spec's L / M
 results match that branch) and that X writes attribute 00.
 
-Still failing: `CSI i` (3BAC). With no parameter it calls U32 9923, which
-copies the screen to the printer port (99C4); `CSI 5 i` copies host bytes to
-the printer until `ESC [ 4 i`. The core has no printer port. On the spec run
-the `*` after `CSI i` never reached the screen; why (the print still running,
-or waiting for a printer that is not there) is NOT known.
-
-Case: B-csi-69
+Fixed 13-DEC-2026, the last case: `CSI i` (3BAC). The core has a printer
+port now (`prn_*`). With no parameter U32 9923 copies the screen to it;
+`CSI 5 i` copies host bytes to it until `ESC [ 4 i`. Every printer byte
+waits in U32 99C4 until the printer queue takes it, with no time limit. The
+spec bench ties the printer to "never ready", which is the reading that fits
+the spec (the `*` after `CSI i` never reaches the screen) - GUESS, see
+T1.13. Case: B-csi-69
 
 ### T1.5 - DLE with an out-of-range address - FIXED 09-DEC-2026
 
@@ -153,48 +158,71 @@ programmed. All 7 cases pass (B-c0-mid-09 B-c0-top-09 B-tab-at-col-20
 B-tab-csi-3g B-tab-esc-h B-tab-esc-h-csi-0g B-tab-plain); the two ESC H
 cases needed the ESC H fix in T1.3.
 
-### T1.8 - US (1F) (4 host cases)
+### T1.8 - US (1F) - FIXED 13-DEC-2026
 
-After US the 9 S does not print the next byte and hides the cursor (cursor
-shown = false). The core drops US and prints the byte. (GUESS: US starts a
-sequence that takes the next byte as an argument.)
+US (U93 26FA) acts only with the TD720 graphics board (RAM 5953 = 'G'): it
+sends 1F to the board, hides the cursor, and every host byte then goes to
+the board as 82 and the 7-bit byte until CAN (U32 97A9). The spec machine
+had the board. terminal_ctrl_tdv's parameter GFX_BOARD (0 on every ND-120
+board: US does nothing) selects it; the spec bench sets 1. Cases:
+A-c0-mid-1F A-c0-top-1F B-c0-mid-1F B-c0-top-1F
 
-Cases: A-c0-mid-1F A-c0-top-1F B-c0-mid-1F B-c0-top-1F
+### T1.9 - the host switching Extended Control - FIXED 13-DEC-2026
 
-### T1.9 - the host switching Extended Control (3 host cases)
+Extended Control and Graphic Rendition are run-time registers now: ESC Q
+with it Off turns it on (U93 26D9); CSI 66 h / l and CSI 62 h / l change
+them (3AC3, table U32 91BA); Off with SGR becomes Attr. (3B0A). The core's
+`ext_ctrl_now` output drives the keyboard decoder on the Nexys 4 DDR, MiSTer
+and MEGA65 builds; the set-up input only starts it. Cases:
+A-csi-66l-esc-q-csi-c A-esc-q-then-csi-c B-csi-66l-then-csi-c
 
-`CSI 66 l` (Extended Control Off) and `ESC Q` (On, in the factory set-up)
-change the mode on the 9 S. In the core the mode is a board setting only.
+### T1.10 - privacy message ESC ^ ... ESC \ - FIXED 13-DEC-2026
 
-Read in 9 S U93 26D2: with 5F22 = 0, ESC followed by Q sets 5F22 = 1. Why it
-is still open: the same flag drives the keyboard (ps2_decoder_tdv.ext_ctrl),
-so a host switch needs a path from this core to the keyboard decoder on
-every board, not only a register here.
+U93 2746: row 25 columns 1-79 are saved, the row erased, the text goes to
+row 25 from column 1 through the national table with attribute 0, and after
+ESC \ the terminal takes no host byte until the keyboard sends code FB
+(Ctrl + CLEAR, key F54; spec keys.json). Then row 25 and the cursor are put
+back (16DF). Each board feeds Ctrl + CLEAR to `privacy_clear`. Cases:
+B-esc-5E B-esc-privacy
 
-Cases: A-csi-66l-esc-q-csi-c A-esc-q-then-csi-c B-csi-66l-then-csi-c
+### T1.11 - double width ESC # 6 - FIXED 13-DEC-2026 (store side)
 
-### T1.10 - privacy message ESC ^ ... ESC \ (2 host cases)
+U93 279A / 27FE: with Graphic Rendition SGR, ESC # 6 spreads the line over
+two cells per character (every second cell a space), sets the row's low
+attribute bits to 0E, doubles the cursor column; on such a line characters
+are stored with attribute 0E and the cursor steps two cells. Case:
+B-esc-23-36. Drawing is still open (T1.13).
 
-With Extended Control On the 9 S writes the text between `ESC ^` and `ESC \`
-on row 24 and then stops host text (spec README). The core prints it at the
-cursor.
+### T1.12 - replies to the host - FIXED 13-DEC-2026
 
-Cases: B-esc-5E B-esc-privacy
+`CSI 6 n` (3A77) sends `ESC [ rr ; cc R`. The core's `reply_*` port goes
+through `rtl/term_tx_merge.v` into the same UART as the keyboard on every
+board (`make test-tx-merge`). Case: B-csi-6n-r3c7
 
-### T1.11 - double width ESC # 6 (1 host case)
+### T1.13 - still open after the spec went green
 
-The 9 S makes the line double width (attribute 0E, every second cell a
-space); the core swallows the sequence. Drawing is missing too: text_screen.v
-reads the U55 ELONG output but draws an attribute-E cell at single width.
+Not modelled, each a real gap (no spec case covers them):
 
-Cases: B-esc-23-36
-
-### T1.12 - replies to the host (1 host case)
-
-`CSI 6 n` makes the 9 S send the cursor position (`ESC [ 04;08 R`).
-`terminal_ctrl_tdv.v` has no path back to the host line at all.
-
-Cases: B-csi-6n-r3c7
+- Double width is stored but NOT DRAWN: `text_screen.v` draws an attribute-E
+  cell at single width. How the board stretches the pair is not known.
+- U32 959F, the line-width check after a move: the core sets the width from
+  the cursor cell's attribute whenever the cursor reaches another row, but
+  which moves really call 959F, and how it maps the column when the width
+  changes, are not modelled. ESC # 5 (back to normal width, 27E4), HT on a
+  double line (255E) and the 40-column limit of 2442 on a double line are
+  not modelled either.
+- Graphic Rendition 1 (reached by one CSI 62 h from Attr.): its branches
+  (2343, 25B4) are not modelled; high bytes are dropped and SO is ignored.
+- CSI n U (34F0, choose the national set at run time) is not modelled; the
+  set comes from the board's `national` input.
+- The attribute walk and the print-screen copy assume set-up fields the core
+  does not have: 5F2B = 0, 5F28 not 2, 5F2F = 0 (no form feeds). GUESS, NOT
+  VALIDATED, each marked in `rtl/terminal_ctrl_tdv.v`.
+- ESC followed by a byte other than `\` inside the privacy message: the core
+  handles that byte as text again. GUESS, NOT VALIDATED.
+- The spec bench's printer that never takes a byte (B-csi-69) is a reading
+  of the spec, not a measurement. GUESS, NOT VALIDATED.
+- 5F29, saved and set by the privacy message: its use was not read.
 
 ## T2 - MEGA65 keyboard testbench expected the old F-key map - FIXED 08-DEC-2026
 

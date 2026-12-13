@@ -608,6 +608,18 @@ module nd120_nexys4ddr_top (
   wire       s_feed_valid;
   wire [7:0] s_feed_data;
   wire       s_term_ready;
+  //! From the terminal core (TDV build; the VT100 core ties them off):
+  //! Extended Control Mode as the host has set it now (ESC Q, CSI 66 h/l) -
+  //! the keyboard decoder follows this, sw[8] only sets it up - and the
+  //! terminal's own replies to the host (CSI 6 n), merged into the keyboard
+  //! line below (term_tx_merge).
+  wire       s_ext_ctrl_now;
+  wire       s_reply_valid;
+  wire [7:0] s_reply_data;
+  wire       s_reply_ready;
+  //! Ctrl + CLEAR (key F54, decoder code FB; it sends nothing to the host)
+  //! ends a privacy message (ESC ^ ... ESC \).
+  wire       s_privacy_clear;
 
   term_console_feed FEED (
       .clk  (clk_pix),
@@ -657,6 +669,15 @@ module nd120_nexys4ddr_top (
 
       .national (s_layout_no),
       .ext_ctrl (s_ext_ctrl),
+      .ext_ctrl_now (s_ext_ctrl_now),
+      .reply_valid  (s_reply_valid),
+      .reply_data   (s_reply_data),
+      .reply_ready  (s_reply_ready),
+      // No printer on this board: CSI i and CSI 5 i send to nowhere.
+      .prn_valid    (),
+      .prn_data     (),
+      .prn_ready    (1'b1),
+      .privacy_clear(s_privacy_clear),
       .mode     (s_vmode),
 
       // Operator panel. Signals come straight off ND3202D's DBG_PANEL port,
@@ -838,7 +859,7 @@ module nd120_nexys4ddr_top (
 
       .layout_no  (s_layout_no),
 `ifndef ND120_TERMINAL_VT100
-      .ext_ctrl   (s_ext_ctrl),
+      .ext_ctrl   (s_ext_ctrl_now),
 `endif
 
       .ascii_valid(s_key_valid),
@@ -858,7 +879,12 @@ module nd120_nexys4ddr_top (
   //! characters pass straight through it either way.
   wire       s_seq_valid;
   wire [7:0] s_seq_data;
+  wire       s_seq_ready;
   wire       s_tx_ready;
+  wire       s_tx_valid;
+  wire [7:0] s_tx_data;
+
+  assign s_privacy_clear = s_key_valid && (s_key_data == 8'hFB);
 
 `ifdef ND120_TERMINAL_VT100
   key_vt100 KEYEXP (
@@ -871,7 +897,20 @@ module nd120_nexys4ddr_top (
       .key_data (s_key_data),
       .out_valid(s_seq_valid),
       .out_data (s_seq_data),
-      .out_ready(s_tx_ready)
+      .out_ready(s_seq_ready)
+  );
+
+  //! Keys and the terminal's replies onto the one UART.
+  term_tx_merge TXMERGE (
+      .key_valid  (s_seq_valid),
+      .key_data   (s_seq_data),
+      .key_ready  (s_seq_ready),
+      .reply_valid(s_reply_valid),
+      .reply_data (s_reply_data),
+      .reply_ready(s_reply_ready),
+      .tx_valid   (s_tx_valid),
+      .tx_data    (s_tx_data),
+      .tx_ready   (s_tx_ready)
   );
 
   console_uart_tx #(
@@ -884,8 +923,8 @@ module nd120_nexys4ddr_top (
       .divisor_ovr(s_con_divisor),
       .clk       (clk_pix),
       .rst_n     (pix_rst_n),
-      .byte_valid(s_seq_valid),
-      .byte_data (s_seq_data),
+      .byte_valid(s_tx_valid),
+      .byte_data (s_tx_data),
       .ready     (s_tx_ready),
       .txd       (s_kbd_txd)
   );

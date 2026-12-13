@@ -16,9 +16,26 @@
 //!     character AND attribute byte;
 //!   - the cursor must be at the spec's row and column, shown or hidden as
 //!     the spec says;
-//!   - what the terminal sent back to the host must be the spec's bytes.
-//!     terminal_ctrl_tdv has no path back to the host at all, so the core
-//!     always "sent nothing"; a case that expects a reply fails.
+//!   - what the terminal sent back to the host (reply_*) must be the spec's
+//!     bytes.
+//!
+//! The terminal is set up as the spec's machine was: Norwegian
+//! (national = 1: the spec stores DB as 02/40, column 0 of the national
+//! table), the TD720 graphics board fitted (GFX_BOARD = 1: the spec's US
+//! cases hide the cursor and print nothing after US, which the 9 S does
+//! only with 5953 = 'G'; the board's port is always ready here), and a
+//! printer that takes nothing (prn_ready = 0): on the spec run the '*' after
+//! CSI i never reached the screen, which is what the 9 S does while its
+//! printer queue does not take the first byte (U32 99C4 waits with no time
+//! limit). GUESS, NOT VALIDATED: that the spec machine had no printer that
+//! took bytes - it is the reading that fits the case, not a measurement.
+//!
+//! A byte the terminal does not take within TAKE_WAIT clocks is not sent,
+//! and nor is any byte after it (the terminal is waiting for something:
+//! the printer above, or Ctrl + CLEAR after a privacy message). After the
+//! last byte the bench waits WALK_WAIT clocks, so that the attribute walk
+//! of Graphic Rendition Attr. (terminal_ctrl_tdv.v s_wk_row) has gone over
+//! the whole screen at least twice.
 //!
 //! Every case is checked. Each failure is printed by case id. There is no
 //! tolerance count and no skip list: one failing case = TB_RESULT: FAIL.
@@ -44,6 +61,21 @@ module tdv_spec_host_tb;
   reg  [7:0] byte_data = 8'h00;
   wire       ready;
   reg        ext_ctrl = 1'b1;
+  wire       ext_ctrl_now;
+  wire       reply_valid, prn_valid, gfx_valid;
+  wire [7:0] reply_data, prn_data, gfx_data;
+
+  localparam integer TAKE_WAIT = 20000;
+  localparam integer WALK_WAIT = 2 * 3 * CELLS + 1000;
+
+  //! What the terminal sends back, every byte, in order.
+  reg [7:0] got_tx[0:63];
+  integer   n_got = 0;
+  always @(posedge clk)
+    if (reply_valid) begin
+      if (n_got < 64) got_tx[n_got] = reply_data;
+      n_got = n_got + 1;
+    end
 
   wire              we;
   wire [AWIDTH-1:0] waddr;
@@ -59,9 +91,10 @@ module tdv_spec_host_tb;
   always #12.5 clk = ~clk;  // 40 MHz
 
   terminal_ctrl_tdv #(
-      .COLS  (COLS),
-      .ROWS  (ROWS),
-      .AWIDTH(AWIDTH)
+      .COLS     (COLS),
+      .ROWS     (ROWS),
+      .AWIDTH   (AWIDTH),
+      .GFX_BOARD(1)
   ) DUT (
       .clk          (clk),
       .rst_n        (rst_n),
@@ -69,6 +102,18 @@ module tdv_spec_host_tb;
       .byte_data    (byte_data),
       .ready        (ready),
       .ext_ctrl     (ext_ctrl),
+      .ext_ctrl_now (ext_ctrl_now),
+      .national     (1'b1),
+      .reply_valid  (reply_valid),
+      .reply_data   (reply_data),
+      .reply_ready  (1'b1),
+      .prn_valid    (prn_valid),
+      .prn_data     (prn_data),
+      .prn_ready    (1'b0),
+      .gfx_valid    (gfx_valid),
+      .gfx_data     (gfx_data),
+      .gfx_ready    (1'b1),
+      .privacy_clear(1'b0),
       .ram_we       (we),
       .ram_waddr    (waddr),
       .ram_wdata    (wdata),
@@ -114,29 +159,40 @@ module tdv_spec_host_tb;
   endfunction
 
   //! Wait until the controller has been ready (idle, nothing in flight) for
-  //! 64 clocks in a row.
+  //! 64 clocks in a row, or TAKE_WAIT clocks have gone by.
   task settle;
-    integer quiet;
+    integer quiet, t;
     begin
       quiet = 0;
-      while (quiet < 64) begin
+      t = 0;
+      while (quiet < 64 && t < TAKE_WAIT) begin
         @(posedge clk);
+        t = t + 1;
         if (ready && !byte_valid) quiet = quiet + 1;
         else quiet = 0;
       end
     end
   endtask
 
+  //! Set when the terminal did not take a byte: the rest is not sent.
+  reg stuck;
+
   task send;
     input [7:0] b;
+    integer t;
     begin
       @(negedge clk);
-      while (!ready) @(negedge clk);
-      byte_data  = b;
-      byte_valid = 1'b1;
-      @(negedge clk);
-      byte_valid = 1'b0;
-      settle;
+      t = 0;
+      while (!ready && t < TAKE_WAIT) begin @(negedge clk); t = t + 1; end
+      if (!ready) begin
+        stuck = 1'b1;
+      end else begin
+        byte_data  = b;
+        byte_valid = 1'b1;
+        @(negedge clk);
+        byte_valid = 1'b0;
+        settle;
+      end
     end
   endtask
 
@@ -146,6 +202,7 @@ module tdv_spec_host_tb;
   reg [8*64-1:0]   id;
   reg [8*1024-1:0] line;
   reg [7:0]  tx[0:255];
+  reg [7:0]  want_tx[0:63];
   reg [15:0] snap[0:CELLS-1];
   reg        exp_set[0:CELLS-1];
   reg [15:0] exp_val[0:CELLS-1];
@@ -180,7 +237,10 @@ module tdv_spec_host_tb;
           exp_val[row*COLS+col] = {at, ch};
         end
         r = $fscanf(fd, "%d %d %d %d", crow, ccol, cshow, n_sent);
-        for (i = 0; i < n_sent; i = i + 1) r = $fscanf(fd, "%h", b_tmp);
+        for (i = 0; i < n_sent; i = i + 1) begin
+          r = $fscanf(fd, "%h", b_tmp);
+          if (i < 64) want_tx[i] = b_tmp;
+        end
 
         // A freshly booted terminal, then EM, as the spec does.
         rst_n    = 1'b0;
@@ -188,10 +248,14 @@ module tdv_spec_host_tb;
         repeat (4) @(negedge clk);
         rst_n = 1'b1;
         settle;
+        stuck = 1'b0;
         send(8'h19);
+        repeat (WALK_WAIT) @(posedge clk);
         for (i = 0; i < CELLS; i = i + 1) snap[i] = RAM.s_cells[phys(i / COLS, i % COLS)];
+        n_got = 0;
 
-        for (i = 0; i < n_tx; i = i + 1) send(tx[i]);
+        for (i = 0; i < n_tx; i = i + 1) if (!stuck) send(tx[i]);
+        repeat (WALK_WAIT) @(posedge clk);
 
         cases    = cases + 1;
         case_bad = 0;
@@ -221,9 +285,15 @@ module tdv_spec_host_tb;
           $display("FAIL %0s: cursor shown want %0d got %0d", id, cshow, cursor_enable);
           case_bad = 1;
         end
-        if (n_sent != 0) begin
-          $display("FAIL %0s: want %0d bytes sent back to the host, the core has no reply path", id, n_sent);
+        if (n_got != n_sent) begin
+          $display("FAIL %0s: want %0d bytes sent back to the host, got %0d", id, n_sent, n_got);
           case_bad = 1;
+        end else begin
+          for (i = 0; i < n_sent && i < 64; i = i + 1)
+            if (got_tx[i] !== want_tx[i]) begin
+              $display("FAIL %0s: sent byte %0d want %02h got %02h", id, i, want_tx[i], got_tx[i]);
+              case_bad = 1;
+            end
         end
         if (case_bad) fails = fails + 1;
       end else begin

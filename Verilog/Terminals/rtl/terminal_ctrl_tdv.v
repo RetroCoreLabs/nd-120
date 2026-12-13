@@ -77,7 +77,14 @@ module terminal_ctrl_tdv #(
     //! them, from frame 8 to frame 15. 2.5 Hz at 50 Hz.
     parameter integer BLINK_PERIOD     = 20,
     parameter integer BLINK_HIGH_FROM  = 8,
-    parameter integer BLINK_HIGH_COUNT = 8
+    parameter integer BLINK_HIGH_COUNT = 8,
+    //! 1 = the TD720 graphics board is fitted (RAM 5953 = 'G' on the 9 S,
+    //! read at start-up from 0121 with HL = 000B). Then US (1F) hands the
+    //! host line to the graphics board until CAN (U93 26FA, U32 97A9); the
+    //! bytes go out on gfx_*. 0 = no graphics board, as on every ND-120
+    //! board: US does nothing (26FA returns when 5953 is not 'G'). The spec
+    //! (RetroTermWeb spec/tdv2200) was measured on a 9 S WITH the board.
+    parameter integer GFX_BOARD = 0
 ) (
     input wire clk,  //! pixel clock (from nd120_console_mega65.clk and others)
     input wire rst_n,  //! async reset, active low (from nd120_console_mega65.rst_n and others)
@@ -93,10 +100,54 @@ module terminal_ctrl_tdv #(
     //! ESC [ as one cell and prints the rest (MEASURED, RetroCore
     //! tdv2200-9s-hardware-facts.md "Control codes from the host",
     //! 2026-12-06). With it On, CSI sequences work.
-    //! Not modelled: the host switching it (CSI 66 l turns it off, ESC Q
-    //! turns it on when Graphic Rendition is SGR) - this input is the
-    //! switch as set up, nothing changes it at run time.
+    //! This input is the switch AS SET UP: at reset, and whenever the
+    //! input changes (the operator set the terminal up again), it sets the
+    //! run-time flag (9 S RAM 5F22, ext_ctrl_now) and Graphic Rendition
+    //! (5F24: On = SGR, Off = Attr., the pair the spec's states B and A
+    //! use). The host then changes both at run time: ESC Q turns Extended
+    //! Control on (U93 26D2), CSI 66 l / h turn it off / on and CSI 62 h / l
+    //! step / clear Graphic Rendition (U93 3AC3, table U32 91BA).
     input  wire       ext_ctrl,
+    //! Extended Control Mode as it is NOW (9 S RAM 5F22). The keyboard
+    //! decoder must get this, not the set-up switch: the 9 S keyboard path
+    //! reads the same 5F22 (facts file: codes 80h and up go to U32 8000
+    //! with it On, to U93 3CC2 with it Off).
+    output wire       ext_ctrl_now,
+    //! The set-up Nationality (9 S RAM 5F36), as the board has it: 0 = US,
+    //! 1 = Norwegian. At reset (and when the input changes) it is copied
+    //! into the national set in use (RAM 5821, U93 21AF): Norwegian is
+    //! column 0 of the national table, US column 4. GUESS, NOT VALIDATED
+    //! that 4 is the US set: it is the column whose U63 block-1 glyphs draw
+    //! as plain ASCII (checked by drawing them; only '#' and '|' differ in
+    //! shape); no table naming the columns was read. CSI n U, which
+    //! changes the set at run time on the 9 S, is not modelled.
+    input  wire       national,
+
+    //! Bytes the terminal sends to the host (U32 842A): the CSI 6 n cursor
+    //! report. One byte is offered at a time and held until reply_ready.
+    //! The terminal takes no more host bytes until the reply is out, as the
+    //! 9 S waits in 843D. The board puts them on the same line the keyboard
+    //! sends on.
+    output wire       reply_valid,
+    output wire [7:0] reply_data,
+    input  wire       reply_ready,
+    //! The printer port (9 S printer MC6850 at ports 18/19, U93 0D4E):
+    //! CSI i copies the screen to it, CSI 5 i passes host bytes to it until
+    //! CSI 4 i. Held until prn_ready; the 9 S waits for its printer queue in
+    //! U32 99C4 with no time-out, so a printer that never takes a byte stops
+    //! the terminal. A board with no printer ties prn_ready high: the bytes
+    //! go nowhere, as on a 9 S strapped for "no printer connected".
+    output wire       prn_valid,
+    output wire [7:0] prn_data,
+    input  wire       prn_ready,
+    //! The graphics board port (OUT 80, U32 96E2; GFX_BOARD = 1 only).
+    output wire       gfx_valid,
+    output wire [7:0] gfx_data,
+    input  wire       gfx_ready,
+    //! One clock per press of the keyboard's CLEAR with Ctrl (key F54,
+    //! keyboard code FB, spec keys.json). The privacy message (ESC ^ ...
+    //! ESC \) holds the host text until it comes (U93 293E-2946).
+    input  wire       privacy_clear,
 
     output reg               ram_we,
     output reg  [AWIDTH-1:0] ram_waddr,
@@ -113,7 +164,7 @@ module terminal_ctrl_tdv #(
 
     input  wire frame_end,  //! one pulse per frame, un-delayed (for blink) (from text_screen.frame_end)
     output reg  bell,  //! one pix_clk per BEL received (to terminal_top.bell)
-    output reg  [3:0] leds,  //! DECLL (CSI Ps q) - the VT100 keyboard lamps L1-L4 (to terminal_top.leds)
+    output reg  [3:0] leds,  //! the keyboard lamps L1-L4: ENQ, ACK, NAK set, SYN clears (to terminal_top.leds)
 
     //! Debug tap: a STICKY latch set the first time ESC 6 is ever received
     //! and never cleared by anything but rst_n - answers "has the host
@@ -132,18 +183,32 @@ module terminal_ctrl_tdv #(
   // Engine states - identical shape to terminal_ctrl.v (terminal-type-
   // agnostic screen mechanics).
   //--------------------------------------------------------------------------
-  localparam [2:0] ST_RUN     = 3'd0;
-  localparam [2:0] ST_CLEAR   = 3'd1;
-  localparam [2:0] ST_COPY_RD = 3'd2;
-  localparam [2:0] ST_COPY_WR = 3'd3;
-  localparam [2:0] ST_APPLY   = 3'd4;
+  localparam [3:0] ST_RUN     = 4'd0;
+  localparam [3:0] ST_CLEAR   = 4'd1;
+  localparam [3:0] ST_COPY_RD = 4'd2;
+  localparam [3:0] ST_COPY_WR = 4'd3;
+  localparam [3:0] ST_APPLY   = 4'd4;
   //! The cell mover for the CSI editing functions @ P L M (insert/delete
   //! characters and lines): read one cell, then write it to its new place.
   //! When the move is done the cells left behind are erased (ST_CLEAR).
-  localparam [2:0] ST_MV_RD   = 3'd5;
-  localparam [2:0] ST_MV_WR   = 3'd6;
+  localparam [3:0] ST_MV_RD   = 4'd5;
+  localparam [3:0] ST_MV_WR   = 4'd6;
+  //! Bytes out (reply, printer, graphics board), from s_oq. See ST_OUTQ.
+  localparam [3:0] ST_OUTQ    = 4'd7;
+  //! The line-width check after a move (U32 959F), see ST_CHK.
+  localparam [3:0] ST_CHK     = 4'd8;
+  //! ESC # 6: the cursor line made double width (U93 27FE), see ST_DW.
+  localparam [3:0] ST_DW      = 4'd9;
+  //! ESC ^: row 25 saved and erased for the privacy message (U93 2746).
+  localparam [3:0] ST_PVS     = 4'd10;
+  //! ESC \ after the message: waiting for Ctrl+CLEAR (U93 293E).
+  localparam [3:0] ST_PVW     = 4'd11;
+  //! Row 25 put back after the privacy message (U93 2949).
+  localparam [3:0] ST_PVR     = 4'd12;
+  //! CSI i: the screen copied to the printer (U32 9923), see ST_PS.
+  localparam [3:0] ST_PS      = 4'd13;
 
-  reg [2:0] s_state;
+  reg [3:0] s_state;
 
   //--------------------------------------------------------------------------
   // Parser states. P_DLE1/P_DLE2 (binary cursor addressing) and P_DCS/
@@ -163,19 +228,30 @@ module terminal_ctrl_tdv #(
   //! once, whatever it is - a C0 byte too (U93 28C0, 28D1, 2996 call 21F1
   //! for it) - so it is taken raw here, like the DLE bytes.
   localparam [3:0] P_TAKE    = 4'd8;
+  //! SO with Graphic Rendition Attr. (U93 25C2): every byte from 20 up
+  //! makes an attribute mark (U93 25F2) until SI or another C0 byte.
+  localparam [3:0] P_SO      = 4'd9;
+  //! ESC with Extended Control Off (U93 26D9): the next byte is read raw.
+  localparam [3:0] P_ESCOFF  = 4'd10;
+  //! ESC # with Graphic Rendition SGR (U93 279A): the next byte, raw.
+  localparam [3:0] P_HASH    = 4'd11;
+  //! Inside the privacy message (U93 28F5), and after an ESC in it (2936).
+  localparam [3:0] P_PRIV    = 4'd12;
+  localparam [3:0] P_PRIV_ESC = 4'd13;
+  //! CSI 5 i: host bytes to the printer until CSI 4 i (U93 3BC6).
+  localparam [3:0] P_PRN     = 4'd14;
+  //! US with the graphics board: every byte to the board until CAN
+  //! (U32 97A9).
+  localparam [3:0] P_GFX     = 4'd15;
 
   reg [3:0] p_state;
 
-  //! The byte the parser acts on (outside the raw-byte states). With
-  //! Extended Control On a byte of 80h or more has bit 7 dropped and is then
-  //! handled as that 7-bit byte - 9B is ESC, 8E is SO, C1 is "A" - and 7F
-  //! that way is dropped (9 S U93 2333-236D, the branch for Graphic
-  //! Rendition SGR, 5F24 = 2). The core ties that branch to ext_ctrl: in the
-  //! spec's state B both come from set-up byte 6 = 0A (facts file); a board
-  //! with Extended Control On and another Graphic Rendition is not
-  //! modelled. With Extended Control Off (state A, 5F24 = 0) the 9 S goes
-  //! through 25F2 instead, which is not modelled (BUGS.md T1.3); those bytes
-  //! are dropped here.
+  //! The byte the parser acts on (outside the raw-byte states). A byte of
+  //! 80h or more has bit 7 dropped (9 S U93 2333, the 7-bit value to 5814)
+  //! and what happens next depends on Graphic Rendition (s_gr): with SGR it
+  //! is handled as that 7-bit byte - 9B is ESC, 8E is SO, C1 is "A", 7F is
+  //! dropped (2333-236D); with Attr. a value of 20-7E is an attribute mark
+  //! (25F2) and one below 20 is handled as that C0 byte. See P_GROUND.
   //! Set with a blocking assignment at the top of the main sequencer, from
   //! byte_data in the same clock (combinational, no register), so it reads
   //! byte_data at exactly the moment the sequencer always has.
@@ -238,6 +314,110 @@ module terminal_ctrl_tdv #(
   //! not 0 (5F24; the core models SGR, 2); every other byte is dropped.
   //! Spec B-esc-4F: ESC O a = 11/00.
   reg s_ss3_armed;
+
+  //--------------------------------------------------------------------------
+  // Run-time terminal state that the 9 S keeps in RAM and the host can change
+  //--------------------------------------------------------------------------
+
+  //! Extended Control Mode now (9 S RAM 5F22): 0 Off, 1 On.
+  reg       s_ext;
+  //! Graphic Rendition (9 S RAM 5F24): 0 Attr., 2 SGR. 1 is a third
+  //! setting the host can reach with one CSI 62 h from Attr.; the 9 S
+  //! handles it in its own branches (2343, 25B4) and the core does NOT
+  //! model them: with 1, high bytes 20-7E are dropped and SO is ignored
+  //! (BUGS.md T1.13).
+  reg [1:0] s_gr;
+  //! The national set in use (9 S RAM 5821), the column of the national
+  //! tables: 0 Norwegian ... 4 US (see the `national` port).
+  reg [3:0] s_nat;
+  //! The board inputs as last seen, to notice the operator changing them.
+  reg       s_ext_in_q;
+  reg       s_nat_in_q;
+
+  //! The cursor line is double width (9 S RAM 581B = 41; 48 = normal). Set
+  //! by ESC # 6 and by the check after a move (ST_CHK), cleared by that
+  //! check. While set, characters are stored with attribute 0E and the
+  //! cursor steps two cells (U32 94CB-94DF), and every absolute move takes
+  //! column 2 x (column, at most 40) - 1 (U93 2459-246C).
+  reg       s_dbl;
+  //! The row the line width was last checked on. The 9 S makes the line
+  //! width follow the attribute of the cursor cell after a move (U32 959F,
+  //! 0E = double width); the core does that check whenever the cursor
+  //! reaches another row (ST_CHK), before it takes the next byte. Which
+  //! moves call 959F, and how it maps the column when the width changes,
+  //! is not modelled (BUGS.md T1.13).
+  reg [7:0] s_chk_row;
+  //! The privacy message is being written (attribute 0, U93 2768).
+  reg       s_pv_on;
+
+  //! THE ATTRIBUTE WALK of Graphic Rendition Attr. (9 S U93 2243-2297, run
+  //! from the main loop whenever no host byte is waiting, 2223-2243). It
+  //! goes round the screen for ever, a cell at a time, from row 1 column 1
+  //! to row 25 column 80, carrying an attribute C (RAM 5812, position
+  //! 5810): a cell whose attribute bits 7-6 are 0 and whose character is
+  //! 10-1F is a MARK and sets C = character AND 0F; every other cell gets
+  //! C in its attribute bits 5-0 (bits 7-6 kept, U93 13CE with 5EF8 set).
+  //! At the top of the screen C starts again at 0. So every cell takes the
+  //! attribute of the last mark before it on the screen - SO B SI gives
+  //! attribute 01 to the rest of the screen (spec A-so-si, 2000 cells).
+  //! Bits 7-6 are kept: the 9 S writes them back unchanged once 5EF8 is
+  //! set, and 5EF8 is set by the first store of a national letter (U93
+  //! 1376 from 0181, every caller with B = 1) - before that no cell has
+  //! bits 7-6 set (only 0181 sets 5E02, U93 1367), so keeping them is the
+  //! same in every state the terminal can be in.
+  //! Runs only with Graphic Rendition Attr. (5F24 = 0) and 5F2B = 0. 5F2B
+  //! is a set-up field the core does not have. GUESS, NOT VALIDATED: that
+  //! it is 0 - it fits the spec's state A, where the walk shows in every SO
+  //! case.
+  reg [7:0] s_wk_row, s_wk_col;
+  reg [5:0] s_wk_c;
+  reg       s_wk_ph;
+
+  //! The cell reader for ST_DW, ST_PVS, ST_PVR and ST_PS (screen place).
+  reg [7:0] s_rd_row, s_rd_col;
+  reg [1:0] s_ph;      //! step within a cell, for those states
+  reg [7:0] s_dw_e;    //! ESC # 6: the source column, 39 down to 0
+  reg [15:0] s_dw_cell;
+
+  //! Bytes out: a small queue drained by ST_OUTQ, to one of three ports.
+  localparam [1:0] D_REPLY = 2'd0;
+  localparam [1:0] D_PRN   = 2'd1;
+  localparam [1:0] D_GFX   = 2'd2;
+  reg [7:0] s_oq [0:7];
+  reg [3:0] s_oq_n, s_oq_i;
+  reg [1:0] s_oq_dst;
+  reg [3:0] s_oq_ret;  //! the state to go back to when the queue is out
+  reg       s_out_valid;
+  reg [7:0] s_out_data;
+  reg [1:0] s_out_dst;
+  wire      s_out_ready = (s_out_dst == D_REPLY) ? reply_ready
+                        : (s_out_dst == D_PRN)   ? prn_ready : gfx_ready;
+  assign reply_valid = s_out_valid && (s_out_dst == D_REPLY);
+  assign prn_valid   = s_out_valid && (s_out_dst == D_PRN);
+  assign gfx_valid   = s_out_valid && (s_out_dst == D_GFX);
+  assign reply_data  = s_out_data;
+  assign prn_data    = s_out_data;
+  assign gfx_data    = s_out_data;
+  assign ext_ctrl_now = s_ext;
+
+  //! CSI 5 i: how much of ESC [ 4 i has been seen (0 none, 1 ESC, 2 ESC [,
+  //! 3 ESC [ 4).
+  reg [1:0] s_prn_k;
+
+  //! The privacy message: where the next character goes (RAM 589E), the
+  //! cursor to go back to (58A0), and row 25 columns 1-79 as they were
+  //! (58A3, saved by U93 1708 - 79 cells, column 80 is not saved).
+  reg [7:0]  s_pv_col;
+  reg [7:0]  s_pv_crow, s_pv_ccol;
+  reg [15:0] s_pv_buf [0:79];
+  reg [15:0] s_pv_q;
+
+  //! CSI i, the screen copy (U32 994B): step, blank count C (spaces not yet
+  //! sent), spaces to send before the next character, and that character.
+  reg [2:0] s_ps_st;
+  reg [6:0] s_ps_blank;
+  reg [6:0] s_ps_sp;
+  reg [7:0] s_ps_char;
 
   reg s_pending;  //! last-column flag of the VT100-derived autowrap. Never set
                   //! any more: the 9 S with its factory set-up (End of Line
@@ -312,7 +492,9 @@ module terminal_ctrl_tdv #(
   reg [7:0] s_ap_col_q;  //! CUP's column operand only
   reg [2:0] s_ap_idx;    //! SGR parameter walk index
 
-  assign ready = (s_state == ST_RUN) && !s_wr_hold;
+  //! Not while a line-width check is due: the byte offered now would be
+  //! taken by the FIFO and then not handled.
+  assign ready = (s_state == ST_RUN) && !s_wr_hold && (cursor_row == s_chk_row);
 
   reg       s_wr_hold;
   reg [7:0] s_wr_char;
@@ -372,9 +554,1376 @@ module terminal_ctrl_tdv #(
   wire [7:0] s_cp_src = s_cp_down ? (s_cp_dst - 8'd1) : (s_cp_dst + 8'd1);
   // The cell mover reads through the same port. Registered read: the RAM
   // takes the address in ST_MV_RD and the cell is on ram_rdata2 in ST_MV_WR.
+  // In ST_RUN the attribute walk reads (s_wk_*), in ST_CHK the cursor cell,
+  // in the other new states s_rd_*.
   assign ram_raddr2 = (s_state == ST_MV_RD || s_state == ST_MV_WR)
                     ? cell_addr(stored_row(top_row, s_mv_srow), s_mv_scol)
-                    : cell_addr(stored_row(top_row, s_cp_src), s_cp_col);
+                    : (s_state == ST_COPY_RD || s_state == ST_COPY_WR)
+                    ? cell_addr(stored_row(top_row, s_cp_src), s_cp_col)
+                    : (s_state == ST_RUN)
+                    ? cell_addr(stored_row(top_row, s_wk_row), s_wk_col)
+                    : (s_state == ST_CHK)
+                    ? cell_addr(stored_row(top_row, cursor_row), cursor_col)
+                    : cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
+
+  //--------------------------------------------------------------------------
+  // The national tables (9 S U93 2A2C and U32 9A16)
+  //--------------------------------------------------------------------------
+
+  //! U93 2B2C: is this printed byte one of the national ones (23-27, 40,
+  //! 5B-60, 7B-7E), and its row in the store table.
+  function automatic is_nat;
+    input [7:0] b;
+    begin
+      is_nat = (b >= 8'h23 && b <= 8'h27) || b == 8'h40 ||
+               (b >= 8'h5B && b <= 8'h60) || (b >= 8'h7B && b <= 8'h7E);
+    end
+  endfunction
+
+  function automatic [3:0] nat_row;
+    input [7:0] b;
+    reg [7:0] r;
+    begin
+      // U93 2B53-2B62: SUI 23 / 3B / 55 / 6F.
+      r = (b <= 8'h27) ? (b - 8'h23)
+        : (b == 8'h40) ? (b - 8'h3B)
+        : (b <= 8'h60) ? (b - 8'h55)
+        :                (b - 8'h6F);
+      nat_row = r[3:0];
+    end
+  endfunction
+
+  // ---- BEGIN GENERATED by font/tdv2200_national_from_rom.py ----
+  //! U93 2A2C: the national STORE table, row = place of the byte in
+  //! 23-27, 40, 5B-60, 7B-7E (see nat_row), column = RAM 5821.
+  function automatic [7:0] nat_store;
+    input [3:0] row;
+    input [3:0] col;
+    begin
+      case ({row, col})
+        8'h00: nat_store = 8'h00;
+        8'h01: nat_store = 8'h00;
+        8'h02: nat_store = 8'h00;
+        8'h03: nat_store = 8'h0A;
+        8'h04: nat_store = 8'h00;
+        8'h05: nat_store = 8'h12;
+        8'h06: nat_store = 8'h00;
+        8'h07: nat_store = 8'h12;
+        8'h08: nat_store = 8'h12;
+        8'h09: nat_store = 8'h12;
+        8'h0A: nat_store = 8'h0A;
+        8'h0B: nat_store = 8'h00;
+        8'h0C: nat_store = 8'h00;
+        8'h0D: nat_store = 8'h00;
+        8'h0E: nat_store = 8'h00;
+        8'h0F: nat_store = 8'h00;
+        8'h10: nat_store = 8'h2B;
+        8'h11: nat_store = 8'h2B;
+        8'h12: nat_store = 8'h2B;
+        8'h13: nat_store = 8'h2B;
+        8'h14: nat_store = 8'h2B;
+        8'h15: nat_store = 8'h2B;
+        8'h16: nat_store = 8'h2B;
+        8'h17: nat_store = 8'h2B;
+        8'h18: nat_store = 8'h2B;
+        8'h19: nat_store = 8'h2B;
+        8'h1A: nat_store = 8'h2B;
+        8'h1B: nat_store = 8'h2B;
+        8'h1C: nat_store = 8'h00;
+        8'h1D: nat_store = 8'h00;
+        8'h1E: nat_store = 8'h00;
+        8'h1F: nat_store = 8'h00;
+        8'h20: nat_store = 8'h33;
+        8'h21: nat_store = 8'h33;
+        8'h22: nat_store = 8'h33;
+        8'h23: nat_store = 8'h33;
+        8'h24: nat_store = 8'h33;
+        8'h25: nat_store = 8'h33;
+        8'h26: nat_store = 8'h33;
+        8'h27: nat_store = 8'h33;
+        8'h28: nat_store = 8'h33;
+        8'h29: nat_store = 8'h33;
+        8'h2A: nat_store = 8'h33;
+        8'h2B: nat_store = 8'h33;
+        8'h2C: nat_store = 8'h00;
+        8'h2D: nat_store = 8'h00;
+        8'h2E: nat_store = 8'h00;
+        8'h2F: nat_store = 8'h00;
+        8'h30: nat_store = 8'h34;
+        8'h31: nat_store = 8'h34;
+        8'h32: nat_store = 8'h34;
+        8'h33: nat_store = 8'h34;
+        8'h34: nat_store = 8'h34;
+        8'h35: nat_store = 8'h34;
+        8'h36: nat_store = 8'h34;
+        8'h37: nat_store = 8'h34;
+        8'h38: nat_store = 8'h34;
+        8'h39: nat_store = 8'h34;
+        8'h3A: nat_store = 8'h34;
+        8'h3B: nat_store = 8'h34;
+        8'h3C: nat_store = 8'h00;
+        8'h3D: nat_store = 8'h00;
+        8'h3E: nat_store = 8'h00;
+        8'h3F: nat_store = 8'h00;
+        8'h40: nat_store = 8'h35;
+        8'h41: nat_store = 8'h35;
+        8'h42: nat_store = 8'h35;
+        8'h43: nat_store = 8'h35;
+        8'h44: nat_store = 8'h35;
+        8'h45: nat_store = 8'h35;
+        8'h46: nat_store = 8'h35;
+        8'h47: nat_store = 8'h35;
+        8'h48: nat_store = 8'h35;
+        8'h49: nat_store = 8'h35;
+        8'h4A: nat_store = 8'h35;
+        8'h4B: nat_store = 8'h35;
+        8'h4C: nat_store = 8'h00;
+        8'h4D: nat_store = 8'h00;
+        8'h4E: nat_store = 8'h00;
+        8'h4F: nat_store = 8'h00;
+        8'h50: nat_store = 8'h01;
+        8'h51: nat_store = 8'h01;
+        8'h52: nat_store = 8'h01;
+        8'h53: nat_store = 8'h01;
+        8'h54: nat_store = 8'h01;
+        8'h55: nat_store = 8'h13;
+        8'h56: nat_store = 8'h0A;
+        8'h57: nat_store = 8'h01;
+        8'h58: nat_store = 8'h01;
+        8'h59: nat_store = 8'h13;
+        8'h5A: nat_store = 8'h01;
+        8'h5B: nat_store = 8'h3C;
+        8'h5C: nat_store = 8'h00;
+        8'h5D: nat_store = 8'h00;
+        8'h5E: nat_store = 8'h00;
+        8'h5F: nat_store = 8'h00;
+        8'h60: nat_store = 8'h02;
+        8'h61: nat_store = 8'h02;
+        8'h62: nat_store = 8'h0B;
+        8'h63: nat_store = 8'h02;
+        8'h64: nat_store = 8'h2D;
+        8'h65: nat_store = 8'h14;
+        8'h66: nat_store = 8'h0B;
+        8'h67: nat_store = 8'h2D;
+        8'h68: nat_store = 8'h1F;
+        8'h69: nat_store = 8'h14;
+        8'h6A: nat_store = 8'h0B;
+        8'h6B: nat_store = 8'h3D;
+        8'h6C: nat_store = 8'h00;
+        8'h6D: nat_store = 8'h00;
+        8'h6E: nat_store = 8'h00;
+        8'h6F: nat_store = 8'h00;
+        8'h70: nat_store = 8'h03;
+        8'h71: nat_store = 8'h03;
+        8'h72: nat_store = 8'h0C;
+        8'h73: nat_store = 8'h03;
+        8'h74: nat_store = 8'h2E;
+        8'h75: nat_store = 8'h15;
+        8'h76: nat_store = 8'h0C;
+        8'h77: nat_store = 8'h2E;
+        8'h78: nat_store = 8'h39;
+        8'h79: nat_store = 8'h15;
+        8'h7A: nat_store = 8'h0C;
+        8'h7B: nat_store = 8'h76;
+        8'h7C: nat_store = 8'h00;
+        8'h7D: nat_store = 8'h00;
+        8'h7E: nat_store = 8'h00;
+        8'h7F: nat_store = 8'h00;
+        8'h80: nat_store = 8'h04;
+        8'h81: nat_store = 8'h04;
+        8'h82: nat_store = 8'h04;
+        8'h83: nat_store = 8'h04;
+        8'h84: nat_store = 8'h2F;
+        8'h85: nat_store = 8'h0A;
+        8'h86: nat_store = 8'h0F;
+        8'h87: nat_store = 8'h2F;
+        8'h88: nat_store = 8'h1C;
+        8'h89: nat_store = 8'h0A;
+        8'h8A: nat_store = 8'h04;
+        8'h8B: nat_store = 8'h02;
+        8'h8C: nat_store = 8'h00;
+        8'h8D: nat_store = 8'h00;
+        8'h8E: nat_store = 8'h00;
+        8'h8F: nat_store = 8'h00;
+        8'h90: nat_store = 8'h36;
+        8'h91: nat_store = 8'h36;
+        8'h92: nat_store = 8'h36;
+        8'h93: nat_store = 8'h36;
+        8'h94: nat_store = 8'h36;
+        8'h95: nat_store = 8'h36;
+        8'h96: nat_store = 8'h36;
+        8'h97: nat_store = 8'h36;
+        8'h98: nat_store = 8'h36;
+        8'h99: nat_store = 8'h36;
+        8'h9A: nat_store = 8'h36;
+        8'h9B: nat_store = 8'h0C;
+        8'h9C: nat_store = 8'h00;
+        8'h9D: nat_store = 8'h00;
+        8'h9E: nat_store = 8'h00;
+        8'h9F: nat_store = 8'h00;
+        8'hA0: nat_store = 8'h37;
+        8'hA1: nat_store = 8'h37;
+        8'hA2: nat_store = 8'h37;
+        8'hA3: nat_store = 8'h37;
+        8'hA4: nat_store = 8'h37;
+        8'hA5: nat_store = 8'h37;
+        8'hA6: nat_store = 8'h37;
+        8'hA7: nat_store = 8'h37;
+        8'hA8: nat_store = 8'h37;
+        8'hA9: nat_store = 8'h37;
+        8'hAA: nat_store = 8'h37;
+        8'hAB: nat_store = 8'h37;
+        8'hAC: nat_store = 8'h00;
+        8'hAD: nat_store = 8'h00;
+        8'hAE: nat_store = 8'h00;
+        8'hAF: nat_store = 8'h00;
+        8'hB0: nat_store = 8'h05;
+        8'hB1: nat_store = 8'h05;
+        8'hB2: nat_store = 8'h05;
+        8'hB3: nat_store = 8'h05;
+        8'hB4: nat_store = 8'h05;
+        8'hB5: nat_store = 8'h05;
+        8'hB6: nat_store = 8'h05;
+        8'hB7: nat_store = 8'h05;
+        8'hB8: nat_store = 8'h05;
+        8'hB9: nat_store = 8'h05;
+        8'hBA: nat_store = 8'h05;
+        8'hBB: nat_store = 8'h3E;
+        8'hBC: nat_store = 8'h00;
+        8'hBD: nat_store = 8'h00;
+        8'hBE: nat_store = 8'h00;
+        8'hBF: nat_store = 8'h00;
+        8'hC0: nat_store = 8'h06;
+        8'hC1: nat_store = 8'h06;
+        8'hC2: nat_store = 8'h0D;
+        8'hC3: nat_store = 8'h06;
+        8'hC4: nat_store = 8'h30;
+        8'hC5: nat_store = 8'h16;
+        8'hC6: nat_store = 8'h0D;
+        8'hC7: nat_store = 8'h30;
+        8'hC8: nat_store = 8'h15;
+        8'hC9: nat_store = 8'h16;
+        8'hCA: nat_store = 8'h0D;
+        8'hCB: nat_store = 8'h3F;
+        8'hCC: nat_store = 8'h00;
+        8'hCD: nat_store = 8'h00;
+        8'hCE: nat_store = 8'h00;
+        8'hCF: nat_store = 8'h00;
+        8'hD0: nat_store = 8'h07;
+        8'hD1: nat_store = 8'h07;
+        8'hD2: nat_store = 8'h0E;
+        8'hD3: nat_store = 8'h07;
+        8'hD4: nat_store = 8'h31;
+        8'hD5: nat_store = 8'h17;
+        8'hD6: nat_store = 8'h0E;
+        8'hD7: nat_store = 8'h31;
+        8'hD8: nat_store = 8'h38;
+        8'hD9: nat_store = 8'h17;
+        8'hDA: nat_store = 8'h0E;
+        8'hDB: nat_store = 8'h3B;
+        8'hDC: nat_store = 8'h00;
+        8'hDD: nat_store = 8'h00;
+        8'hDE: nat_store = 8'h00;
+        8'hDF: nat_store = 8'h00;
+        8'hE0: nat_store = 8'h08;
+        8'hE1: nat_store = 8'h08;
+        8'hE2: nat_store = 8'h08;
+        8'hE3: nat_store = 8'h08;
+        8'hE4: nat_store = 8'h32;
+        8'hE5: nat_store = 8'h18;
+        8'hE6: nat_store = 8'h10;
+        8'hE7: nat_store = 8'h32;
+        8'hE8: nat_store = 8'h1D;
+        8'hE9: nat_store = 8'h18;
+        8'hEA: nat_store = 8'h08;
+        8'hEB: nat_store = 8'h06;
+        8'hEC: nat_store = 8'h00;
+        8'hED: nat_store = 8'h00;
+        8'hEE: nat_store = 8'h00;
+        8'hEF: nat_store = 8'h00;
+        8'hF0: nat_store = 8'h09;
+        8'hF1: nat_store = 8'h09;
+        8'hF2: nat_store = 8'h09;
+        8'hF3: nat_store = 8'h3A;
+        8'hF4: nat_store = 8'h09;
+        8'hF5: nat_store = 8'h19;
+        8'hF6: nat_store = 8'h11;
+        8'hF7: nat_store = 8'h09;
+        8'hF8: nat_store = 8'h3B;
+        8'hF9: nat_store = 8'h19;
+        8'hFA: nat_store = 8'h09;
+        8'hFB: nat_store = 8'h0E;
+        8'hFC: nat_store = 8'h00;
+        8'hFD: nat_store = 8'h00;
+        8'hFE: nat_store = 8'h00;
+        8'hFF: nat_store = 8'h00;
+        default: nat_store = 8'h00;
+      endcase
+    end
+  endfunction
+
+  //! U32 9A16: the national PRINT table, row = stored code 00-3F of
+  //! attribute block 1, column = RAM 5821.
+  function automatic [7:0] nat_print;
+    input [5:0] code;
+    input [3:0] col;
+    begin
+      case ({code, col})
+        10'h000: nat_print = 8'h23;
+        10'h001: nat_print = 8'h23;
+        10'h002: nat_print = 8'h23;
+        10'h003: nat_print = 8'h00;
+        10'h004: nat_print = 8'h23;
+        10'h005: nat_print = 8'h00;
+        10'h006: nat_print = 8'h23;
+        10'h007: nat_print = 8'h00;
+        10'h008: nat_print = 8'h00;
+        10'h009: nat_print = 8'h00;
+        10'h00A: nat_print = 8'h00;
+        10'h00B: nat_print = 8'h23;
+        10'h00C: nat_print = 8'h00;
+        10'h00D: nat_print = 8'h00;
+        10'h00E: nat_print = 8'h00;
+        10'h00F: nat_print = 8'h00;
+        10'h010: nat_print = 8'h40;
+        10'h011: nat_print = 8'h40;
+        10'h012: nat_print = 8'h40;
+        10'h013: nat_print = 8'h40;
+        10'h014: nat_print = 8'h40;
+        10'h015: nat_print = 8'h00;
+        10'h016: nat_print = 8'h00;
+        10'h017: nat_print = 8'h40;
+        10'h018: nat_print = 8'h40;
+        10'h019: nat_print = 8'h00;
+        10'h01A: nat_print = 8'h40;
+        10'h01B: nat_print = 8'h00;
+        10'h01C: nat_print = 8'h00;
+        10'h01D: nat_print = 8'h00;
+        10'h01E: nat_print = 8'h00;
+        10'h01F: nat_print = 8'h00;
+        10'h020: nat_print = 8'h5B;
+        10'h021: nat_print = 8'h5B;
+        10'h022: nat_print = 8'h00;
+        10'h023: nat_print = 8'h5B;
+        10'h024: nat_print = 8'h00;
+        10'h025: nat_print = 8'h00;
+        10'h026: nat_print = 8'h00;
+        10'h027: nat_print = 8'h00;
+        10'h028: nat_print = 8'h00;
+        10'h029: nat_print = 8'h00;
+        10'h02A: nat_print = 8'h00;
+        10'h02B: nat_print = 8'h5D;
+        10'h02C: nat_print = 8'h00;
+        10'h02D: nat_print = 8'h00;
+        10'h02E: nat_print = 8'h00;
+        10'h02F: nat_print = 8'h00;
+        10'h030: nat_print = 8'h5C;
+        10'h031: nat_print = 8'h5C;
+        10'h032: nat_print = 8'h00;
+        10'h033: nat_print = 8'h5C;
+        10'h034: nat_print = 8'h00;
+        10'h035: nat_print = 8'h00;
+        10'h036: nat_print = 8'h00;
+        10'h037: nat_print = 8'h00;
+        10'h038: nat_print = 8'h00;
+        10'h039: nat_print = 8'h00;
+        10'h03A: nat_print = 8'h00;
+        10'h03B: nat_print = 8'h00;
+        10'h03C: nat_print = 8'h00;
+        10'h03D: nat_print = 8'h00;
+        10'h03E: nat_print = 8'h00;
+        10'h03F: nat_print = 8'h00;
+        10'h040: nat_print = 8'h5D;
+        10'h041: nat_print = 8'h5D;
+        10'h042: nat_print = 8'h5D;
+        10'h043: nat_print = 8'h5D;
+        10'h044: nat_print = 8'h00;
+        10'h045: nat_print = 8'h00;
+        10'h046: nat_print = 8'h00;
+        10'h047: nat_print = 8'h00;
+        10'h048: nat_print = 8'h00;
+        10'h049: nat_print = 8'h00;
+        10'h04A: nat_print = 8'h5D;
+        10'h04B: nat_print = 8'h00;
+        10'h04C: nat_print = 8'h00;
+        10'h04D: nat_print = 8'h00;
+        10'h04E: nat_print = 8'h00;
+        10'h04F: nat_print = 8'h00;
+        10'h050: nat_print = 8'h60;
+        10'h051: nat_print = 8'h60;
+        10'h052: nat_print = 8'h60;
+        10'h053: nat_print = 8'h60;
+        10'h054: nat_print = 8'h60;
+        10'h055: nat_print = 8'h60;
+        10'h056: nat_print = 8'h60;
+        10'h057: nat_print = 8'h60;
+        10'h058: nat_print = 8'h60;
+        10'h059: nat_print = 8'h60;
+        10'h05A: nat_print = 8'h60;
+        10'h05B: nat_print = 8'h27;
+        10'h05C: nat_print = 8'h00;
+        10'h05D: nat_print = 8'h00;
+        10'h05E: nat_print = 8'h00;
+        10'h05F: nat_print = 8'h00;
+        10'h060: nat_print = 8'h7B;
+        10'h061: nat_print = 8'h7B;
+        10'h062: nat_print = 8'h20;
+        10'h063: nat_print = 8'h7B;
+        10'h064: nat_print = 8'h20;
+        10'h065: nat_print = 8'h20;
+        10'h066: nat_print = 8'h20;
+        10'h067: nat_print = 8'h20;
+        10'h068: nat_print = 8'h20;
+        10'h069: nat_print = 8'h20;
+        10'h06A: nat_print = 8'h20;
+        10'h06B: nat_print = 8'h7D;
+        10'h06C: nat_print = 8'h00;
+        10'h06D: nat_print = 8'h00;
+        10'h06E: nat_print = 8'h00;
+        10'h06F: nat_print = 8'h00;
+        10'h070: nat_print = 8'h7C;
+        10'h071: nat_print = 8'h7C;
+        10'h072: nat_print = 8'h20;
+        10'h073: nat_print = 8'h7C;
+        10'h074: nat_print = 8'h20;
+        10'h075: nat_print = 8'h20;
+        10'h076: nat_print = 8'h20;
+        10'h077: nat_print = 8'h20;
+        10'h078: nat_print = 8'h20;
+        10'h079: nat_print = 8'h20;
+        10'h07A: nat_print = 8'h20;
+        10'h07B: nat_print = 8'h00;
+        10'h07C: nat_print = 8'h00;
+        10'h07D: nat_print = 8'h00;
+        10'h07E: nat_print = 8'h00;
+        10'h07F: nat_print = 8'h00;
+        10'h080: nat_print = 8'h7D;
+        10'h081: nat_print = 8'h7D;
+        10'h082: nat_print = 8'h7D;
+        10'h083: nat_print = 8'h7D;
+        10'h084: nat_print = 8'h20;
+        10'h085: nat_print = 8'h20;
+        10'h086: nat_print = 8'h20;
+        10'h087: nat_print = 8'h20;
+        10'h088: nat_print = 8'h20;
+        10'h089: nat_print = 8'h20;
+        10'h08A: nat_print = 8'h7D;
+        10'h08B: nat_print = 8'h00;
+        10'h08C: nat_print = 8'h00;
+        10'h08D: nat_print = 8'h00;
+        10'h08E: nat_print = 8'h00;
+        10'h08F: nat_print = 8'h00;
+        10'h090: nat_print = 8'h7E;
+        10'h091: nat_print = 8'h7E;
+        10'h092: nat_print = 8'h7E;
+        10'h093: nat_print = 8'h20;
+        10'h094: nat_print = 8'h7E;
+        10'h095: nat_print = 8'h20;
+        10'h096: nat_print = 8'h20;
+        10'h097: nat_print = 8'h7E;
+        10'h098: nat_print = 8'h20;
+        10'h099: nat_print = 8'h20;
+        10'h09A: nat_print = 8'h7E;
+        10'h09B: nat_print = 8'h00;
+        10'h09C: nat_print = 8'h00;
+        10'h09D: nat_print = 8'h00;
+        10'h09E: nat_print = 8'h00;
+        10'h09F: nat_print = 8'h00;
+        10'h0A0: nat_print = 8'h20;
+        10'h0A1: nat_print = 8'h20;
+        10'h0A2: nat_print = 8'h20;
+        10'h0A3: nat_print = 8'h23;
+        10'h0A4: nat_print = 8'h20;
+        10'h0A5: nat_print = 8'h5D;
+        10'h0A6: nat_print = 8'h40;
+        10'h0A7: nat_print = 8'h20;
+        10'h0A8: nat_print = 8'h20;
+        10'h0A9: nat_print = 8'h5D;
+        10'h0AA: nat_print = 8'h23;
+        10'h0AB: nat_print = 8'h00;
+        10'h0AC: nat_print = 8'h00;
+        10'h0AD: nat_print = 8'h00;
+        10'h0AE: nat_print = 8'h00;
+        10'h0AF: nat_print = 8'h00;
+        10'h0B0: nat_print = 8'h20;
+        10'h0B1: nat_print = 8'h20;
+        10'h0B2: nat_print = 8'h5B;
+        10'h0B3: nat_print = 8'h20;
+        10'h0B4: nat_print = 8'h20;
+        10'h0B5: nat_print = 8'h20;
+        10'h0B6: nat_print = 8'h5B;
+        10'h0B7: nat_print = 8'h20;
+        10'h0B8: nat_print = 8'h20;
+        10'h0B9: nat_print = 8'h20;
+        10'h0BA: nat_print = 8'h5B;
+        10'h0BB: nat_print = 8'h00;
+        10'h0BC: nat_print = 8'h00;
+        10'h0BD: nat_print = 8'h00;
+        10'h0BE: nat_print = 8'h00;
+        10'h0BF: nat_print = 8'h00;
+        10'h0C0: nat_print = 8'h20;
+        10'h0C1: nat_print = 8'h20;
+        10'h0C2: nat_print = 8'h5C;
+        10'h0C3: nat_print = 8'h20;
+        10'h0C4: nat_print = 8'h20;
+        10'h0C5: nat_print = 8'h20;
+        10'h0C6: nat_print = 8'h5C;
+        10'h0C7: nat_print = 8'h20;
+        10'h0C8: nat_print = 8'h20;
+        10'h0C9: nat_print = 8'h20;
+        10'h0CA: nat_print = 8'h5C;
+        10'h0CB: nat_print = 8'h5E;
+        10'h0CC: nat_print = 8'h00;
+        10'h0CD: nat_print = 8'h00;
+        10'h0CE: nat_print = 8'h00;
+        10'h0CF: nat_print = 8'h00;
+        10'h0D0: nat_print = 8'h00;
+        10'h0D1: nat_print = 8'h00;
+        10'h0D2: nat_print = 8'h7B;
+        10'h0D3: nat_print = 8'h00;
+        10'h0D4: nat_print = 8'h00;
+        10'h0D5: nat_print = 8'h00;
+        10'h0D6: nat_print = 8'h7B;
+        10'h0D7: nat_print = 8'h00;
+        10'h0D8: nat_print = 8'h00;
+        10'h0D9: nat_print = 8'h00;
+        10'h0DA: nat_print = 8'h7B;
+        10'h0DB: nat_print = 8'h00;
+        10'h0DC: nat_print = 8'h00;
+        10'h0DD: nat_print = 8'h00;
+        10'h0DE: nat_print = 8'h00;
+        10'h0DF: nat_print = 8'h00;
+        10'h0E0: nat_print = 8'h00;
+        10'h0E1: nat_print = 8'h00;
+        10'h0E2: nat_print = 8'h7C;
+        10'h0E3: nat_print = 8'h00;
+        10'h0E4: nat_print = 8'h00;
+        10'h0E5: nat_print = 8'h00;
+        10'h0E6: nat_print = 8'h7C;
+        10'h0E7: nat_print = 8'h00;
+        10'h0E8: nat_print = 8'h00;
+        10'h0E9: nat_print = 8'h00;
+        10'h0EA: nat_print = 8'h7C;
+        10'h0EB: nat_print = 8'h7E;
+        10'h0EC: nat_print = 8'h00;
+        10'h0ED: nat_print = 8'h00;
+        10'h0EE: nat_print = 8'h00;
+        10'h0EF: nat_print = 8'h00;
+        10'h0F0: nat_print = 8'h00;
+        10'h0F1: nat_print = 8'h00;
+        10'h0F2: nat_print = 8'h00;
+        10'h0F3: nat_print = 8'h00;
+        10'h0F4: nat_print = 8'h00;
+        10'h0F5: nat_print = 8'h00;
+        10'h0F6: nat_print = 8'h5D;
+        10'h0F7: nat_print = 8'h00;
+        10'h0F8: nat_print = 8'h00;
+        10'h0F9: nat_print = 8'h00;
+        10'h0FA: nat_print = 8'h00;
+        10'h0FB: nat_print = 8'h00;
+        10'h0FC: nat_print = 8'h00;
+        10'h0FD: nat_print = 8'h00;
+        10'h0FE: nat_print = 8'h00;
+        10'h0FF: nat_print = 8'h00;
+        10'h100: nat_print = 8'h00;
+        10'h101: nat_print = 8'h00;
+        10'h102: nat_print = 8'h00;
+        10'h103: nat_print = 8'h00;
+        10'h104: nat_print = 8'h00;
+        10'h105: nat_print = 8'h00;
+        10'h106: nat_print = 8'h7D;
+        10'h107: nat_print = 8'h00;
+        10'h108: nat_print = 8'h00;
+        10'h109: nat_print = 8'h00;
+        10'h10A: nat_print = 8'h00;
+        10'h10B: nat_print = 8'h00;
+        10'h10C: nat_print = 8'h00;
+        10'h10D: nat_print = 8'h00;
+        10'h10E: nat_print = 8'h00;
+        10'h10F: nat_print = 8'h00;
+        10'h110: nat_print = 8'h00;
+        10'h111: nat_print = 8'h00;
+        10'h112: nat_print = 8'h00;
+        10'h113: nat_print = 8'h00;
+        10'h114: nat_print = 8'h00;
+        10'h115: nat_print = 8'h00;
+        10'h116: nat_print = 8'h7E;
+        10'h117: nat_print = 8'h00;
+        10'h118: nat_print = 8'h00;
+        10'h119: nat_print = 8'h00;
+        10'h11A: nat_print = 8'h00;
+        10'h11B: nat_print = 8'h00;
+        10'h11C: nat_print = 8'h00;
+        10'h11D: nat_print = 8'h00;
+        10'h11E: nat_print = 8'h00;
+        10'h11F: nat_print = 8'h00;
+        10'h120: nat_print = 8'h00;
+        10'h121: nat_print = 8'h00;
+        10'h122: nat_print = 8'h00;
+        10'h123: nat_print = 8'h00;
+        10'h124: nat_print = 8'h00;
+        10'h125: nat_print = 8'h23;
+        10'h126: nat_print = 8'h00;
+        10'h127: nat_print = 8'h23;
+        10'h128: nat_print = 8'h23;
+        10'h129: nat_print = 8'h23;
+        10'h12A: nat_print = 8'h00;
+        10'h12B: nat_print = 8'h00;
+        10'h12C: nat_print = 8'h00;
+        10'h12D: nat_print = 8'h00;
+        10'h12E: nat_print = 8'h00;
+        10'h12F: nat_print = 8'h00;
+        10'h130: nat_print = 8'h00;
+        10'h131: nat_print = 8'h00;
+        10'h132: nat_print = 8'h00;
+        10'h133: nat_print = 8'h00;
+        10'h134: nat_print = 8'h00;
+        10'h135: nat_print = 8'h40;
+        10'h136: nat_print = 8'h00;
+        10'h137: nat_print = 8'h00;
+        10'h138: nat_print = 8'h00;
+        10'h139: nat_print = 8'h40;
+        10'h13A: nat_print = 8'h00;
+        10'h13B: nat_print = 8'h00;
+        10'h13C: nat_print = 8'h00;
+        10'h13D: nat_print = 8'h00;
+        10'h13E: nat_print = 8'h00;
+        10'h13F: nat_print = 8'h00;
+        10'h140: nat_print = 8'h00;
+        10'h141: nat_print = 8'h00;
+        10'h142: nat_print = 8'h00;
+        10'h143: nat_print = 8'h00;
+        10'h144: nat_print = 8'h00;
+        10'h145: nat_print = 8'h5B;
+        10'h146: nat_print = 8'h00;
+        10'h147: nat_print = 8'h00;
+        10'h148: nat_print = 8'h00;
+        10'h149: nat_print = 8'h5B;
+        10'h14A: nat_print = 8'h00;
+        10'h14B: nat_print = 8'h00;
+        10'h14C: nat_print = 8'h00;
+        10'h14D: nat_print = 8'h00;
+        10'h14E: nat_print = 8'h00;
+        10'h14F: nat_print = 8'h00;
+        10'h150: nat_print = 8'h00;
+        10'h151: nat_print = 8'h00;
+        10'h152: nat_print = 8'h00;
+        10'h153: nat_print = 8'h00;
+        10'h154: nat_print = 8'h00;
+        10'h155: nat_print = 8'h5C;
+        10'h156: nat_print = 8'h00;
+        10'h157: nat_print = 8'h00;
+        10'h158: nat_print = 8'h7B;
+        10'h159: nat_print = 8'h5C;
+        10'h15A: nat_print = 8'h00;
+        10'h15B: nat_print = 8'h00;
+        10'h15C: nat_print = 8'h00;
+        10'h15D: nat_print = 8'h00;
+        10'h15E: nat_print = 8'h00;
+        10'h15F: nat_print = 8'h00;
+        10'h160: nat_print = 8'h00;
+        10'h161: nat_print = 8'h00;
+        10'h162: nat_print = 8'h00;
+        10'h163: nat_print = 8'h00;
+        10'h164: nat_print = 8'h00;
+        10'h165: nat_print = 8'h7B;
+        10'h166: nat_print = 8'h00;
+        10'h167: nat_print = 8'h00;
+        10'h168: nat_print = 8'h00;
+        10'h169: nat_print = 8'h7B;
+        10'h16A: nat_print = 8'h00;
+        10'h16B: nat_print = 8'h00;
+        10'h16C: nat_print = 8'h00;
+        10'h16D: nat_print = 8'h00;
+        10'h16E: nat_print = 8'h00;
+        10'h16F: nat_print = 8'h00;
+        10'h170: nat_print = 8'h00;
+        10'h171: nat_print = 8'h00;
+        10'h172: nat_print = 8'h00;
+        10'h173: nat_print = 8'h00;
+        10'h174: nat_print = 8'h00;
+        10'h175: nat_print = 8'h7C;
+        10'h176: nat_print = 8'h00;
+        10'h177: nat_print = 8'h00;
+        10'h178: nat_print = 8'h00;
+        10'h179: nat_print = 8'h7C;
+        10'h17A: nat_print = 8'h00;
+        10'h17B: nat_print = 8'h00;
+        10'h17C: nat_print = 8'h00;
+        10'h17D: nat_print = 8'h00;
+        10'h17E: nat_print = 8'h00;
+        10'h17F: nat_print = 8'h00;
+        10'h180: nat_print = 8'h00;
+        10'h181: nat_print = 8'h00;
+        10'h182: nat_print = 8'h00;
+        10'h183: nat_print = 8'h00;
+        10'h184: nat_print = 8'h00;
+        10'h185: nat_print = 8'h7D;
+        10'h186: nat_print = 8'h00;
+        10'h187: nat_print = 8'h00;
+        10'h188: nat_print = 8'h00;
+        10'h189: nat_print = 8'h7D;
+        10'h18A: nat_print = 8'h00;
+        10'h18B: nat_print = 8'h00;
+        10'h18C: nat_print = 8'h00;
+        10'h18D: nat_print = 8'h00;
+        10'h18E: nat_print = 8'h00;
+        10'h18F: nat_print = 8'h00;
+        10'h190: nat_print = 8'h00;
+        10'h191: nat_print = 8'h00;
+        10'h192: nat_print = 8'h00;
+        10'h193: nat_print = 8'h00;
+        10'h194: nat_print = 8'h00;
+        10'h195: nat_print = 8'h7E;
+        10'h196: nat_print = 8'h00;
+        10'h197: nat_print = 8'h00;
+        10'h198: nat_print = 8'h00;
+        10'h199: nat_print = 8'h7E;
+        10'h19A: nat_print = 8'h00;
+        10'h19B: nat_print = 8'h00;
+        10'h19C: nat_print = 8'h00;
+        10'h19D: nat_print = 8'h00;
+        10'h19E: nat_print = 8'h00;
+        10'h19F: nat_print = 8'h00;
+        10'h1A0: nat_print = 8'h00;
+        10'h1A1: nat_print = 8'h00;
+        10'h1A2: nat_print = 8'h00;
+        10'h1A3: nat_print = 8'h00;
+        10'h1A4: nat_print = 8'h00;
+        10'h1A5: nat_print = 8'h00;
+        10'h1A6: nat_print = 8'h00;
+        10'h1A7: nat_print = 8'h00;
+        10'h1A8: nat_print = 8'h00;
+        10'h1A9: nat_print = 8'h00;
+        10'h1AA: nat_print = 8'h00;
+        10'h1AB: nat_print = 8'h00;
+        10'h1AC: nat_print = 8'h00;
+        10'h1AD: nat_print = 8'h00;
+        10'h1AE: nat_print = 8'h00;
+        10'h1AF: nat_print = 8'h00;
+        10'h1B0: nat_print = 8'h00;
+        10'h1B1: nat_print = 8'h00;
+        10'h1B2: nat_print = 8'h00;
+        10'h1B3: nat_print = 8'h00;
+        10'h1B4: nat_print = 8'h00;
+        10'h1B5: nat_print = 8'h00;
+        10'h1B6: nat_print = 8'h00;
+        10'h1B7: nat_print = 8'h00;
+        10'h1B8: nat_print = 8'h00;
+        10'h1B9: nat_print = 8'h00;
+        10'h1BA: nat_print = 8'h00;
+        10'h1BB: nat_print = 8'h00;
+        10'h1BC: nat_print = 8'h00;
+        10'h1BD: nat_print = 8'h00;
+        10'h1BE: nat_print = 8'h00;
+        10'h1BF: nat_print = 8'h00;
+        10'h1C0: nat_print = 8'h00;
+        10'h1C1: nat_print = 8'h00;
+        10'h1C2: nat_print = 8'h00;
+        10'h1C3: nat_print = 8'h00;
+        10'h1C4: nat_print = 8'h00;
+        10'h1C5: nat_print = 8'h00;
+        10'h1C6: nat_print = 8'h00;
+        10'h1C7: nat_print = 8'h00;
+        10'h1C8: nat_print = 8'h5D;
+        10'h1C9: nat_print = 8'h00;
+        10'h1CA: nat_print = 8'h00;
+        10'h1CB: nat_print = 8'h00;
+        10'h1CC: nat_print = 8'h00;
+        10'h1CD: nat_print = 8'h00;
+        10'h1CE: nat_print = 8'h00;
+        10'h1CF: nat_print = 8'h00;
+        10'h1D0: nat_print = 8'h00;
+        10'h1D1: nat_print = 8'h00;
+        10'h1D2: nat_print = 8'h00;
+        10'h1D3: nat_print = 8'h00;
+        10'h1D4: nat_print = 8'h00;
+        10'h1D5: nat_print = 8'h00;
+        10'h1D6: nat_print = 8'h00;
+        10'h1D7: nat_print = 8'h00;
+        10'h1D8: nat_print = 8'h7D;
+        10'h1D9: nat_print = 8'h00;
+        10'h1DA: nat_print = 8'h00;
+        10'h1DB: nat_print = 8'h00;
+        10'h1DC: nat_print = 8'h00;
+        10'h1DD: nat_print = 8'h00;
+        10'h1DE: nat_print = 8'h00;
+        10'h1DF: nat_print = 8'h00;
+        10'h1E0: nat_print = 8'h00;
+        10'h1E1: nat_print = 8'h00;
+        10'h1E2: nat_print = 8'h00;
+        10'h1E3: nat_print = 8'h00;
+        10'h1E4: nat_print = 8'h00;
+        10'h1E5: nat_print = 8'h00;
+        10'h1E6: nat_print = 8'h00;
+        10'h1E7: nat_print = 8'h00;
+        10'h1E8: nat_print = 8'h00;
+        10'h1E9: nat_print = 8'h00;
+        10'h1EA: nat_print = 8'h00;
+        10'h1EB: nat_print = 8'h00;
+        10'h1EC: nat_print = 8'h00;
+        10'h1ED: nat_print = 8'h00;
+        10'h1EE: nat_print = 8'h00;
+        10'h1EF: nat_print = 8'h00;
+        10'h1F0: nat_print = 8'h00;
+        10'h1F1: nat_print = 8'h00;
+        10'h1F2: nat_print = 8'h00;
+        10'h1F3: nat_print = 8'h00;
+        10'h1F4: nat_print = 8'h00;
+        10'h1F5: nat_print = 8'h00;
+        10'h1F6: nat_print = 8'h00;
+        10'h1F7: nat_print = 8'h00;
+        10'h1F8: nat_print = 8'h5B;
+        10'h1F9: nat_print = 8'h00;
+        10'h1FA: nat_print = 8'h00;
+        10'h1FB: nat_print = 8'h00;
+        10'h1FC: nat_print = 8'h00;
+        10'h1FD: nat_print = 8'h00;
+        10'h1FE: nat_print = 8'h00;
+        10'h1FF: nat_print = 8'h00;
+        10'h200: nat_print = 8'h00;
+        10'h201: nat_print = 8'h00;
+        10'h202: nat_print = 8'h00;
+        10'h203: nat_print = 8'h00;
+        10'h204: nat_print = 8'h00;
+        10'h205: nat_print = 8'h00;
+        10'h206: nat_print = 8'h00;
+        10'h207: nat_print = 8'h00;
+        10'h208: nat_print = 8'h00;
+        10'h209: nat_print = 8'h00;
+        10'h20A: nat_print = 8'h00;
+        10'h20B: nat_print = 8'h00;
+        10'h20C: nat_print = 8'h00;
+        10'h20D: nat_print = 8'h00;
+        10'h20E: nat_print = 8'h00;
+        10'h20F: nat_print = 8'h00;
+        10'h210: nat_print = 8'h00;
+        10'h211: nat_print = 8'h00;
+        10'h212: nat_print = 8'h00;
+        10'h213: nat_print = 8'h00;
+        10'h214: nat_print = 8'h00;
+        10'h215: nat_print = 8'h00;
+        10'h216: nat_print = 8'h00;
+        10'h217: nat_print = 8'h00;
+        10'h218: nat_print = 8'h00;
+        10'h219: nat_print = 8'h00;
+        10'h21A: nat_print = 8'h00;
+        10'h21B: nat_print = 8'h00;
+        10'h21C: nat_print = 8'h00;
+        10'h21D: nat_print = 8'h00;
+        10'h21E: nat_print = 8'h00;
+        10'h21F: nat_print = 8'h00;
+        10'h220: nat_print = 8'h00;
+        10'h221: nat_print = 8'h00;
+        10'h222: nat_print = 8'h00;
+        10'h223: nat_print = 8'h00;
+        10'h224: nat_print = 8'h00;
+        10'h225: nat_print = 8'h00;
+        10'h226: nat_print = 8'h00;
+        10'h227: nat_print = 8'h00;
+        10'h228: nat_print = 8'h00;
+        10'h229: nat_print = 8'h00;
+        10'h22A: nat_print = 8'h00;
+        10'h22B: nat_print = 8'h00;
+        10'h22C: nat_print = 8'h00;
+        10'h22D: nat_print = 8'h00;
+        10'h22E: nat_print = 8'h00;
+        10'h22F: nat_print = 8'h00;
+        10'h230: nat_print = 8'h00;
+        10'h231: nat_print = 8'h00;
+        10'h232: nat_print = 8'h00;
+        10'h233: nat_print = 8'h00;
+        10'h234: nat_print = 8'h00;
+        10'h235: nat_print = 8'h00;
+        10'h236: nat_print = 8'h00;
+        10'h237: nat_print = 8'h00;
+        10'h238: nat_print = 8'h00;
+        10'h239: nat_print = 8'h00;
+        10'h23A: nat_print = 8'h00;
+        10'h23B: nat_print = 8'h00;
+        10'h23C: nat_print = 8'h00;
+        10'h23D: nat_print = 8'h00;
+        10'h23E: nat_print = 8'h00;
+        10'h23F: nat_print = 8'h00;
+        10'h240: nat_print = 8'h00;
+        10'h241: nat_print = 8'h00;
+        10'h242: nat_print = 8'h00;
+        10'h243: nat_print = 8'h00;
+        10'h244: nat_print = 8'h00;
+        10'h245: nat_print = 8'h00;
+        10'h246: nat_print = 8'h00;
+        10'h247: nat_print = 8'h00;
+        10'h248: nat_print = 8'h00;
+        10'h249: nat_print = 8'h00;
+        10'h24A: nat_print = 8'h00;
+        10'h24B: nat_print = 8'h00;
+        10'h24C: nat_print = 8'h00;
+        10'h24D: nat_print = 8'h00;
+        10'h24E: nat_print = 8'h00;
+        10'h24F: nat_print = 8'h00;
+        10'h250: nat_print = 8'h00;
+        10'h251: nat_print = 8'h00;
+        10'h252: nat_print = 8'h00;
+        10'h253: nat_print = 8'h00;
+        10'h254: nat_print = 8'h00;
+        10'h255: nat_print = 8'h00;
+        10'h256: nat_print = 8'h00;
+        10'h257: nat_print = 8'h00;
+        10'h258: nat_print = 8'h00;
+        10'h259: nat_print = 8'h00;
+        10'h25A: nat_print = 8'h00;
+        10'h25B: nat_print = 8'h00;
+        10'h25C: nat_print = 8'h00;
+        10'h25D: nat_print = 8'h00;
+        10'h25E: nat_print = 8'h00;
+        10'h25F: nat_print = 8'h00;
+        10'h260: nat_print = 8'h00;
+        10'h261: nat_print = 8'h00;
+        10'h262: nat_print = 8'h00;
+        10'h263: nat_print = 8'h00;
+        10'h264: nat_print = 8'h00;
+        10'h265: nat_print = 8'h00;
+        10'h266: nat_print = 8'h00;
+        10'h267: nat_print = 8'h00;
+        10'h268: nat_print = 8'h00;
+        10'h269: nat_print = 8'h00;
+        10'h26A: nat_print = 8'h00;
+        10'h26B: nat_print = 8'h00;
+        10'h26C: nat_print = 8'h00;
+        10'h26D: nat_print = 8'h00;
+        10'h26E: nat_print = 8'h00;
+        10'h26F: nat_print = 8'h00;
+        10'h270: nat_print = 8'h00;
+        10'h271: nat_print = 8'h00;
+        10'h272: nat_print = 8'h00;
+        10'h273: nat_print = 8'h00;
+        10'h274: nat_print = 8'h00;
+        10'h275: nat_print = 8'h00;
+        10'h276: nat_print = 8'h00;
+        10'h277: nat_print = 8'h00;
+        10'h278: nat_print = 8'h00;
+        10'h279: nat_print = 8'h00;
+        10'h27A: nat_print = 8'h00;
+        10'h27B: nat_print = 8'h00;
+        10'h27C: nat_print = 8'h00;
+        10'h27D: nat_print = 8'h00;
+        10'h27E: nat_print = 8'h00;
+        10'h27F: nat_print = 8'h00;
+        10'h280: nat_print = 8'h00;
+        10'h281: nat_print = 8'h00;
+        10'h282: nat_print = 8'h00;
+        10'h283: nat_print = 8'h00;
+        10'h284: nat_print = 8'h00;
+        10'h285: nat_print = 8'h00;
+        10'h286: nat_print = 8'h00;
+        10'h287: nat_print = 8'h00;
+        10'h288: nat_print = 8'h00;
+        10'h289: nat_print = 8'h00;
+        10'h28A: nat_print = 8'h00;
+        10'h28B: nat_print = 8'h00;
+        10'h28C: nat_print = 8'h00;
+        10'h28D: nat_print = 8'h00;
+        10'h28E: nat_print = 8'h00;
+        10'h28F: nat_print = 8'h00;
+        10'h290: nat_print = 8'h00;
+        10'h291: nat_print = 8'h00;
+        10'h292: nat_print = 8'h00;
+        10'h293: nat_print = 8'h00;
+        10'h294: nat_print = 8'h00;
+        10'h295: nat_print = 8'h00;
+        10'h296: nat_print = 8'h00;
+        10'h297: nat_print = 8'h00;
+        10'h298: nat_print = 8'h00;
+        10'h299: nat_print = 8'h00;
+        10'h29A: nat_print = 8'h00;
+        10'h29B: nat_print = 8'h00;
+        10'h29C: nat_print = 8'h00;
+        10'h29D: nat_print = 8'h00;
+        10'h29E: nat_print = 8'h00;
+        10'h29F: nat_print = 8'h00;
+        10'h2A0: nat_print = 8'h00;
+        10'h2A1: nat_print = 8'h00;
+        10'h2A2: nat_print = 8'h00;
+        10'h2A3: nat_print = 8'h00;
+        10'h2A4: nat_print = 8'h00;
+        10'h2A5: nat_print = 8'h00;
+        10'h2A6: nat_print = 8'h00;
+        10'h2A7: nat_print = 8'h00;
+        10'h2A8: nat_print = 8'h00;
+        10'h2A9: nat_print = 8'h00;
+        10'h2AA: nat_print = 8'h00;
+        10'h2AB: nat_print = 8'h00;
+        10'h2AC: nat_print = 8'h00;
+        10'h2AD: nat_print = 8'h00;
+        10'h2AE: nat_print = 8'h00;
+        10'h2AF: nat_print = 8'h00;
+        10'h2B0: nat_print = 8'h24;
+        10'h2B1: nat_print = 8'h24;
+        10'h2B2: nat_print = 8'h24;
+        10'h2B3: nat_print = 8'h24;
+        10'h2B4: nat_print = 8'h24;
+        10'h2B5: nat_print = 8'h24;
+        10'h2B6: nat_print = 8'h24;
+        10'h2B7: nat_print = 8'h24;
+        10'h2B8: nat_print = 8'h24;
+        10'h2B9: nat_print = 8'h24;
+        10'h2BA: nat_print = 8'h24;
+        10'h2BB: nat_print = 8'h24;
+        10'h2BC: nat_print = 8'h00;
+        10'h2BD: nat_print = 8'h00;
+        10'h2BE: nat_print = 8'h00;
+        10'h2BF: nat_print = 8'h00;
+        10'h2C0: nat_print = 8'h00;
+        10'h2C1: nat_print = 8'h00;
+        10'h2C2: nat_print = 8'h00;
+        10'h2C3: nat_print = 8'h00;
+        10'h2C4: nat_print = 8'h00;
+        10'h2C5: nat_print = 8'h00;
+        10'h2C6: nat_print = 8'h00;
+        10'h2C7: nat_print = 8'h00;
+        10'h2C8: nat_print = 8'h00;
+        10'h2C9: nat_print = 8'h00;
+        10'h2CA: nat_print = 8'h00;
+        10'h2CB: nat_print = 8'h00;
+        10'h2CC: nat_print = 8'h00;
+        10'h2CD: nat_print = 8'h00;
+        10'h2CE: nat_print = 8'h00;
+        10'h2CF: nat_print = 8'h00;
+        10'h2D0: nat_print = 8'h00;
+        10'h2D1: nat_print = 8'h00;
+        10'h2D2: nat_print = 8'h00;
+        10'h2D3: nat_print = 8'h00;
+        10'h2D4: nat_print = 8'h5B;
+        10'h2D5: nat_print = 8'h00;
+        10'h2D6: nat_print = 8'h00;
+        10'h2D7: nat_print = 8'h5B;
+        10'h2D8: nat_print = 8'h00;
+        10'h2D9: nat_print = 8'h00;
+        10'h2DA: nat_print = 8'h00;
+        10'h2DB: nat_print = 8'h00;
+        10'h2DC: nat_print = 8'h00;
+        10'h2DD: nat_print = 8'h00;
+        10'h2DE: nat_print = 8'h00;
+        10'h2DF: nat_print = 8'h00;
+        10'h2E0: nat_print = 8'h00;
+        10'h2E1: nat_print = 8'h00;
+        10'h2E2: nat_print = 8'h00;
+        10'h2E3: nat_print = 8'h00;
+        10'h2E4: nat_print = 8'h5C;
+        10'h2E5: nat_print = 8'h00;
+        10'h2E6: nat_print = 8'h00;
+        10'h2E7: nat_print = 8'h5C;
+        10'h2E8: nat_print = 8'h00;
+        10'h2E9: nat_print = 8'h00;
+        10'h2EA: nat_print = 8'h00;
+        10'h2EB: nat_print = 8'h00;
+        10'h2EC: nat_print = 8'h00;
+        10'h2ED: nat_print = 8'h00;
+        10'h2EE: nat_print = 8'h00;
+        10'h2EF: nat_print = 8'h00;
+        10'h2F0: nat_print = 8'h00;
+        10'h2F1: nat_print = 8'h00;
+        10'h2F2: nat_print = 8'h00;
+        10'h2F3: nat_print = 8'h00;
+        10'h2F4: nat_print = 8'h5D;
+        10'h2F5: nat_print = 8'h00;
+        10'h2F6: nat_print = 8'h00;
+        10'h2F7: nat_print = 8'h5D;
+        10'h2F8: nat_print = 8'h00;
+        10'h2F9: nat_print = 8'h00;
+        10'h2FA: nat_print = 8'h00;
+        10'h2FB: nat_print = 8'h00;
+        10'h2FC: nat_print = 8'h00;
+        10'h2FD: nat_print = 8'h00;
+        10'h2FE: nat_print = 8'h00;
+        10'h2FF: nat_print = 8'h00;
+        10'h300: nat_print = 8'h00;
+        10'h301: nat_print = 8'h00;
+        10'h302: nat_print = 8'h00;
+        10'h303: nat_print = 8'h00;
+        10'h304: nat_print = 8'h7B;
+        10'h305: nat_print = 8'h00;
+        10'h306: nat_print = 8'h00;
+        10'h307: nat_print = 8'h7B;
+        10'h308: nat_print = 8'h00;
+        10'h309: nat_print = 8'h00;
+        10'h30A: nat_print = 8'h00;
+        10'h30B: nat_print = 8'h00;
+        10'h30C: nat_print = 8'h00;
+        10'h30D: nat_print = 8'h00;
+        10'h30E: nat_print = 8'h00;
+        10'h30F: nat_print = 8'h00;
+        10'h310: nat_print = 8'h00;
+        10'h311: nat_print = 8'h00;
+        10'h312: nat_print = 8'h00;
+        10'h313: nat_print = 8'h00;
+        10'h314: nat_print = 8'h7C;
+        10'h315: nat_print = 8'h00;
+        10'h316: nat_print = 8'h00;
+        10'h317: nat_print = 8'h7C;
+        10'h318: nat_print = 8'h00;
+        10'h319: nat_print = 8'h00;
+        10'h31A: nat_print = 8'h00;
+        10'h31B: nat_print = 8'h00;
+        10'h31C: nat_print = 8'h00;
+        10'h31D: nat_print = 8'h00;
+        10'h31E: nat_print = 8'h00;
+        10'h31F: nat_print = 8'h00;
+        10'h320: nat_print = 8'h00;
+        10'h321: nat_print = 8'h00;
+        10'h322: nat_print = 8'h00;
+        10'h323: nat_print = 8'h00;
+        10'h324: nat_print = 8'h7D;
+        10'h325: nat_print = 8'h00;
+        10'h326: nat_print = 8'h00;
+        10'h327: nat_print = 8'h7D;
+        10'h328: nat_print = 8'h00;
+        10'h329: nat_print = 8'h00;
+        10'h32A: nat_print = 8'h00;
+        10'h32B: nat_print = 8'h00;
+        10'h32C: nat_print = 8'h00;
+        10'h32D: nat_print = 8'h00;
+        10'h32E: nat_print = 8'h00;
+        10'h32F: nat_print = 8'h00;
+        10'h330: nat_print = 8'h25;
+        10'h331: nat_print = 8'h25;
+        10'h332: nat_print = 8'h25;
+        10'h333: nat_print = 8'h25;
+        10'h334: nat_print = 8'h25;
+        10'h335: nat_print = 8'h25;
+        10'h336: nat_print = 8'h25;
+        10'h337: nat_print = 8'h25;
+        10'h338: nat_print = 8'h25;
+        10'h339: nat_print = 8'h25;
+        10'h33A: nat_print = 8'h25;
+        10'h33B: nat_print = 8'h25;
+        10'h33C: nat_print = 8'h00;
+        10'h33D: nat_print = 8'h00;
+        10'h33E: nat_print = 8'h00;
+        10'h33F: nat_print = 8'h00;
+        10'h340: nat_print = 8'h26;
+        10'h341: nat_print = 8'h26;
+        10'h342: nat_print = 8'h26;
+        10'h343: nat_print = 8'h26;
+        10'h344: nat_print = 8'h26;
+        10'h345: nat_print = 8'h26;
+        10'h346: nat_print = 8'h26;
+        10'h347: nat_print = 8'h26;
+        10'h348: nat_print = 8'h26;
+        10'h349: nat_print = 8'h26;
+        10'h34A: nat_print = 8'h26;
+        10'h34B: nat_print = 8'h26;
+        10'h34C: nat_print = 8'h00;
+        10'h34D: nat_print = 8'h00;
+        10'h34E: nat_print = 8'h00;
+        10'h34F: nat_print = 8'h00;
+        10'h350: nat_print = 8'h27;
+        10'h351: nat_print = 8'h27;
+        10'h352: nat_print = 8'h27;
+        10'h353: nat_print = 8'h27;
+        10'h354: nat_print = 8'h27;
+        10'h355: nat_print = 8'h27;
+        10'h356: nat_print = 8'h27;
+        10'h357: nat_print = 8'h27;
+        10'h358: nat_print = 8'h27;
+        10'h359: nat_print = 8'h27;
+        10'h35A: nat_print = 8'h27;
+        10'h35B: nat_print = 8'h27;
+        10'h35C: nat_print = 8'h00;
+        10'h35D: nat_print = 8'h00;
+        10'h35E: nat_print = 8'h00;
+        10'h35F: nat_print = 8'h00;
+        10'h360: nat_print = 8'h5E;
+        10'h361: nat_print = 8'h5E;
+        10'h362: nat_print = 8'h5E;
+        10'h363: nat_print = 8'h5E;
+        10'h364: nat_print = 8'h5E;
+        10'h365: nat_print = 8'h5E;
+        10'h366: nat_print = 8'h5E;
+        10'h367: nat_print = 8'h5E;
+        10'h368: nat_print = 8'h5E;
+        10'h369: nat_print = 8'h5E;
+        10'h36A: nat_print = 8'h5E;
+        10'h36B: nat_print = 8'h00;
+        10'h36C: nat_print = 8'h00;
+        10'h36D: nat_print = 8'h00;
+        10'h36E: nat_print = 8'h00;
+        10'h36F: nat_print = 8'h00;
+        10'h370: nat_print = 8'h5F;
+        10'h371: nat_print = 8'h5F;
+        10'h372: nat_print = 8'h5F;
+        10'h373: nat_print = 8'h5F;
+        10'h374: nat_print = 8'h5F;
+        10'h375: nat_print = 8'h5F;
+        10'h376: nat_print = 8'h5F;
+        10'h377: nat_print = 8'h5F;
+        10'h378: nat_print = 8'h5F;
+        10'h379: nat_print = 8'h5F;
+        10'h37A: nat_print = 8'h5F;
+        10'h37B: nat_print = 8'h5F;
+        10'h37C: nat_print = 8'h00;
+        10'h37D: nat_print = 8'h00;
+        10'h37E: nat_print = 8'h00;
+        10'h37F: nat_print = 8'h00;
+        10'h380: nat_print = 8'h00;
+        10'h381: nat_print = 8'h00;
+        10'h382: nat_print = 8'h00;
+        10'h383: nat_print = 8'h00;
+        10'h384: nat_print = 8'h00;
+        10'h385: nat_print = 8'h00;
+        10'h386: nat_print = 8'h00;
+        10'h387: nat_print = 8'h00;
+        10'h388: nat_print = 8'h7C;
+        10'h389: nat_print = 8'h00;
+        10'h38A: nat_print = 8'h00;
+        10'h38B: nat_print = 8'h00;
+        10'h38C: nat_print = 8'h00;
+        10'h38D: nat_print = 8'h00;
+        10'h38E: nat_print = 8'h00;
+        10'h38F: nat_print = 8'h00;
+        10'h390: nat_print = 8'h00;
+        10'h391: nat_print = 8'h00;
+        10'h392: nat_print = 8'h00;
+        10'h393: nat_print = 8'h00;
+        10'h394: nat_print = 8'h00;
+        10'h395: nat_print = 8'h00;
+        10'h396: nat_print = 8'h00;
+        10'h397: nat_print = 8'h00;
+        10'h398: nat_print = 8'h5C;
+        10'h399: nat_print = 8'h00;
+        10'h39A: nat_print = 8'h00;
+        10'h39B: nat_print = 8'h00;
+        10'h39C: nat_print = 8'h00;
+        10'h39D: nat_print = 8'h00;
+        10'h39E: nat_print = 8'h00;
+        10'h39F: nat_print = 8'h00;
+        10'h3A0: nat_print = 8'h00;
+        10'h3A1: nat_print = 8'h00;
+        10'h3A2: nat_print = 8'h00;
+        10'h3A3: nat_print = 8'h7E;
+        10'h3A4: nat_print = 8'h00;
+        10'h3A5: nat_print = 8'h00;
+        10'h3A6: nat_print = 8'h00;
+        10'h3A7: nat_print = 8'h00;
+        10'h3A8: nat_print = 8'h00;
+        10'h3A9: nat_print = 8'h00;
+        10'h3AA: nat_print = 8'h00;
+        10'h3AB: nat_print = 8'h00;
+        10'h3AC: nat_print = 8'h00;
+        10'h3AD: nat_print = 8'h00;
+        10'h3AE: nat_print = 8'h00;
+        10'h3AF: nat_print = 8'h00;
+        10'h3B0: nat_print = 8'h00;
+        10'h3B1: nat_print = 8'h00;
+        10'h3B2: nat_print = 8'h00;
+        10'h3B3: nat_print = 8'h00;
+        10'h3B4: nat_print = 8'h00;
+        10'h3B5: nat_print = 8'h00;
+        10'h3B6: nat_print = 8'h00;
+        10'h3B7: nat_print = 8'h00;
+        10'h3B8: nat_print = 8'h7E;
+        10'h3B9: nat_print = 8'h00;
+        10'h3BA: nat_print = 8'h00;
+        10'h3BB: nat_print = 8'h7C;
+        10'h3BC: nat_print = 8'h00;
+        10'h3BD: nat_print = 8'h00;
+        10'h3BE: nat_print = 8'h00;
+        10'h3BF: nat_print = 8'h00;
+        10'h3C0: nat_print = 8'h00;
+        10'h3C1: nat_print = 8'h00;
+        10'h3C2: nat_print = 8'h00;
+        10'h3C3: nat_print = 8'h00;
+        10'h3C4: nat_print = 8'h00;
+        10'h3C5: nat_print = 8'h00;
+        10'h3C6: nat_print = 8'h00;
+        10'h3C7: nat_print = 8'h00;
+        10'h3C8: nat_print = 8'h00;
+        10'h3C9: nat_print = 8'h00;
+        10'h3CA: nat_print = 8'h00;
+        10'h3CB: nat_print = 8'h40;
+        10'h3CC: nat_print = 8'h00;
+        10'h3CD: nat_print = 8'h00;
+        10'h3CE: nat_print = 8'h00;
+        10'h3CF: nat_print = 8'h00;
+        10'h3D0: nat_print = 8'h00;
+        10'h3D1: nat_print = 8'h00;
+        10'h3D2: nat_print = 8'h00;
+        10'h3D3: nat_print = 8'h00;
+        10'h3D4: nat_print = 8'h00;
+        10'h3D5: nat_print = 8'h00;
+        10'h3D6: nat_print = 8'h00;
+        10'h3D7: nat_print = 8'h00;
+        10'h3D8: nat_print = 8'h00;
+        10'h3D9: nat_print = 8'h00;
+        10'h3DA: nat_print = 8'h00;
+        10'h3DB: nat_print = 8'h5B;
+        10'h3DC: nat_print = 8'h00;
+        10'h3DD: nat_print = 8'h00;
+        10'h3DE: nat_print = 8'h00;
+        10'h3DF: nat_print = 8'h00;
+        10'h3E0: nat_print = 8'h00;
+        10'h3E1: nat_print = 8'h00;
+        10'h3E2: nat_print = 8'h00;
+        10'h3E3: nat_print = 8'h00;
+        10'h3E4: nat_print = 8'h00;
+        10'h3E5: nat_print = 8'h00;
+        10'h3E6: nat_print = 8'h00;
+        10'h3E7: nat_print = 8'h00;
+        10'h3E8: nat_print = 8'h00;
+        10'h3E9: nat_print = 8'h00;
+        10'h3EA: nat_print = 8'h00;
+        10'h3EB: nat_print = 8'h60;
+        10'h3EC: nat_print = 8'h00;
+        10'h3ED: nat_print = 8'h00;
+        10'h3EE: nat_print = 8'h00;
+        10'h3EF: nat_print = 8'h00;
+        10'h3F0: nat_print = 8'h00;
+        10'h3F1: nat_print = 8'h00;
+        10'h3F2: nat_print = 8'h00;
+        10'h3F3: nat_print = 8'h00;
+        10'h3F4: nat_print = 8'h00;
+        10'h3F5: nat_print = 8'h00;
+        10'h3F6: nat_print = 8'h00;
+        10'h3F7: nat_print = 8'h00;
+        10'h3F8: nat_print = 8'h00;
+        10'h3F9: nat_print = 8'h00;
+        10'h3FA: nat_print = 8'h00;
+        10'h3FB: nat_print = 8'h7B;
+        10'h3FC: nat_print = 8'h00;
+        10'h3FD: nat_print = 8'h00;
+        10'h3FE: nat_print = 8'h00;
+        10'h3FF: nat_print = 8'h00;
+        default: nat_print = 8'h00;
+      endcase
+    end
+  endfunction
+  // ---- END GENERATED by font/tdv2200_national_from_rom.py ----
+
+  //! U32 99E6: the byte the printer gets for a code stored with attribute
+  //! block 1. 76 is a backslash in set 11 (5821 = 0B), else a space; codes
+  //! 40 and up are a space; the rest go through the print table.
+  function automatic [7:0] nat_back;
+    input [7:0] code;
+    input [3:0] col;
+    begin
+      if (code == 8'h76)       nat_back = (col == 4'hB) ? 8'h5C : 8'h20;
+      else if (code >= 8'h40)  nat_back = 8'h20;
+      else                     nat_back = nat_print(code[5:0], col);
+    end
+  endfunction
+
+  //! The attribute an attribute mark gives (U93 25F2-265A), for a 7-bit
+  //! byte 20-7E: 20-2F 02, 30-3F 08, 40-4F 01, 50-5F 04, 60-6F 0F, 70-7E 00.
+  function automatic [3:0] mark_attr;
+    input [7:0] v;
+    begin
+      mark_attr = (v < 8'h30) ? 4'h2
+                : (v < 8'h40) ? 4'h8
+                : (v < 8'h50) ? 4'h1
+                : (v < 8'h60) ? 4'h4
+                : (v < 8'h70) ? 4'hF : 4'h0;
+    end
+  endfunction
 
   //! The next tab stop after column `col` (from 0), else the last column:
   //! 9 S U32 9E99 (HT) walks the table from the column after the cursor and
@@ -483,6 +2032,7 @@ module terminal_ctrl_tdv #(
   task automatic scroll_up;
     begin
       top_row <= (top_row == ROWS - 1) ? 8'd0 : (top_row + 8'd1);
+      walk_reset;  // U32 955B -> 9594
       start_clear(ROWS[7:0] - 8'd1, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
     end
   endtask
@@ -490,6 +2040,7 @@ module terminal_ctrl_tdv #(
   task automatic scroll_down;
     begin
       top_row <= (top_row == 8'd0) ? (ROWS[7:0] - 8'd1) : (top_row - 8'd1);
+      walk_reset;  // U32 9594 after ETB
       start_clear(8'd0, 8'd0, 8'd0, COLS[7:0] - 8'd1);
     end
   endtask
@@ -518,53 +2069,140 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
+  //! A printed character (U32 94AB): through the national table, stored,
+  //! the cursor stepped.
   task automatic put_char;
     input [7:0] ch;
     begin
-      put_cell(ch, 1'b0);
+      put_cell(ch, 1'b1);
     end
   endtask
 
-  //! put_char with the upper attribute value 40 as a choice: the 9 S,
-  //! Extended Control Off, stores ESC [ as character 02 with attribute 40,
-  //! ESC ^ as 36/40, ESC \ as 03/40 and ESC # as 00/40 (MEASURED, RetroCore
-  //! tdv2200-9s-hardware-facts.md, 2026-12-06).
-  //!
-  //! THE CELL (since 07-DEC-2026) is the 9 S's own two bytes,
-  //! {attribute[7:0], character[7:0]}, as the real terminal stores them
-  //! (spec host-sequences.json; the 9 S attribute RAM is 8 bits wide, facts
-  //! file). text_screen.v draws the character from U63 (bit 7 = character
-  //! set 2) and the attribute's low four bits through the U55 PROM.
+  //! The cursor step after a stored character (U32 94C8). No wrap: in the
+  //! last column the cursor stays, and the next character overwrites it.
+  //! MEASURED on the 9 S firmware, factory set-up (End of Line Wrap =
+  //! Stop). On a double-width line (s_dbl) the cursor steps two cells
+  //! while it is at column 77 or less (1-based, 94D6: 4D < column is the
+  //! end), so it stops on column 79, the last double-width place.
+  task automatic step_cursor;
+    begin
+      if (s_dbl) begin
+        if (cursor_col <= 8'd76) cursor_col <= cursor_col + 8'd2;
+      end else if (cursor_col != COLS - 1) begin
+        cursor_col <= cursor_col + 8'd1;
+      end
+    end
+  endtask
+
+  //! THE CELL is the 9 S's own two bytes, {attribute[7:0], character[7:0]},
+  //! as the real terminal stores them (spec host-sequences.json; the 9 S
+  //! attribute RAM is 8 bits wide, facts file). text_screen.v draws the
+  //! character from U63 (bit 7 = character set 2, attribute bits 7-6 = the
+  //! U63 block) and the attribute's low four bits through the U55 PROM.
   task automatic put_cell;
     input [7:0] ch;
-    input       upper40;
+    input       use_nat;  //! a plain printed byte: through the national table
     reg   [7:0] code;
     reg   [7:0] attr;
+    reg   [3:0] low;
     begin
       ram_we    <= 1'b1;
       ram_waddr <= cell_addr(stored_row(top_row, cursor_row), cursor_col);
+      // The attribute latch: the SGR value, or 0E on a double-width line
+      // (U32 95DB sets it to 0E; 581C keeps the SGR value for later).
+      low = s_pv_on ? 4'h0 : s_dbl ? 4'hE : s_attr;
       // The character code:
       //   - SS2 (ESC N): character set 2 = bit 7 set, for exactly THIS
       //     character (spec B-esc-4E: ESC N a stores E1/00);
-      //   - ESC A .. ESC L: the top two bits replaced (s_lset_code);
-      //   - otherwise the character as received (ESC 6 does not change it:
+      //   - ESC O: moved by 50h (see s_ss3_armed);
+      //   - ESC A .. ESC L: the top two bits replaced (s_lset_code), the
+      //     attribute's bits 7-6 from the letter (s_lset_attr);
+      //   - a plain printed byte in 23-27, 40, 5B-60, 7B-7E: the national
+      //     store table (U93 2B2C, row = the byte, column = 5821), stored
+      //     with attribute 40 (0181 with A = 1, U32 94B3-94BF) - Norwegian
+      //     DB / 5B is 02/40, the AE of U63 block 1 (spec B-high-DB);
+      //   - otherwise the byte as received (ESC 6 does not change it:
       //     spec B-esc-36, ESC 6 a stores plain 61/00).
-      code = s_ss2_armed  ? ((ch == 8'h20) ? ch : (ch | 8'h80))   // U93 28C3: 20 stays 20
-           : s_ss3_armed  ? ((ch == 8'h20) ? ch : (ch < 8'h50) ? (ch + 8'h50) : (ch - 8'h50))
-           : s_lset_armed ? (ch - 8'h20 + {s_lset_code, 6'b0})
-           : ch;
-      // The attribute: the SGR code in bits 3-0; bits 7-6 from ESC A .. L;
-      // 40 for the Extended Control Off ESC pairs.
-      attr = {(s_lset_armed ? s_lset_attr : 2'b00), 2'b00, s_attr}
-           | (upper40 ? 8'h40 : 8'h00);
+      // SS2, ESC O and ESC A-L store through U32 94C5, past the national
+      // table (U93 28CE, 28F2, 2A1F).
+      if (s_ss2_armed) begin
+        code = (ch == 8'h20) ? ch : (ch | 8'h80);   // U93 28C3: 20 stays 20
+        attr = {4'h0, low};
+      end else if (s_ss3_armed) begin
+        code = (ch == 8'h20) ? ch : (ch < 8'h50) ? (ch + 8'h50) : (ch - 8'h50);
+        attr = {4'h0, low};
+      end else if (s_lset_armed) begin
+        code = ch - 8'h20 + {s_lset_code, 6'b0};
+        attr = {s_lset_attr, 2'b00, low};
+      end else if (use_nat && is_nat(ch)) begin
+        code = nat_store(nat_row(ch), s_nat);
+        attr = {4'h4, low};
+      end else begin
+        code = ch;
+        attr = {4'h0, low};
+      end
       ram_wdata    <= {attr, code};
       s_ss2_armed  <= 1'b0;
       s_ss3_armed  <= 1'b0;
       s_lset_armed <= 1'b0;
-      // No wrap: in the last column the cursor stays, and the next character
-      // overwrites column 79. MEASURED on the 9 S firmware, factory set-up
-      // (End of Line Wrap = Stop), 2026-12-06.
-      if (cursor_col != COLS - 1) cursor_col <= cursor_col + 8'd1;
+      step_cursor;
+    end
+  endtask
+
+  //! An attribute mark (U93 2601-2629): the cell gets character 10 + the
+  //! attribute and attribute 0F (00A9 then 009D), the cursor steps as for a
+  //! character (94C8). If the mark is before the place the attribute walk
+  //! has reached, the walk starts again at the mark (U93 260D-2622).
+  task automatic put_mark;
+    input [3:0] a;
+    begin
+      ram_we    <= 1'b1;
+      ram_waddr <= cell_addr(stored_row(top_row, cursor_row), cursor_col);
+      ram_wdata <= {8'h0F, 4'h1, a};
+      if (cursor_row < s_wk_row ||
+          (cursor_row == s_wk_row && cursor_col < s_wk_col)) begin
+        s_wk_row <= cursor_row;
+        s_wk_col <= cursor_col;
+        s_wk_c   <= {2'b00, a};
+        s_wk_ph  <= 1'b0;
+      end
+      step_cursor;
+    end
+  endtask
+
+  //! U32 9594: the attribute walk starts again at row 1 column 1 with
+  //! attribute 0 (after EM, ETB, FF, a scroll from LF, and a change of
+  //! Graphic Rendition).
+  task automatic walk_reset;
+    begin
+      s_wk_row <= 8'd0;
+      s_wk_col <= 8'd0;
+      s_wk_c   <= 6'd0;
+      s_wk_ph  <= 1'b0;
+    end
+  endtask
+
+  //! U93 2442 on a double-width line: an absolute move takes column
+  //! 2 x (column, at most 40) - 1, 1-based (2459-246C). From 0: 2 x min(c, 39).
+  function automatic [7:0] dbl_col;
+    input       dbl;
+    input [7:0] c;
+    begin
+      dbl_col = !dbl ? c : (c > 8'd39) ? 8'd78 : {c[6:0], 1'b0};
+    end
+  endfunction
+
+  //! Queue bytes for ST_OUTQ (up to 8) and go there.
+  task automatic out_start;
+    input [1:0] dst;
+    input [3:0] n;
+    input [3:0] ret;
+    begin
+      s_oq_ret <= ret;
+      s_oq_dst <= dst;
+      s_oq_n   <= n;
+      s_oq_i   <= 4'd0;
+      s_state  <= ST_OUTQ;
     end
   endtask
 
@@ -583,6 +2221,7 @@ module terminal_ctrl_tdv #(
       s_ss2_armed  <= 1'b0;
       s_ss3_armed  <= 1'b0;
       s_pending    <= 1'b0;
+      s_dbl        <= 1'b0;
       leds         <= 4'b0000;
       p_state      <= P_GROUND;
     end
@@ -611,6 +2250,10 @@ module terminal_ctrl_tdv #(
     reg [7:0] k;     // rows from the cursor row to the bottom
     reg [8:0] lin;   // ECH: the last erased cell, as columns past the cursor's line start
     reg [7:0] erow, ecol;
+    reg [1:0] g;     // CSI h / l: Graphic Rendition after the parameters
+    reg       e;     // CSI h / l: Extended Control after the parameters
+    reg [7:0] rr, cc;  // CSI 6 n: the cursor, counted from 1
+    integer   i;
     begin
       n = par_or(s_par[0], 8'd1);
       m = COLS[7:0] - cursor_col;
@@ -722,66 +2365,70 @@ module terminal_ctrl_tdv #(
           endcase
         end
 
-        default: ;  // every h/l mode, every ND-private final: swallowed
+        // h (3AC3) and l (3B30): each parameter is looked up in the table
+        // at U32 91BA. 62 is Graphic Rendition (5F24, limit 3) and 66 is
+        // Extended Control (5F22, limit 2): h adds one unless that reaches
+        // the limit, l sets 0. Afterwards Extended Control Off and SGR
+        // together become Attr. (3B0A), and a change of Graphic Rendition
+        // restarts the attribute walk (9594; 0109, 00A6 and 23F1, called
+        // there too, have not been read). PED starts with CSI 62;62 h:
+        // Attr. -> 1 -> SGR. The other fields of the table are not
+        // modelled: their parameters do nothing here.
+        "h", "l": begin
+          g = s_gr;
+          e = s_ext;
+          for (i = 0; i < 4; i = i + 1) begin
+            if (i < s_npar) begin
+              if (s_par[i] == 8'd62)
+                g = (fin == "l") ? 2'd0 : (g == 2'd2) ? 2'd2 : (g + 2'd1);
+              if (s_par[i] == 8'd66)
+                e = (fin == "h");
+            end
+          end
+          if (!e && g == 2'd2) g = 2'd0;
+          s_ext <= e;
+          s_gr  <= g;
+          if (g != s_gr) walk_reset;
+        end
+
+        // n (3A77): 6 n sends the cursor place, ESC [ rr ; cc R, both
+        // counted from 1 and two digits each, through 842A. On a
+        // double-width line the column is (column + 1) / 2. Any other
+        // parameter does nothing.
+        "n": if (s_npar != 3'd0 && s_par[0] == 8'd6) begin
+          rr = cursor_row + 8'd1;
+          cc = s_dbl ? ((cursor_col + 8'd2) >> 1) : (cursor_col + 8'd1);
+          s_oq[0] <= 8'h1B;
+          s_oq[1] <= "[";
+          s_oq[2] <= "0" + rr / 8'd10;
+          s_oq[3] <= "0" + rr % 8'd10;
+          s_oq[4] <= ";";
+          s_oq[5] <= "0" + cc / 8'd10;
+          s_oq[6] <= "0" + cc % 8'd10;
+          s_oq[7] <= "R";
+          out_start(D_REPLY, 4'd8, ST_RUN);
+        end
+
+        // i (3BAC): no parameter or 0 copies the screen to the printer
+        // (U32 9923, ST_PS); 5 sends the host bytes to the printer until
+        // ESC [ 4 i (P_PRN). Any other parameter does nothing.
+        // GUESS, NOT VALIDATED: that 5F28 (a set-up field; 3BAC does
+        // nothing when it is 2) is not 2 here.
+        "i": begin
+          if (s_par[0] == 8'd0) begin
+            s_ps_st <= 3'd0;
+            s_state <= ST_PS;
+          end else if (s_par[0] == 8'd5) begin
+            s_prn_k <= 2'd0;
+            p_state <= P_PRN;
+          end
+        end
+
+        default: ;  // every ND-private final: swallowed
 
       endcase
     end
   endtask
-
-  //--------------------------------------------------------------------------
-  // ESC with Extended Control Mode Off - which second byte is stored as one
-  // cell, and which is printed with the ESC dropped. See the P_ESC case.
-  //--------------------------------------------------------------------------
-  // Functions of the byte, called inside the sequencer on byte_data itself
-  // (as every other parser decision is), not continuous wires.
-  //! Extended Control Mode Off: the ESC pairs the 9 S stores as ONE cell
-  //! with attribute 40, and the character code it stores (spec
-  //! host-sequences.json, every A-esc-XX case, measured on the firmware).
-  function automatic esc_off_stored;
-    input [7:0] b;
-    begin
-      case (b)
-        "#", "$", "%", "&", 8'h27, "@", "[", 8'h5C, "]", "^", "_", 8'h60,
-        "{", "|", "}", "~": esc_off_stored = 1'b1;
-        default:            esc_off_stored = 1'b0;
-      endcase
-    end
-  endfunction
-
-  function automatic [7:0] esc_off_code;
-    input [7:0] b;
-    begin
-      case (b)
-        "$":     esc_off_code = 8'h2B;
-        "%":     esc_off_code = 8'h33;
-        "&":     esc_off_code = 8'h34;
-        8'h27:   esc_off_code = 8'h35;  // '
-        "@":     esc_off_code = 8'h01;
-        "[":     esc_off_code = 8'h02;
-        8'h5C:   esc_off_code = 8'h03;  // backslash (8'hXX, not "\\" - Quartus lexer)
-        "]":     esc_off_code = 8'h04;
-        "^":     esc_off_code = 8'h36;
-        "_":     esc_off_code = 8'h37;
-        8'h60:   esc_off_code = 8'h05;  // `
-        "{":     esc_off_code = 8'h06;
-        "|":     esc_off_code = 8'h07;
-        "}":     esc_off_code = 8'h08;
-        "~":     esc_off_code = 8'h09;
-        default: esc_off_code = 8'h00;  // "#"
-      endcase
-    end
-  endfunction
-
-  //! Extended Control Mode Off: every other ESC pair from 20 to 7E drops the
-  //! ESC and prints the second byte, except ESC Q, which is swallowed (spec
-  //! host-sequences.json A-esc-XX; until 07-DEC-2026 only A-L, 1-9, c, H
-  //! and O were known to do this).
-  function automatic esc_off_dropped;
-    input [7:0] b;
-    begin
-      esc_off_dropped = (b >= 8'h20) && (b <= 8'h7E) && (b != "Q") && !esc_off_stored(b);
-    end
-  endfunction
 
   //--------------------------------------------------------------------------
   // Main sequencer
@@ -815,11 +2462,42 @@ module terminal_ctrl_tdv #(
       s_mv_left <= 11'd0; s_mv_back <= 1'b0;
       s_mv_cr1 <= 8'd0; s_mv_cc1 <= 8'd0; s_mv_cr2 <= 8'd0; s_mv_cc2 <= 8'd0;
       s_tabs    <= {COLS{1'b1}};
+      s_ext      <= ext_ctrl;
+      s_gr       <= ext_ctrl ? 2'd2 : 2'd0;
+      s_nat      <= national ? 4'd0 : 4'd4;
+      s_ext_in_q <= ext_ctrl;
+      s_nat_in_q <= national;
+      s_chk_row  <= 8'd0;
+      s_pv_on    <= 1'b0;
+      s_wk_row <= 8'd0; s_wk_col <= 8'd0; s_wk_c <= 6'd0; s_wk_ph <= 1'b0;
+      s_rd_row <= 8'd0; s_rd_col <= 8'd0; s_ph <= 2'd0;
+      s_dw_e   <= 8'd0; s_dw_cell <= 16'd0;
+      s_oq_n <= 4'd0; s_oq_i <= 4'd0; s_oq_dst <= D_REPLY; s_oq_ret <= ST_RUN;
+      s_out_valid <= 1'b0; s_out_data <= 8'd0; s_out_dst <= D_REPLY;
+      s_prn_k  <= 2'd0;
+      s_pv_col <= 8'd0; s_pv_crow <= 8'd0; s_pv_ccol <= 8'd0; s_pv_q <= 16'd0;
+      s_ps_st <= 3'd0; s_ps_blank <= 7'd0; s_ps_sp <= 7'd0; s_ps_char <= 8'd0;
       reset_modes;
     end else begin
-      ram_we <= 1'b0;
-      bell   <= 1'b0;
-      s_b = (ext_ctrl && byte_data[7]) ? {1'b0, byte_data[6:0]} : byte_data;
+      ram_we  <= 1'b0;
+      bell    <= 1'b0;
+      s_wk_ph <= 1'b0;  // the walk reads only on two idle clocks in a row
+      // A byte of 80h or more is handled by its 7-bit value (U32 2333,
+      // 7-bit value to 5814); what that value does depends on Graphic
+      // Rendition, see P_GROUND.
+      s_b = byte_data[7] ? {1'b0, byte_data[6:0]} : byte_data;
+
+      // The operator set the terminal up again: the run-time flags follow.
+      if (ext_ctrl != s_ext_in_q) begin
+        s_ext_in_q <= ext_ctrl;
+        s_ext      <= ext_ctrl;
+        s_gr       <= ext_ctrl ? 2'd2 : 2'd0;
+        walk_reset;
+      end
+      if (national != s_nat_in_q) begin
+        s_nat_in_q <= national;
+        s_nat      <= national ? 4'd0 : 4'd4;
+      end
 
       case (s_state)
 
@@ -980,6 +2658,194 @@ module terminal_ctrl_tdv #(
         end
 
         //----------------------------------------------------------------
+        // Bytes out: s_oq[0 .. s_oq_n-1] to port s_oq_dst, one at a time,
+        // each held until its port takes it, then back to s_oq_ret.
+        //----------------------------------------------------------------
+        ST_OUTQ: begin
+          if (!s_out_valid) begin
+            s_out_valid <= 1'b1;
+            s_out_dst   <= s_oq_dst;
+            s_out_data  <= s_oq[s_oq_i[2:0]];
+          end else if (s_out_ready) begin
+            if (s_oq_i + 4'd1 == s_oq_n) begin
+              s_out_valid <= 1'b0;
+              s_state     <= s_oq_ret;
+            end else begin
+              s_oq_i     <= s_oq_i + 4'd1;
+              s_out_data <= s_oq[s_oq_i[2:0] + 3'd1];
+            end
+          end
+        end
+
+        //----------------------------------------------------------------
+        // The line width follows the cursor cell (U32 959F): a cell with
+        // attribute 0E is on a double-width line.
+        //----------------------------------------------------------------
+        ST_CHK: begin
+          if (s_ph == 2'd0) s_ph <= 2'd1;
+          else begin
+            s_ph      <= 2'd0;
+            s_dbl     <= (ram_rdata2[11:8] == 4'hE);
+            s_chk_row <= cursor_row;
+            s_state   <= ST_RUN;
+          end
+        end
+
+        //----------------------------------------------------------------
+        // ESC # 6 (U93 27FE): from column 40 down to column 1 (from 1),
+        // cell 2e gets a space with bits 7-6 of its attribute 0, and cell
+        // 2e-1 the character and bits 7-6 of cell e; then the low bits of
+        // the whole row become 0E, bits 7-6 kept (014E; GUESS, NOT
+        // VALIDATED that 014E keeps them - the spec case has none). The firmware
+        // writes each cell twice (character, then attribute); here each
+        // cell is written once with the value it ends with. Then the
+        // cursor column is doubled (at most column 79 from 1) and the line
+        // is double width (95DB, 581B = 41).
+        //----------------------------------------------------------------
+        ST_DW: begin
+          case (s_ph)
+            2'd0: s_ph <= 2'd1;
+            2'd1: begin
+              s_dw_cell <= ram_rdata2;
+              ram_we    <= 1'b1;
+              ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), {s_dw_e[6:0], 1'b1});
+              ram_wdata <= {8'h0E, 8'h20};
+              s_ph      <= 2'd2;
+            end
+            default: begin
+              ram_we    <= 1'b1;
+              ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), {s_dw_e[6:0], 1'b0});
+              ram_wdata <= {s_dw_cell[15:14], 6'h0E, s_dw_cell[7:0]};
+              s_ph      <= 2'd0;
+              if (s_dw_e == 8'd0) begin
+                cursor_col <= (cursor_col >= 8'd39) ? 8'd78 : {cursor_col[6:0], 1'b0};
+                s_dbl      <= 1'b1;
+                s_state    <= ST_RUN;
+              end else begin
+                s_dw_e   <= s_dw_e - 8'd1;
+                s_rd_col <= s_dw_e - 8'd1;
+              end
+            end
+          endcase
+        end
+
+        //----------------------------------------------------------------
+        // ESC ^ (U93 2746): columns 1-79 of row 25 saved (01B7), all 80
+        // erased to 00/00 (0106); then the cursor to row 25 column 1 for
+        // the message (589E). 5F29 is saved and set to 1 there too; the
+        // core has no 5F29 (its use was not read).
+        //----------------------------------------------------------------
+        ST_PVS: begin
+          if (s_ph == 2'd0) s_ph <= 2'd1;
+          else begin
+            s_ph <= 2'd0;
+            if (s_rd_col != 8'd79) s_pv_buf[s_rd_col[6:0]] <= ram_rdata2;
+            ram_we    <= 1'b1;
+            ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
+            ram_wdata <= 16'h0000;
+            if (s_rd_col == COLS - 1) begin
+              cursor_row <= ROWS[7:0] - 8'd1;
+              cursor_col <= 8'd0;
+              s_pending  <= 1'b0;
+              s_pv_on    <= 1'b1;
+              p_state    <= P_PRIV;
+              s_state    <= ST_RUN;
+            end else begin
+              s_rd_col <= s_rd_col + 8'd1;
+            end
+          end
+        end
+
+        // ESC \ ends the message; the 9 S then waits for keyboard code FB
+        // (U93 293E-2946), Ctrl + CLEAR, and handles no host byte.
+        ST_PVW: begin
+          if (privacy_clear) begin
+            s_rd_row <= ROWS[7:0] - 8'd1;
+            s_rd_col <= 8'd0;
+            s_state  <= ST_PVR;
+          end
+        end
+
+        // Row 25 columns 1-79 put back (16DF), the cursor too (58A0).
+        ST_PVR: begin
+          ram_we    <= 1'b1;
+          ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
+          ram_wdata <= s_pv_buf[s_rd_col[6:0]];
+          if (s_rd_col == 8'd78) begin
+            cursor_row <= s_pv_crow;
+            cursor_col <= s_pv_ccol;
+            s_pv_on    <= 1'b0;
+            s_state    <= ST_RUN;
+          end else begin
+            s_rd_col <= s_rd_col + 8'd1;
+          end
+        end
+
+        //----------------------------------------------------------------
+        // CSI i: the screen to the printer (U32 9923 / 994B). CR first;
+        // then each row, each cell: a cell is blank when attribute bits 7-6
+        // are 2 or 3, or the low six bits are 0F, or (bits 7-6 are 0 and
+        // the character is below 21 or 80 and up). Blank cells are counted
+        // and sent as spaces only before the next character that is sent,
+        // so blanks at the end of a row are never sent. A character with
+        // attribute bits 7-6 = 1 goes back through the print table
+        // (nat_back). CR LF after each row.
+        // GUESS, NOT VALIDATED: that set-up field 5F2F is 0 - with its bit 0
+        // set a form feed goes before the CR, with bit 1 one after the
+        // last row (9923, 9963).
+        //----------------------------------------------------------------
+        ST_PS: begin : ps
+          reg [15:0] c;
+          c = ram_rdata2;
+          case (s_ps_st)
+            3'd0: begin
+              s_rd_row   <= 8'd0;
+              s_rd_col   <= 8'd0;
+              s_ps_blank <= 7'd0;
+              s_ps_st    <= 3'd1;
+              s_oq[0]    <= 8'h0D;
+              out_start(D_PRN, 4'd1, ST_PS);
+            end
+            3'd1: s_ps_st <= 3'd2;  // the RAM takes the address
+            3'd2: begin
+              if (c[15] || c[13:8] == 6'h0F ||
+                  (c[15:14] == 2'b00 && (c[7:0] < 8'h21 || c[7]))) begin
+                s_ps_blank <= s_ps_blank + 7'd1;
+                s_ps_st    <= 3'd4;
+              end else begin
+                s_ps_char <= (c[15:14] == 2'b01) ? nat_back(c[7:0], s_nat) : c[7:0];
+                s_ps_st   <= 3'd3;
+              end
+            end
+            3'd3: begin
+              if (s_ps_blank != 7'd0) begin
+                s_ps_blank <= s_ps_blank - 7'd1;
+                s_oq[0]    <= 8'h20;
+              end else begin
+                s_oq[0] <= s_ps_char;
+                s_ps_st <= 3'd4;
+              end
+              out_start(D_PRN, 4'd1, ST_PS);
+            end
+            3'd4: begin
+              if (s_rd_col == COLS - 1) begin
+                s_rd_col   <= 8'd0;
+                s_rd_row   <= s_rd_row + 8'd1;
+                s_ps_blank <= 7'd0;
+                s_ps_st    <= (s_rd_row == ROWS - 1) ? 3'd5 : 3'd1;
+                s_oq[0]    <= 8'h0D;
+                s_oq[1]    <= 8'h0A;
+                out_start(D_PRN, 4'd2, ST_PS);
+              end else begin
+                s_rd_col <= s_rd_col + 8'd1;
+                s_ps_st  <= 3'd1;
+              end
+            end
+            default: s_state <= ST_RUN;
+          endcase
+        end
+
+        //----------------------------------------------------------------
         ST_RUN: begin
           if (s_wr_hold) begin
             s_wr_hold <= 1'b0;
@@ -1031,6 +2897,95 @@ module terminal_ctrl_tdv #(
                 s_ss3_armed  <= 1'b0;
                 s_lset_armed <= 1'b0;
               end
+            end else if (p_state == P_SO &&
+                         !(s_b < 8'h20 && byte_data != 8'h1B)) begin
+              // SO with Attr. (U93 25C2): ESC and 7F are passed over, every
+              // other byte of 20 and up (bit 7 dropped) is a mark (25F2).
+              // A C0 byte falls through to the C0 dispatch below, which
+              // ends the SO loop; SI (0F) does nothing else there.
+              if (byte_data != 8'h1B && s_b != 8'h7F) put_mark(mark_attr(s_b));
+            end else if (p_state == P_ESCOFF && byte_data == "Q") begin
+              // ESC Q with Extended Control Off turns it on (U93 26D9).
+              // Any other byte after the ESC is handled as a new byte (see
+              // P_GROUND, which P_ESCOFF shares).
+              p_state <= P_GROUND;
+              s_ext   <= 1'b1;
+            end else if (p_state == P_HASH) begin
+              // The byte after ESC #, read raw (U93 27A4). 6 makes the line
+              // double width if it is not already (27FE). 5 (27E4, back to
+              // normal width) is NOT modelled (BUGS.md T1.13), every other
+              // byte does nothing.
+              p_state <= P_GROUND;
+              if (byte_data == "6" && !s_dbl) begin
+                s_rd_row <= cursor_row;
+                s_rd_col <= 8'd39;
+                s_dw_e   <= 8'd39;
+                s_ph     <= 2'd0;
+                s_state  <= ST_DW;
+              end
+            end else if (p_state == P_PRIV) begin
+              // The privacy message text (U93 28F5): ESC starts the end,
+              // bytes below 20 and from 7F up are passed over, the others
+              // go through the national table to row 25 (put_cell, with
+              // attribute 0 while s_pv_on).
+              if (byte_data == 8'h1B) p_state <= P_PRIV_ESC;
+              else if (byte_data >= 8'h20 && byte_data < 8'h7F) put_cell(byte_data, 1'b1);
+            end else if (p_state == P_PRIV_ESC) begin
+              // ESC \ ends the text (U93 2936). After an ESC any other byte
+              // is handled as message text again.
+              // GUESS, NOT VALIDATED: what the 9 S does with that byte (2936
+              // jumps back into the loop with it; whether it is then stored
+              // or only tested was not followed).
+              if (byte_data == 8'h5C) begin
+                p_state <= P_GROUND;
+                s_state <= ST_PVW;
+              end else if (byte_data == 8'h1B) begin
+                p_state <= P_PRIV_ESC;
+              end else begin
+                p_state <= P_PRIV;
+                if (byte_data >= 8'h20 && byte_data < 8'h7F) put_cell(byte_data, 1'b1);
+              end
+            end else if (p_state == P_PRN) begin
+              // CSI 5 i: every host byte to the printer until ESC [ 4 i
+              // (U93 3BC6). A part of that end that is not followed by the
+              // rest is sent as it came.
+              case (s_prn_k)
+                2'd0: if (byte_data == 8'h1B) s_prn_k <= 2'd1;
+                      else begin s_oq[0] <= byte_data; out_start(D_PRN, 4'd1, ST_RUN); end
+                2'd1: if (byte_data == "[") s_prn_k <= 2'd2;
+                      else begin
+                        s_prn_k <= 2'd0;
+                        s_oq[0] <= 8'h1B; s_oq[1] <= byte_data;
+                        out_start(D_PRN, 4'd2, ST_RUN);
+                      end
+                2'd2: if (byte_data == "4") s_prn_k <= 2'd3;
+                      else begin
+                        s_prn_k <= 2'd0;
+                        s_oq[0] <= 8'h1B; s_oq[1] <= "["; s_oq[2] <= byte_data;
+                        out_start(D_PRN, 4'd3, ST_RUN);
+                      end
+                default: if (byte_data == "i") begin
+                        s_prn_k <= 2'd0;
+                        p_state <= P_GROUND;
+                      end else begin
+                        s_prn_k <= 2'd0;
+                        s_oq[0] <= 8'h1B; s_oq[1] <= "["; s_oq[2] <= "4";
+                        s_oq[3] <= byte_data;
+                        out_start(D_PRN, 4'd4, ST_RUN);
+                      end
+              endcase
+            end else if (p_state == P_GFX) begin
+              // US with the graphics board: every byte goes to it as 82 and
+              // the 7-bit byte (U32 97A9), until CAN, which shows the
+              // cursor again and returns to text (97B0, 0046).
+              if (byte_data == 8'h18) begin
+                p_state      <= P_GROUND;
+                s_cursor_vis <= 1'b1;
+              end else begin
+                s_oq[0] <= 8'h82;
+                s_oq[1] <= {1'b0, byte_data[6:0]};
+                out_start(D_GFX, 4'd2, ST_RUN);
+              end
             end else if (p_state == P_DCS) begin
               if (byte_data == 8'h1B) p_state <= P_DCS_ESC;
               // else: still inside the DCS payload, discard the byte.
@@ -1049,6 +3004,9 @@ module terminal_ctrl_tdv #(
             // a TDV too).
             //--------------------------------------------------------------
             end else if (s_b < 8'h20) begin
+              // A C0 byte ends an SO loop (U93 25C2) and is the "new byte"
+              // after ESC with Extended Control Off (26D9).
+              if (p_state == P_SO || p_state == P_ESCOFF) p_state <= P_GROUND;
               case (s_b)
                 8'h02, 8'h03: ;                                          // STX/ETX video off/on - not modeled
                 // The C0 meanings marked MEASURED below were read on the 9 S
@@ -1068,7 +3026,7 @@ module terminal_ctrl_tdv #(
                 // column (U32 9E99, see s_tabs). On a normal-width line (581B
                 // = 48) the column is used as it is; the double-width path
                 // (255E) is not modelled.
-                8'h09: if (ext_ctrl) begin s_pending <= 1'b0; cursor_col <= tab_next(s_tabs, cursor_col); end
+                8'h09: if (s_ext) begin s_pending <= 1'b0; cursor_col <= tab_next(s_tabs, cursor_col); end
                 8'h0A: begin s_pending <= 1'b0; do_index; end            // LF cursor down
                 8'h0B: begin s_pending <= 1'b0; do_down_stop; end        // VT cursor down, no roll on row 24 (MEASURED)
                 // FF: the picture rolls UP one line, the cursor stays in the
@@ -1078,8 +3036,11 @@ module terminal_ctrl_tdv #(
                 // of the measurement.
                 8'h0C: begin s_pending <= 1'b0; scroll_up; end
                 8'h0D: begin s_pending <= 1'b0; cursor_col <= 8'd0; end  // CR
-                8'h0E: s_shift <= 1'b1;                                  // SO -> G1
-                8'h0F: s_shift <= 1'b0;                                  // SI -> G0
+                // SO (U93 25AB): with Graphic Rendition Attr. the marks
+                // loop (P_SO); with SGR nothing. SI (265D) does nothing
+                // with Attr. or SGR. (s_shift is not used for drawing.)
+                8'h0E: begin s_shift <= 1'b1; if (s_gr == 2'd0) p_state <= P_SO; end
+                8'h0F: s_shift <= 1'b0;
                 8'h10: p_state <= P_DLE1;                                // DLE - binary cursor addressing
                 8'h15: leds[2] <= 1'b1;                                  // NAK LED3 on
                 8'h16: leds <= 4'b0000;                                  // SYN all lamps off
@@ -1090,12 +3051,15 @@ module terminal_ctrl_tdv #(
                 8'h18: begin s_pending <= 1'b0; if (cursor_col != COLS-1) cursor_col <= cursor_col + 8'd1; end  // CAN cursor right
                 8'h19: begin                                             // EM erase page + cursor home (MEASURED)
                   s_pending  <= 1'b0;
+                  walk_reset;                                            // U32 9594
                   cursor_row <= 8'd0;
                   cursor_col <= 8'd0;
                   start_clear(8'd0, 8'd0, ROWS[7:0]-8'd1, COLS[7:0]-8'd1);
                 end
                 8'h1B: begin                                             // ESC
-                  p_state <= P_ESC;
+                  // With Extended Control Off the next byte is read raw
+                  // (U93 26D9, P_ESCOFF).
+                  p_state <= s_ext ? P_ESC : P_ESCOFF;
                   s_npar  <= 3'd0;
                   s_priv  <= 1'b0;
                   s_ign   <= 1'b0;
@@ -1109,6 +3073,16 @@ module terminal_ctrl_tdv #(
                   cursor_row <= 8'd0;
                   cursor_col <= 8'd0;
                 end
+                // US (U93 26FA): only with the TD720 graphics board (RAM
+                // 5953 = 'G'): 1F goes to the board, the cursor is hidden
+                // (0049) and the host bytes go to the board (P_GFX).
+                // Without the board US does nothing.
+                8'h1F: if (GFX_BOARD != 0) begin
+                  s_cursor_vis <= 1'b0;
+                  p_state      <= P_GFX;
+                  s_oq[0]      <= 8'h1F;
+                  out_start(D_GFX, 4'd1, ST_RUN);
+                end
                 default: ;  // NUL and anything else: dropped
               endcase
 
@@ -1116,13 +3090,18 @@ module terminal_ctrl_tdv #(
               case (p_state)
 
                 //--------------------------------------------------------
-                P_GROUND: begin
-                  // A0-FE with Extended Control On arrive here as 20-7E
-                  // (s_b, bit 7 dropped; spec B-high-A0 / C1 / E1). DB is
-                  // 5B, which the 9 S prints through its national table
-                  // (02/40 in Norwegian, B-high-DB) - not modelled, BUGS.md
-                  // T1.3.
-                  if (s_b < 8'h7F) begin
+                P_GROUND, P_ESCOFF: begin
+                  p_state <= P_GROUND;
+                  // A byte of 80h or more arrives here as its 7-bit value
+                  // (s_b). With Graphic Rendition Attr. it is an attribute
+                  // mark (U93 25F2); with SGR it is printed as the 7-bit
+                  // byte (spec B-high-A0 / C1 / E1; DB is 5B, which the
+                  // national table makes 02/40 in Norwegian, B-high-DB).
+                  // Graphic Rendition 1 (2343) is not modelled: dropped.
+                  // 7F (and FF) is dropped in every case.
+                  if (byte_data[7] && s_gr != 2'd2) begin
+                    if (s_gr == 2'd0 && s_b != 8'h7F) put_mark(mark_attr(s_b));
+                  end else if (s_b < 8'h7F) begin
                     if (s_pending) begin
                       s_pending  <= 1'b0;
                       cursor_col <= 8'd0;
@@ -1133,8 +3112,7 @@ module terminal_ctrl_tdv #(
                       put_char({1'b0, s_b[6:0]});
                     end
                   end
-                  // 0x7F DEL as a display byte (and FF with Extended
-                  // Control On), and with it Off all of 0x80-0xFF: dropped.
+                  // 0x7F DEL as a display byte: dropped.
                 end
 
                 // P_DLE1/P_DLE2/P_DCS/P_DCS_ESC are handled in the
@@ -1144,21 +3122,10 @@ module terminal_ctrl_tdv #(
                 //--------------------------------------------------------
                 P_ESC: begin
                   p_state <= P_GROUND;
-                  // Extended Control Mode Off (the factory set-up): ESC is
-                  // not acted on. MEASURED on the 9 S firmware, 2026-12-06
-                  // (RetroCore tdv2200-9s-hardware-facts.md, "Control codes
-                  // from the host"): ESC [ is stored as ONE cell, character
-                  // 02 with attribute 40, and the rest is printed - so
-                  // ESC [ 2 J shows 02, "2", "J". ESC ^ stores 36/40, ESC (backslash)
-                  // 03/40, ESC # 00/40. The full list (16 stored pairs,
-                  // ESC Q swallowed, every other pair printed without the
-                  // ESC) is in the spec, host-sequences.json A-esc-XX - see
-                  // esc_off_stored / esc_off_dropped.
-                  if (!ext_ctrl && esc_off_stored(s_b)) begin
-                    put_cell(esc_off_code(s_b), 1'b1);
-                  end else if (!ext_ctrl && esc_off_dropped(s_b)) begin
-                    put_char(s_b);
-                  end else
+                  // Extended Control On only: with it Off the ESC goes to
+                  // P_ESCOFF instead (U93 26D9) - so ESC [ 2 J stores 02/40
+                  // (the national table's '['), "2", "J", as measured
+                  // (RetroCore tdv2200-9s-hardware-facts.md, spec A-esc-XX).
                   case (s_b)
                     "[": p_state <= P_CSI;
                     "P": p_state <= P_DCS;             // DCS - see above
@@ -1168,9 +3135,18 @@ module terminal_ctrl_tdv #(
                     // host-sequences.json B-esc-20/25/28/29/2A/2B, measured
                     // with Extended Control On). Until 07-DEC-2026 they were
                     // treated as VT100 intermediates and ate that byte.
-                    "#": begin
-                      s_escint <= s_b;
-                      p_state  <= P_ESCINT;
+                    // ESC # (U93 279A) takes a third byte only with Graphic
+                    // Rendition SGR; otherwise it ends here and the next
+                    // byte is handled as a new byte.
+                    "#": if (s_gr == 2'd2) p_state <= P_HASH;
+                    // ESC ^ (U93 2746): the privacy message on row 25.
+                    "^": begin
+                      s_pv_crow <= cursor_row;
+                      s_pv_ccol <= cursor_col;
+                      s_rd_row  <= ROWS[7:0] - 8'd1;
+                      s_rd_col  <= 8'd0;
+                      s_ph      <= 2'd0;
+                      s_state   <= ST_PVS;
                     end
                     "c": begin                          // RIS-equivalent full reset
                       reset_modes;
@@ -1263,6 +3239,38 @@ module terminal_ctrl_tdv #(
                 default: p_state <= P_GROUND;
 
               endcase
+            end
+          end else if (cursor_row != s_chk_row) begin
+            // The cursor is on another row: check its width first.
+            if (!ram_we) begin
+              s_ph    <= 2'd0;
+              s_state <= ST_CHK;
+            end
+          end else if (s_gr == 2'd0) begin : walk
+            // The attribute walk, one cell per three clocks while no host
+            // byte waits (see s_wk_row). The read address is the walk's
+            // cell all through ST_RUN; it is used only when the clock before
+            // was an idle one with no write either.
+            reg [15:0] c;
+            c = ram_rdata2;
+            if (!s_wk_ph) begin
+              if (!ram_we) s_wk_ph <= 1'b1;
+            end else begin
+              if (c[15:14] == 2'b00 && c[7:4] == 4'h1) begin
+                s_wk_c <= {2'b00, c[3:0]};
+              end else if (c[13:8] != s_wk_c) begin
+                ram_we    <= 1'b1;
+                ram_waddr <= cell_addr(stored_row(top_row, s_wk_row), s_wk_col);
+                ram_wdata <= {c[15:14], s_wk_c, c[7:0]};
+              end
+              if (s_wk_col != COLS - 1) begin
+                s_wk_col <= s_wk_col + 8'd1;
+              end else if (s_wk_row != ROWS - 1) begin
+                s_wk_col <= 8'd0;
+                s_wk_row <= s_wk_row + 8'd1;
+              end else begin
+                walk_reset;  // U93 2283: the top again, attribute 0
+              end
             end
           end
         end

@@ -101,6 +101,27 @@ module terminal_top #(
     //! special keys send. Not used by the VT100 build.
     input  wire ext_ctrl,
 
+    //! TDV 2200 build only (VT100: tied off below). Pixel clock domain -
+    //! every board drives byte_clk and pix_clk from the same clock.
+    //! Extended Control Mode as the host has set it now (ESC Q, CSI 66 h /
+    //! l); the keyboard decoder's ext_ctrl must come from this, not from the
+    //! set-up switch.
+    output wire       ext_ctrl_now,
+    //! Bytes the terminal sends to the host (the CSI 6 n cursor report),
+    //! one at a time, held until reply_ready. The board merges them into
+    //! the keyboard's transmit path.
+    output wire       reply_valid,
+    output wire [7:0] reply_data,
+    input  wire       reply_ready,
+    //! The printer port (CSI i, CSI 5 i). A board with no printer ties
+    //! prn_ready high and the bytes are dropped.
+    output wire       prn_valid,
+    output wire [7:0] prn_data,
+    input  wire       prn_ready,
+    //! One clock per Ctrl + CLEAR (key F54, code FB) from the keyboard
+    //! decoder: ends the privacy message.
+    input  wire       privacy_clear,
+
     //! Video mode: 0 = the H_*/V_* parameters at 1x glyphs, 1 = H2_*/V2_* at
     //! 2x. The board MUST switch the pixel clock with it - this core only
     //! counts, it cannot know what the clock really is.
@@ -272,6 +293,11 @@ module terminal_top #(
   // needs to know which one exists.
 `ifdef ND120_TERMINAL_VT100
   assign dbg_saw_esc6  = 1'b0;
+  assign ext_ctrl_now  = ext_ctrl;
+  assign reply_valid   = 1'b0;
+  assign reply_data    = 8'h00;
+  assign prn_valid     = 1'b0;
+  assign prn_data      = 8'h00;
   terminal_ctrl #(
       .COLS  (COLS),
       .ROWS  (ROWS),
@@ -284,6 +310,19 @@ module terminal_top #(
       .AWIDTH(AWIDTH)
   ) CTRL (
       .dbg_saw_esc6(dbg_saw_esc6),
+      .ext_ctrl_now (ext_ctrl_now),
+      .national     (national),
+      .reply_valid  (reply_valid),
+      .reply_data   (reply_data),
+      .reply_ready  (reply_ready),
+      .prn_valid    (prn_valid),
+      .prn_data     (prn_data),
+      .prn_ready    (prn_ready),
+      // No ND-120 board has the TD720 graphics board (GFX_BOARD = 0).
+      .gfx_valid    (),
+      .gfx_data     (),
+      .gfx_ready    (1'b1),
+      .privacy_clear(privacy_clear),
 `endif
       .clk  (pix_clk),
       .rst_n(pix_rst_n),

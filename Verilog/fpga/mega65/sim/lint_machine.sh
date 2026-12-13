@@ -46,7 +46,7 @@ machine_srcs=(
   $term/terminal_top.v $term/terminal_ctrl.v $term/terminal_ctrl_tdv.v $term/text_screen.v $term/tdv_attr_prom.v
   $term/char_ram.v $term/vga_timing.v $term/font_rom.v $term/cdc_byte.v $term/byte_fifo.v
   $term/ps2_decoder.v $term/ps2_ascii_table.v $term/ps2_decoder_tdv.v $term/ps2_ascii_table_tdv.v
-  $term/key_tdv2200.v $term/key_vt100.v $term/term_banner.v $term/term_banner_rom.v $term/term_console_feed.v
+  $term/key_tdv2200.v $term/term_tx_merge.v $term/key_vt100.v $term/term_banner.v $term/term_banner_rom.v $term/term_console_feed.v
   $term/term_panel.v $term/term_panel_rom.v $term/rate_meter.v $term/ratio_meter.v $term/mips_counter.v
   $term/console_uart_rx.v $term/console_uart_tx.v
   "${srcs[@]}")

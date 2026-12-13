@@ -48,8 +48,9 @@ module text_screen #(
     //! 1 = draw as the TDV 2200/9 S does (the TDV build). Then:
     //!   - glyphs come from font_rom_tdv, the terminal's own character ROM
     //!     U63 block 0 dot for dot (GFX_PAGE and font_rom are not used);
-    //!   - `national` maps the six 7-bit Norwegian codes to U63's own
-    //!     letters at display time (see s_tdv_code below);
+    //!   - the U63 block comes from attribute bits 7-6; `national` is not
+    //!     used (the national letters are stored, not drawn, as the 9 S
+    //!     stores them - see terminal_ctrl_tdv);
     //!   - underline and the line cursor sit on scan line 11, the cursor
     //!     shape is CURSOR_BLOCK, and blink follows the board's attribute
     //!     PROM (RetroCore TdvDisplay.cs, from U55).
@@ -99,10 +100,12 @@ module text_screen #(
     input  wire [      15:0] ram_rdata,
 
     // Screen state, driven by terminal_ctrl
-    //! Font page. 0 = US / ISO 646 IRV, 1 = Norwegian (NS 4551-1). It changes
-    //! what six existing byte values LOOK like - it does not add characters.
-    //! A cell whose graphics attribute bit is set overrides this and reads
-    //! the GFX_PAGE font page (page 2 = TDV set 2, page 3 = DEC) instead.
+    //! VT100 build only. Font page. 0 = US / ISO 646 IRV, 1 = Norwegian
+    //! (NS 4551-1). It changes what six existing byte values LOOK like - it
+    //! does not add characters. A cell whose graphics attribute bit is set
+    //! overrides this and reads the GFX_PAGE font page (page 2 = TDV set 2,
+    //! page 3 = DEC) instead. Not used by the TDV build (TDV = 1): there the
+    //! national letters are stored by terminal_ctrl_tdv, as the 9 S does.
     input wire       national,
 
     //! DECSCNM - reverse the whole screen (ink and paper swap everywhere).
@@ -382,54 +385,37 @@ module text_screen #(
   //! cannot land on the wrong page.
   wire [1:0] s_font_page = ram_rdata[12] ? GFX_PAGE[1:0] : {1'b0, national};
 
-  //! TDV: which U63 glyph a stored code draws. With `national` set (the
-  //! terminal's Nationality set-up switch on Norwegian) the six 7-bit
-  //! Norwegian codes draw U63's own national letters, which sit below 0x20:
-  //!   5B -> 05 AE    5C -> 06 O-slash    5D -> 02 A-ring
-  //!   7B -> 10 ae    7C -> 1D o-slash    7D -> 16 a-ring
-  //! (each found by drawing the U63 glyphs; 01 is A-diaeresis, 02 has the
-  //! ring). Without it, U63's own [ \ ] { | } are drawn. The mapping is done
-  //! HERE, at display time, not at write time: the character RAM keeps the
-  //! code the host sent, and the switch changes the picture at once. Line
-  //! drawing cells (bit 12) are never mapped.
-  //! The real board's translation lives somewhere not yet found (the facts
-  //! file: "no table of it in U93, U32 or the keyboard ROM"), so where the
-  //! real terminal maps is not known; what it SHOWS is these glyphs.
-  //!
-  //! TDV CELL FORMAT (since 07-DEC-2026): the cell holds the 9 S's own two
+  //! TDV CELL FORMAT: the cell holds the 9 S's own two
   //! bytes, {attribute[7:0], character[7:0]}, exactly as the real terminal
   //! stores them (spec host-sequences.json; RetroCore facts file: the 9 S
   //! attribute RAM is 8 bits). Character bit 7 is character set 2 (U63
   //! 0x80-0xFF): SS2 stores 'a' as E1. The attribute's low four bits go to
-  //! the attribute PROM U55 below; its upper four bits are stored but do
-  //! not reach U55 (facts file: "U55 ... has four attribute address lines"),
-  //! and what they change in the picture is not known - they draw nothing
-  //! here. Bits 8-12 no longer mean reverse/bold/underline/blink/graphics on
-  //! this build; the VT100 build keeps that layout.
+  //! the attribute PROM U55 below. Its bits 7-6 pick the U63 block (see
+  //! font_rom_tdv): the national letters are stored by terminal_ctrl_tdv
+  //! with attribute 40 and drawn from block 1, as the 9 S stores them (its
+  //! national table at U93 2A2C). Which board signal selects the block is
+  //! not on a schematic we have; that it is bits 7-6 is read from the
+  //! firmware and the ROM contents together (font/tdv2200_u63_from_rom.py).
+  //! Attribute bits 5-4 are stored and draw nothing here; what they do on
+  //! the real board is not known.
+  //!
+  //! The NATIONAL letters are no longer swapped here. Until the national
+  //! table moved to the store side, this stage drew six 7-bit codes
+  //! (5B-5D, 7B-7D) as U63 block 0 letters when `national` was set; the
+  //! 9 S itself never stores those codes for a Norwegian letter, so on the
+  //! TDV build `national` is not used in this module any more (it reaches
+  //! terminal_ctrl_tdv as the Nationality set-up instead). Bits 8-12 do not
+  //! mean reverse/bold/underline/blink/graphics on this build; the VT100
+  //! build keeps that layout.
   wire s_tdv_set2 = ram_rdata[7];
-
-  reg [6:0] s_tdv_code;
-  always @(*) begin
-    s_tdv_code = ram_rdata[6:0];
-    if (national && !s_tdv_set2) begin
-      case (ram_rdata[6:0])
-        7'h5B: s_tdv_code = 7'h05;
-        7'h5C: s_tdv_code = 7'h06;
-        7'h5D: s_tdv_code = 7'h02;
-        7'h7B: s_tdv_code = 7'h10;
-        7'h7C: s_tdv_code = 7'h1D;
-        7'h7D: s_tdv_code = 7'h16;
-        default: ;
-      endcase
-    end
-  end
 
   generate
     if (TDV != 0) begin : g_font_tdv
       font_rom_tdv FONT (
           .clk   (clk),
+          .page  (ram_rdata[15:14]),
           .gfx   (s_tdv_set2),
-          .code  (s_tdv_code),
+          .code  (ram_rdata[6:0]),
           .scan  (s_pixel_row_d1),
           .pixels(s_font_pixels)
       );
@@ -510,7 +496,7 @@ module text_screen #(
   //! the font ROM is, and its registered output meets the font row at
   //! stage 2. VON (video on) is always 1: STX/ETX video off is not
   //! modelled. ELONG (double width, attribute E) is read but NOT DRAWN:
-  //! such a cell shows at single width (BUGS.md T1.11).
+  //! such a cell shows at single width (BUGS.md T1.13).
   //! The inversion covers the blank ninth column as well (an inverted
   //! cell) - GUESS, NOT MEASURED: RetroCore does not draw the ninth dot.
   localparam [3:0] TDV_UNDERLINE_SCAN = 4'd11;  //! UNLIEN (TdvDisplay.UnderlineScan)

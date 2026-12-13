@@ -122,10 +122,12 @@ REGISTRY=(
   "Terminals/sim :: test-tdv-keys :: TB_RESULT: PASS"
   # The shared TDV 2200/9 S spec (RetroTermWeb spec/tdv2200/, measured on the
   # real firmware), every case: key cases through the PS/2 decoder, host
-  # cases through the controller (cells, cursor, replies). RED on purpose
-  # until the cases in Verilog/Terminals/BUGS.md T1 are fixed - no skip list.
+  # cases through the controller (cells, cursor, replies). No skip list.
   "Terminals/sim :: test-tdv-spec-keys :: TB_RESULT: PASS"
   "Terminals/sim :: test-tdv-spec-host :: TB_RESULT: PASS"
+  # The keyboard and the terminal's own replies (CSI 6 n) on one transmit
+  # line: every byte of both, in order, never two in one clock
+  "Terminals/sim :: test-tx-merge :: TB_RESULT: PASS"
   # --- MiSTer core ----------------------------------------------------------
   # The board-specific console glue, NOT the terminal core (that is above). The
   # three things tested here exist only on this board and each fails in a way

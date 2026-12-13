@@ -5,7 +5,8 @@
 //! Same method: EVERY visible pixel of every frame is compared with a model
 //! that recovers the position from the output stream (de, vsync) and works
 //! out the answer from first principles - here from the real character ROM
-//! U63 (font/font_tdv_u63.hex, block 0 byte for byte) and the TDV rules
+//! U63 (font/font_tdv_u63.hex, all four 4 KB blocks byte for byte) and the
+//! TDV rules
 //! (RetroCore TdvDisplay.cs and tdv2200-9s-hardware-facts.md).
 //!
 //! THREE DUTs run side by side, each with its own character RAM written
@@ -17,13 +18,14 @@
 //!      counters must start on the first pixel of a line and of a frame
 //!
 //! Covered: U63 glyphs dot for dot, the blank ninth column, 14 scan lines,
-//! the national mapping (5B 5C 5D 7B 7C 7D -> U63's AE O-slash A-ring ae
-//! o-slash a-ring) on and off, character set 2 (character bit 7), every
+//! the U63 block picked by attribute bits 7-6 (the national letters are
+//! stored as block-1 codes by terminal_ctrl_tdv; the `national` input must
+//! change nothing in the picture any more), character set 2 (character
+//! bit 7), every
 //! attribute code 0-F through the U55 PROM read from its own dump
 //! (font/tdv_u55.hex) - inverse, low intensity (the dim output), underline,
 //! blink, invisible, double width drawn single (not modelled) - with and
-//! without the line and block cursor, the stored-only upper attribute bits,
-//! and hardware scroll. Reworked 07-DEC-2026 for the 9 S cell format.
+//! without the line and block cursor, and hardware scroll. Reworked 07-DEC-2026 for the 9 S cell format.
 //!
 //! Prints "TB_RESULT: PASS" or "TB_RESULT: FAIL".
 //!
@@ -121,7 +123,7 @@ module text_screen_tdv_tb;
   //--------------------------------------------------------------------------
 
   reg [15:0] model_cells[0:COLS*ROWS-1];
-  reg [ 7:0] u63[0:4095];  //! U63 block 0, byte (code * 16 + scan line)
+  reg [ 7:0] u63[0:16383];  //! U63, byte (block * 4096 + code * 16 + scan line)
 
   reg [ 3:0] u55[0:511];   //! the attribute PROM U55, from its own dump
   initial $readmemh("../font/font_tdv_u63.hex", u63);
@@ -170,26 +172,6 @@ module text_screen_tdv_tb;
     end
   endtask
 
-  //! The Norwegian codes and the U63 glyph each one must draw - written out
-  //! here from the facts (5B 5C 5D = AE O-slash A-ring, 7B 7C 7D = ae
-  //! o-slash a-ring; U63 holds them at 05 06 02 10 1D 16), not copied from
-  //! the DUT.
-  function [6:0] glyph_code;
-    input [6:0] code;
-    input       nat;
-    input       gfx;
-    begin
-      glyph_code = code;
-      if (nat && !gfx) begin
-        if (code == 7'h5B) glyph_code = 7'h05;
-        if (code == 7'h5C) glyph_code = 7'h06;
-        if (code == 7'h5D) glyph_code = 7'h02;
-        if (code == 7'h7B) glyph_code = 7'h10;
-        if (code == 7'h7C) glyph_code = 7'h1D;
-        if (code == 7'h7D) glyph_code = 7'h16;
-      end
-    end
-  endfunction
 
   //! What the board shows for a pixel, as RetroCore's TdvDisplay draws it
   //! (Render / PaintDots): U63 gives the dots, U55 - addressed with the
@@ -223,7 +205,8 @@ module text_screen_tdv_tb;
         stored = (sum >= ROWS) ? (sum - ROWS) : sum;
         cellv  = model_cells[stored * COLS + col];
 
-        glyph_row = u63[{cellv[7], glyph_code(cellv[6:0], national, cellv[7])} * 16 + prow];
+        // Attribute bits 7-6 = the U63 block, character bit 7 = set 2.
+        glyph_row = u63[cellv[15:14] * 4096 + cellv[7:0] * 16 + prow];
         ink       = (pcol < 8) ? glyph_row[7 - pcol] : 1'b0;  // ninth dot blank
 
         is_cursor = cursor_enable && (col == cursor_col) && (row_on_screen == cursor_row);
@@ -323,17 +306,22 @@ module text_screen_tdv_tb;
       for (c = 0; c < COLS; c = c + 1)
         put_cell(r[7:0], c[7:0], 8'h20 + ((r*COLS + c) % 95),
                  ((r + c) % 7) == 0, ((r + 2*c) % 5) == 0, ((3*r + c) % 11) == 0, 1'b0);
-    // Row 3: the six Norwegian codes, twice, plain and reversed.
+    // Row 3: the six 7-bit codes that the old draw-side swap changed (they
+    // must draw as themselves now), then the Norwegian letters as the store
+    // side writes them: block 1 (attribute 40) codes 02 03 04 06 07 08 (the
+    // national table's column 0 for 5B 5C 5D 7B 7C 7D, U93 2A2C).
     put_cell(8'd3, 8'd10, 8'h5B, 0, 0, 0, 0); put_cell(8'd3, 8'd11, 8'h5C, 0, 0, 0, 0);
     put_cell(8'd3, 8'd12, 8'h5D, 0, 0, 0, 0); put_cell(8'd3, 8'd13, 8'h7B, 0, 0, 0, 0);
     put_cell(8'd3, 8'd14, 8'h7C, 0, 0, 0, 0); put_cell(8'd3, 8'd15, 8'h7D, 0, 0, 0, 0);
     put_cell(8'd3, 8'd20, 8'h5B, 1, 0, 0, 0); put_cell(8'd3, 8'd21, 8'h7D, 1, 0, 0, 0);
+    for (c = 0; c < 6; c = c + 1)
+      put_cell_x(8'd3, 8'd30 + c[7:0], (c < 3) ? (8'h02 + c) : (8'h03 + c), c[0], 0, 0, 0, 8'h40);
     // Row 4: character set 2 (code bit 7), including the same codes - never mapped.
     for (c = 0; c < COLS; c = c + 1)
       put_cell(8'd4, c[7:0], 8'h20 + c, 0, 0, 0, 1'b1);
     // Row 5: every attribute code 0-F (low intensity 2, double width E,
-    // invisible F among them), five times across, and the stored-only upper
-    // bits 40/80/C0 on some - they must change nothing in the picture.
+    // invisible F among them), five times across, and the upper bits
+    // 40/80/C0 on some - they pick U63 block 1/2/3.
     for (c = 0; c < COLS; c = c + 1)
       put_cell_x(8'd5, c[7:0], 8'h41 + (c % 26), 0, 0, 0, 1'b0,
                  {c[5:4], 2'b00, c[3:0]});
@@ -347,7 +335,7 @@ module text_screen_tdv_tb;
     blink_on = 1'b0;
     frame("blink phase low: blink hides, line cursor shows");
     national = 1'b1;
-    frame("national on: 5B-5D 7B-7D draw U63 letters");
+    frame("national on: changes nothing in the picture");
     top_row = 8'd7; cursor_col = 8'd79; cursor_row = 8'd24;
     frame("top_row 7, cursor in the last cell");
     top_row = 8'd24; blink_on = 1'b1; cursor_col = 8'd0; cursor_row = 8'd0;

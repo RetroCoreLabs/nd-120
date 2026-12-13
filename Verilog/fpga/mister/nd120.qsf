@@ -343,6 +343,7 @@ set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/key_vt100.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/ps2_decoder_tdv.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/ps2_ascii_table_tdv.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/key_tdv2200.v
+set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/term_tx_merge.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/term_banner.v
 # term_banner_rom.v is GENERATED per build into build/ by `make banner` and
 # listed from files.qip - listing the committed copy here as well declared the

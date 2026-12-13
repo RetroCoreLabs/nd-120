@@ -238,6 +238,7 @@ foreach f {vga_timing.v font_rom.v char_ram.v text_screen.v tdv_attr_prom.v term
            cdc_byte.v byte_fifo.v terminal_top.v ps2_decoder.v
            ps2_ascii_table.v key_vt100.v
            ps2_decoder_tdv.v ps2_ascii_table_tdv.v key_tdv2200.v
+           term_tx_merge.v
            mips_counter.v term_banner.v
            term_console_feed.v term_panel.v term_panel_rom.v rate_meter.v
            ratio_meter.v console_uart_rx.v console_uart_tx.v} {
@@ -409,6 +410,18 @@ foreach {src dst lim} [list \
 set _csync [get_cells -hierarchical -filter {NAME =~ *s_cache_sync_reg[0]}]
 if {[llength $_csync] == 0} { puts "ERROR: s_cache_sync_reg[0] not found"; exit 1 }
 set_false_path -to $_csync
+
+# The framework's 100 MHz input clock (clk_i) feeds i_video_out_clock (the
+# MMCM DRP state machine and its config table) straight from the pin through
+# fabric routing - no BUFG. Measured on the fresh-clone release builds: that
+# net arrives 1.7 to 3.1 ns apart at different flip-flops, so the same-clock
+# hold paths inside i_video_out_clock fail by up to 0.99 ns of skew (R3 WHS
+# -0.119), and the hold fixer's delay cells then land on the qnice_clk -> clk
+# path and break its setup (R6 WNS -2.157). Whether a build passed depended on
+# placement luck. A global clock buffer on the net removes the skew itself.
+set _clkin [get_nets -quiet clk_i_IBUF]
+if {[llength $_clkin] == 0} { puts "ERROR: net clk_i_IBUF not found"; exit 1 }
+set_property CLOCK_BUFFER_TYPE BUFG $_clkin
 
 # ---- implementation --------------------------------------------------------
 opt_design

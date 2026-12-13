@@ -160,6 +160,16 @@ module nd120_console_mega65 #(
   wire       s_kbd_ascii_valid;
   wire [7:0] s_kbd_ascii_data;
 
+  //! From the terminal core below: Extended Control now, the replies to
+  //! the host, and the expander's output before the merge.
+  wire       s_ext_ctrl_now;
+  wire       s_reply_valid;
+  wire [7:0] s_reply_data;
+  wire       s_reply_ready;
+  wire       s_seq_valid;
+  wire [7:0] s_seq_data;
+  wire       s_seq_ready;
+
   ps2_decoder_tdv DECODER (
       .clk  (clk),
       .rst_n(rst_n),
@@ -173,7 +183,9 @@ module nd120_console_mega65 #(
       //! US column, and the MEGA65 keycaps are what they are regardless of
       //! the terminal's national font page.
       .layout_no(1'b0),
-      .ext_ctrl (EXT_CTRL != 0),
+      //! Extended Control as the host has set it now (terminal_top
+      //! ext_ctrl_now: ESC Q, CSI 66 h / l); the set-up value only starts it.
+      .ext_ctrl (s_ext_ctrl_now),
 
       .ascii_valid(s_kbd_ascii_valid),
       .ascii_data (s_kbd_ascii_data),
@@ -190,9 +202,22 @@ module nd120_console_mega65 #(
       .rst_n    (rst_n),
       .key_valid(s_kbd_ascii_valid),
       .key_data (s_kbd_ascii_data),
-      .out_valid(kbd_valid),
-      .out_data (kbd_data),
-      .out_ready(kbd_ready)
+      .out_valid(s_seq_valid),
+      .out_data (s_seq_data),
+      .out_ready(s_seq_ready)
+  );
+
+  //! Keys and the terminal's own replies (CSI 6 n) onto the one UART.
+  term_tx_merge TXMERGE (
+      .key_valid  (s_seq_valid),
+      .key_data   (s_seq_data),
+      .key_ready  (s_seq_ready),
+      .reply_valid(s_reply_valid),
+      .reply_data (s_reply_data),
+      .reply_ready(s_reply_ready),
+      .tx_valid   (kbd_valid),
+      .tx_data    (kbd_data),
+      .tx_ready   (kbd_ready)
   );
 
   //--------------------------------------------------------------------------
@@ -257,6 +282,17 @@ module nd120_console_mega65 #(
 
       .national (1'b0),
       .ext_ctrl (EXT_CTRL != 0),
+      .ext_ctrl_now (s_ext_ctrl_now),
+      .reply_valid  (s_reply_valid),
+      .reply_data   (s_reply_data),
+      .reply_ready  (s_reply_ready),
+      // No printer on this board: CSI i and CSI 5 i send to nowhere.
+      .prn_valid    (),
+      .prn_data     (),
+      .prn_ready    (1'b1),
+      //! Ctrl + CLEAR (key F54, decoder code FB, sends nothing to the
+      //! host) ends a privacy message (ESC ^ ... ESC \).
+      .privacy_clear(s_kbd_ascii_valid && (s_kbd_ascii_data == 8'hFB)),
       .mode     (1'b0),
 
       .panel_enable      (panel_enable),

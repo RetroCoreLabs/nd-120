@@ -74,6 +74,8 @@ module terminal_ctrl_tdv_tb;
 
   always #12.5 clk = ~clk;  // 40 MHz
 
+  wire ext_ctrl_now_w;
+
   terminal_ctrl_tdv #(
       .COLS  (COLS),
       .ROWS  (ROWS),
@@ -86,6 +88,18 @@ module terminal_ctrl_tdv_tb;
       .byte_data (byte_data),
       .ready     (ready),
       .ext_ctrl  (ext_ctrl),
+      .ext_ctrl_now (ext_ctrl_now_w),
+      .national     (1'b1),   // Norwegian, as the spec's machine
+      .reply_valid  (),
+      .reply_data   (),
+      .reply_ready  (1'b1),
+      .prn_valid    (),
+      .prn_data     (),
+      .prn_ready    (1'b1),
+      .gfx_valid    (),
+      .gfx_data     (),
+      .gfx_ready    (1'b1),
+      .privacy_clear(1'b0),
 
       .ram_we    (we),
       .ram_waddr (waddr),
@@ -221,10 +235,12 @@ module terminal_ctrl_tdv_tb;
     // set 2 through ESC N before each character (2b-2 below).
     //------------------------------------------------------------------
     send(ESC); send("6");                          // swallowed
-    send(8'h60);
+    // 61, not 60: 60 is one of the national bytes, which the national
+    // table stores as a block-1 code (U93 2A2C), ESC 6 or not.
+    send(8'h61);
     wait_ready;
     read_cell(cursor_row, 8'd0, s_cell);
-    check(s_cell[15:0] == 16'h0060, "ESC 6 changed the next character - the 9 S stores 60 as plain 60/00");
+    check(s_cell[15:0] == 16'h0061, "ESC 6 changed the next character - the 9 S stores 61 as plain 61/00");
 
     send(8'h61);
     wait_ready;
@@ -519,10 +535,11 @@ module terminal_ctrl_tdv_tb;
     read_screen(8'd12, 8'd40, s_cell);
     check(s_cell[7:0] == "Z", "mode Off: ESC c reset the screen");
 
+    // ESC Q with Extended Control Off turns it ON (U93 26D9; spec
+    // A-esc-q-then-csi-c): the ESC [ A after it moves the cursor up.
     send(ESC); send("Q"); send(ESC); send("["); send("A"); wait_ready;
-    check(cursor_row == 10 && cursor_col == 14, "mode Off: ESC Q turned CSI on (ESC [ A moved the cursor)");
-    read_screen(8'd10, 8'd13, s_cell);
-    check(s_cell[7:0] == "A", "mode Off: the A of ESC [ A after ESC Q was not printed");
+    check(cursor_row == 9 && cursor_col == 12, "mode Off: ESC Q did not turn CSI on (ESC [ A did not move the cursor up)");
+    check(ext_ctrl_now_w == 1'b1, "mode Off: ESC Q did not set ext_ctrl_now");
 
     // Back On: the same ESC [ 2 J erases the page.
     ext_ctrl = 1'b1;

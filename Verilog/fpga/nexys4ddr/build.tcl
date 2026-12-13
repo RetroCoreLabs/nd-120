@@ -300,6 +300,7 @@ if {$vga_console} {
                cdc_byte.v byte_fifo.v terminal_top.v ps2_keyboard.v ps2_decoder.v
                ps2_ascii_table.v key_vt100.v
                ps2_keyboard_tdv.v ps2_decoder_tdv.v ps2_ascii_table_tdv.v key_tdv2200.v
+               term_tx_merge.v
                mips_counter.v term_banner.v
                term_console_feed.v term_panel.v term_panel_rom.v rate_meter.v
                ratio_meter.v
