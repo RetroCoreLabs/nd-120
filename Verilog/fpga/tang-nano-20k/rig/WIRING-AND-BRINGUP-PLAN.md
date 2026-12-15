@@ -54,7 +54,8 @@ inverter between the bus and each control pin.
 | `o_*`: the ten sniffs and BERROR (Tang drives) | **inverted: 1 = bus line asserted, idle 0** |
 | `i_*_out`: /BAPR_OUT, /BDRY_OUT, /BINPUT_OUT, /BDAP_OUT, /BREQ_OUT (Pico drives) | not inverted: 0 = the Pico asserts the line, idle 1 |
 | `i_oe_in0..2`, `i_bd_oe_bus` | 0 = enabled, idle 1 |
-| `i_le_out0..2`, `i_le_int` | rising edge loads, idle 0 |
+| `i_le_out0..2` | rising edge loads, idle 0 |
+| `i_le_int` | rising edge loads, idle 1: the Pico pulses it low (since 2026-12-15) |
 | `io_dbus` | the bus level of BD, not inverted |
 
 A leading `/` in a signal name below names the bus line. It does not mean the wire is
@@ -192,8 +193,10 @@ physical header pin once read from the Olimex board header.
   into a bitstream, not run on the board.** The core's own Verilog devices (floppy, SMD,
   WD, tape DMA) are joined to the bus inside the core, so the rig card does not see their
   cycles.
-- The Olimex 2.2 k pull-up on GPIO3 gives `LE_INT` a rising edge while the Pico is in
-  reset, which loads DBUS into the interrupt latch. Handled as on the card: wire 33
+- The Olimex 2.2 k pull-up on GPIO3 holds `LE_INT` high while the Pico is in reset. The
+  firmware rests it high too and loads the latch with a low pulse (since 2026-12-15), so a
+  Pico reset makes no edge; the first power-up can still load DBUS into the interrupt latch
+  as the wire rises with the supply. Handled as on the card: wire 33
   `/OE_INT` (ball 80, pull-up, idle 1) keeps BINT released and CAP_STROBE blocked until
   the firmware drives it low after writing a clean mask (unit test checks both).
 - Pico `nd_bus_gpio.c`: **scaffold, unvalidated, CMake-gated OFF**.
