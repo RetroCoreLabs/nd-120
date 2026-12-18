@@ -180,9 +180,13 @@ regular panel requests, and why they did no harm there is not known.
   the trigger back.
 - Settle the window before adding any new source of short PAN pulses,
   including the idle STAT3 pulse.
-- OPCOM output is slow on the boards because of this choice. Measured on the
-  Tang (`fast20`, 115200 console): a `0<17RD` dump of 1170 bytes took about
-  21 s, about 55 characters per second. See the README, "OPCOM output is slow".
+- OPCOM output on the boards runs at the speed ND designed: the microcode
+  sends one character per panel interrupt, from the 20 ms tick, and OPCOM did
+  not need to be fast. The conkick was our own speed-up, not part of the ND
+  design. Measured on the Tang (`fast20`, 115200 console): a `0<17RD` dump of
+  1170 bytes took about 21 s, about 55 characters per second. See the README,
+  "OPCOM output is slow". No work is planned on the window for the sake of
+  speed.
 
 ## 4. What was reverted (for the record)
 

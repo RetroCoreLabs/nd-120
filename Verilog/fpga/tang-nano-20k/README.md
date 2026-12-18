@@ -75,10 +75,10 @@ OPCOM is picky and the rules are not guessable:
 dumps come at about 55 characters per second (measured on `fast20`: 1170 bytes
 in about 21 s) while the line runs at 115200. The microcode sends one character
 per panel interrupt, and on the boards that interrupt comes from the 20 ms
-clock tick. A shortcut that asked for the next character at once is off in
-board builds, because its extra interrupts hung the CPU; the simulators still
-use it, so they print faster. Do not switch it on
-(`ND120_CONKICK_CONSOLE_SPEEDUP`) before the cause is fixed: see
+clock tick. That is the ND design: OPCOM did not need to be fast. A shortcut
+of our own that asked for the next character at once is off in board builds,
+because its extra interrupts hung the CPU; the simulators still use it, so
+they print faster. Leave it off (`ND120_CONKICK_CONSOLE_SPEEDUP`): see
 [the analysis, section 3g](ANALYSIS-cga-intr-masked-grant-root-cause.md).
 
 Use the committed driver rather than writing another one:
