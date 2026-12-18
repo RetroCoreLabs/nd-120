@@ -81,6 +81,7 @@ module BD_BANK_DECODE_tb;
       .SEMRQ_n_IN(1'b1),
       .BINPUT_n_IN(1'b1),
       .BDAP_n_IN(1'b1),
+      .BPERR_n_IN(1'b1),
       .BDRY_n_IN(1'b1),
       .BAPR_n_IN(1'b1),
 

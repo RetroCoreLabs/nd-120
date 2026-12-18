@@ -1,4 +1,4 @@
-# Unit testbench for the simulation-only ND-bus test device (IOX 1700)
+# Unit testbench for the simulation-only ND-bus test device (IOX 3000)
 # (repo convention: sim/ next to the module it tests)
 #
 # test-busdev - the device's IOX registers, the 4-write / 4-read DMA

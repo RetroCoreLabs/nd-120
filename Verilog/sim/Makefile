@@ -196,10 +196,10 @@ probe: nd120_probe.cpp
 BUS_CYCLES_DOC = ../docs/bus-cycles
 BUS_CYCLES_REC = bus_cycles_rec
 
-# The probe engine with the simulation-only bus test device at 1700
+# The probe engine with the simulation-only bus test device at 3000
 # (ND-BUS-DEVICES/BUS-TESTDEV, -DND120_BUS_TESTDEV): it adds DMA, the grant
 # chain, IDENT and answered memory cycles. Same engine as `probe`, own folder.
-TESTDEV_DIRS = -I../ND-BUS-DEVICES/BUS-IF/circuit -I../ND-BUS-DEVICES/DMA/circuit -I../ND-BUS-DEVICES/BUS-TESTDEV/circuit
+TESTDEV_DIRS = -I../ND-BUS-DEVICES/BUS-IF/circuit -I../ND-BUS-DEVICES/DMA/circuit -I../ND-BUS-DEVICES/BUS-TESTDEV/circuit -I../ND-BUS-DEVICES/MEMCARD/circuit
 probe-testdev: nd120_probe.cpp
 	$(VERILATOR) --trace-fst --vpi -Wall --cc ../ND120_TOP.v $(SUPPRESS_FLAGS) $(PROBE_DEFINES) -DND120_BUS_TESTDEV --public-flat-rw $(VERILATOR_DIRS) $(TESTDEV_DIRS) --exe $(PROBE_SOURCES) -CFLAGS "$(VERILATOR_DIRS) -I../../simDevices" --Mdir obj_dir_probe_testdev
 	cd obj_dir_probe_testdev && make -f VND120_TOP.mk VND120_TOP
@@ -224,6 +224,13 @@ test-bus-cycles: bus-cycles-record
 	done; \
 	if [ $$fail = 0 ]; then echo "TB_RESULT: PASS (bus-cycle diagrams match)"; else echo "TB_RESULT: FAIL"; exit 1; fi
 	python3 ../tests/bus_cycle_rules.py bus_cycles_check
+
+# The bus memory card with ECC (ND-BUS-DEVICES/MEMCARD) on the whole machine:
+# CPU read/write and range, the SINTRAN memory-type probe, DMA by the bus test
+# device. Several minutes; run by `make test-full` in Verilog/.
+test-memcard-machine: probe-testdev
+	ND120_PROBE_BIN=obj_dir_probe_testdev/VND120_TOP python3 -u examples/memcard_probe.py | tee memcard_machine.log
+	@grep -q "TB_RESULT: PASS" memcard_machine.log
 
 # Named handshake rules (BDRY~ after BDAP~, ...) on the committed cycle text,
 # plus the checker's self-test that breaks cycles on purpose. No simulation:

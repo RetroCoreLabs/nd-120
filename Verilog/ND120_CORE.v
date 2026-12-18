@@ -43,7 +43,8 @@ module ND120_CORE #(
     parameter INCLUDE_FLOPPY = 0,  //! ND_FLOPPY_DMA floppy 1560 (DMA flavor)
     parameter INCLUDE_SMD    = 0,  //! ND_SMD disk at 1540
     parameter INCLUDE_WD     = 0,  //! ND_WINCHESTER disk at 500 (ST506/8 inch)
-    parameter INCLUDE_TESTDEV = 0, //! ND_BUS_TESTDEV at 1700: SIMULATION ONLY, makes every bus cycle kind (docs/bus-waveform-docs-plan.md)
+    parameter INCLUDE_TESTDEV = 0, //! ND_BUS_TESTDEV at 3000: SIMULATION ONLY, makes every bus cycle kind (docs/bus-waveform-docs-plan.md)
+    parameter INCLUDE_MEMCARD = 0, //! ND_BUS_MEMCARD (memory card with ECC) at LL 0o300: SIMULATION ONLY; also fitted with INCLUDE_TESTDEV (ND-BUS-DEVICES/EXTERNAL-MEMORY-PLAN.md)
 
     // SMD controller type (passed straight to ND_SMD's HAS_WC_FLIPFLOP strap;
     // see docs/design/SMD-CONTROLLER-TYPE-SEAM.md). 1 = 15/10 MHz card (cards
@@ -559,6 +560,16 @@ module ND120_CORE #(
   // on BD~ and BDRY~; all ones when absent
   wire [23:0] s_tmem_bd_n;
   wire        s_tmem_bdry_n;
+  // Bus memory card with ECC (SIMULATION ONLY, with INCLUDE_TESTDEV)
+  wire [23:0] s_mcard_bd_n;
+  wire        s_mcard_bdry_n;
+  wire        s_mcard_bperr_n;
+  // What a DMA master reads back on BD~ and BDRY~ during its memory cycle: every
+  // memory on the backplane (the CPU board's and the bus memory cards'), as the
+  // wired-AND bus carries it. Before the memory cards existed this was the CPU
+  // board's drive alone, so a DMA cycle to a bus card timed out.
+  wire [23:0] s_dmam_bd_in_n   = BD_23_0_n_OUT & s_tmem_bd_n & s_mcard_bd_n;
+  wire        s_dmam_bdry_in_n = BDRY_n_OUT & s_tmem_bdry_n & s_mcard_bdry_n;
 
   /*---------------------------------------------
   *  BMCL - bus master clear to the I/O cards
@@ -761,11 +772,11 @@ module ND120_CORE #(
           .OUTGRANT_n(s_grant_fdma_smdm_n),
           .BMEM_n(BMEM_n),
           .BD_23_0_n_OUT(s_fdmam_bd_n),
-          .BD_23_0_n_IN(BD_23_0_n_OUT),
+          .BD_23_0_n_IN(s_dmam_bd_in_n),
           .BAPR_n(s_fdmam_bapr_n),
           .BINPUT_n(s_fdmam_binput_n),
           .BDAP_n(s_fdmam_bdap_n),
-          .BDRY_n(BDRY_n_OUT)
+          .BDRY_n(s_dmam_bdry_in_n)
       );
     end else begin : gen_no_floppy
       assign s_flp_rdata          = 16'd0;
@@ -880,11 +891,11 @@ module ND120_CORE #(
           .OUTGRANT_n(s_grant_smdm_wdm_n),
           .BMEM_n(BMEM_n),
           .BD_23_0_n_OUT(s_smdm_bd_n),
-          .BD_23_0_n_IN(BD_23_0_n_OUT),
+          .BD_23_0_n_IN(s_dmam_bd_in_n),
           .BAPR_n(s_smdm_bapr_n),
           .BINPUT_n(s_smdm_binput_n),
           .BDAP_n(s_smdm_bdap_n),
-          .BDRY_n(BDRY_n_OUT)
+          .BDRY_n(s_dmam_bdry_in_n)
       );
     end else begin : gen_no_smd
       assign s_grant_smd_wd   = s_grant_flp_smd;      // ident chain pass-through
@@ -1019,11 +1030,11 @@ module ND120_CORE #(
           .OUTGRANT_n(s_grant_wdm_tdm_n),
           .BMEM_n(BMEM_n),
           .BD_23_0_n_OUT(s_wdm_bd_n),
-          .BD_23_0_n_IN(BD_23_0_n_OUT),
+          .BD_23_0_n_IN(s_dmam_bd_in_n),
           .BAPR_n(s_wdm_bapr_n),
           .BINPUT_n(s_wdm_binput_n),
           .BDAP_n(s_wdm_bdap_n),
-          .BDRY_n(BDRY_n_OUT)
+          .BDRY_n(s_dmam_bdry_in_n)
       );
 
 `ifdef ND120_DMA_STALL_DBG
@@ -1094,7 +1105,7 @@ module ND120_CORE #(
   endgenerate
 
   /*---------------------------------------------
-  *  Bus test device at 1700 - SIMULATION ONLY.
+  *  Bus test device at 3000 - SIMULATION ONLY.
   *  An IOX write starts 4 DMA writes and 4 DMA
   *  reads through its own ND_DMA_MASTER (last in
   *  the grant chain), then interrupts on level
@@ -1110,8 +1121,8 @@ module ND120_CORE #(
       wire        s_tdma_ack, s_tdma_err, s_tdma_busy;
 
       ND_BUS_TESTDEV #(
-          .BASE_ADDR (16'o001700),
-          .IDENT_CODE(16'o000077),
+          .BASE_ADDR (16'o003000),
+          .IDENT_CODE(16'o000177),
           .INT_LEVEL (4'd10)
       ) BUS_TESTDEV (
           .sysclk(s_dev_clk),
@@ -1157,11 +1168,11 @@ module ND120_CORE #(
           .OUTGRANT_n(),               // end of the DMA grant chain
           .BMEM_n(BMEM_n),
           .BD_23_0_n_OUT(s_tdm_bd_n),
-          .BD_23_0_n_IN(BD_23_0_n_OUT),
+          .BD_23_0_n_IN(s_dmam_bd_in_n),
           .BAPR_n(s_tdm_bapr_n),
           .BINPUT_n(s_tdm_binput_n),
           .BDAP_n(s_tdm_bdap_n),
-          .BDRY_n(BDRY_n_OUT)
+          .BDRY_n(s_dmam_bdry_in_n)
       );
     end else begin : gen_no_testdev
       assign s_tdev_rdata   = 16'd0;
@@ -1205,11 +1216,11 @@ module ND120_CORE #(
           .OUTGRANT_n(s_grant_dma_fdma_n),
           .BMEM_n(BMEM_n),
           .BD_23_0_n_OUT(s_dma_bd_n),
-          .BD_23_0_n_IN(BD_23_0_n_OUT),
+          .BD_23_0_n_IN(s_dmam_bd_in_n),
           .BAPR_n(s_dma_bapr_n),
           .BINPUT_n(s_dma_binput_n),
           .BDAP_n(s_dma_bdap_n),
-          .BDRY_n(BDRY_n_OUT)
+          .BDRY_n(s_dmam_bdry_in_n)
       );
     end else begin : gen_no_dma_master
       assign s_grant_dma_fdma_n = OUTGRANT_n;  // grant chain pass-through
@@ -1231,8 +1242,8 @@ module ND120_CORE #(
   *  contribute all-ones, so the AND is exactly
   *  the ND120_TOP no-device pass-through.
   *--------------------------------------------*/
-  wire [23:0] s_bus_bd_in_n_wo_tmem = BD_23_0_n_IN & s_dev_bd_n & s_dma_bd_n & s_fdmam_bd_n & s_smdm_bd_n & s_wdm_bd_n & s_tdm_bd_n; // all but the test memory card
-  wire [23:0] s_bus_bd_in_n     = s_bus_bd_in_n_wo_tmem & s_tmem_bd_n;
+  wire [23:0] s_bus_bd_in_n_wo_tmem = BD_23_0_n_IN & s_dev_bd_n & s_dma_bd_n & s_fdmam_bd_n & s_smdm_bd_n & s_wdm_bd_n & s_tdm_bd_n; // all but the memory cards
+  wire [23:0] s_bus_bd_in_n     = s_bus_bd_in_n_wo_tmem & s_tmem_bd_n & s_mcard_bd_n;
   wire        s_bus_breq_n      = BREQ_n & s_dma_breq_n & s_fdmam_breq_n & s_smdm_breq_n & s_wdm_breq_n & s_tdm_breq_n;
   wire        s_bus_bapr_in_n   = BAPR_n_IN & s_dma_bapr_n & s_fdmam_bapr_n & s_smdm_bapr_n & s_wdm_bapr_n & s_tdm_bapr_n;
   wire        s_bus_binput_in_n = BINPUT_n_IN & s_dev_binput_n & s_dma_binput_n & s_fdmam_binput_n & s_smdm_binput_n & s_wdm_binput_n & s_tdm_binput_n;
@@ -1276,8 +1287,8 @@ module ND120_CORE #(
   // DesignDocuments/PAL-Code/SRC/44310D.txt). So the 7407 pulls BDRY~ low while
   // the PAL output is 0, and lets the line go while it is 1: driven value 0,
   // enable = (PAL output == 0). s_cpu_mem_bdry_n is that PAL output.
-  // The DMA masters read only the CPU board's part of BDRY~, not the other
-  // devices' (unchanged from before this terminator was added).
+  // The DMA masters read this line ANDed with the bus memory cards' BDRY~
+  // (s_dmam_bdry_in_n), not the I/O devices' IOX answers.
   ND_BUS_TERMINATOR #(.N(2)) TERM_BDRY_CPU (
       .DRIVE_n({1'b0,               s_cpu_bdry_tout_n}),
       .OE     ({~s_cpu_mem_bdry_n,  s_cpu_bdry_tout_oe}),
@@ -1290,7 +1301,7 @@ module ND120_CORE #(
 
   // BDRY~ as the CPU board reads it back: every driver except the board
   // memory's own part, which ND3202D ANDs in itself (s_ibdry_n).
-  assign s_bus_bdry_in_n = BDRY_n_IN & s_dev_bdry_n & s_cpu_bdry_tout_line_n & s_tmem_bdry_n;
+  assign s_bus_bdry_in_n = BDRY_n_IN & s_dev_bdry_n & s_cpu_bdry_tout_line_n & s_tmem_bdry_n & s_mcard_bdry_n;
 
   /*---------------------------------------------
   *  Bus test memory card - SIMULATION ONLY.
@@ -1300,10 +1311,10 @@ module ND120_CORE #(
   *  on the bus (the on-board memory never shows
   *  one). Same switch as the bus test device.
   *  It sees each line as the backplane carries
-  *  it, without its own drive. Its BDRY~ reaches
-  *  the CPU only: the DMA masters take BDRY~
-  *  from the CPU board, so a DMA cycle to this
-  *  card would time out (none is made).
+  *  it, without its own drive. The DMA masters
+  *  see its answer too (s_dmam_bd_in_n,
+  *  s_dmam_bdry_in_n), as on the real wired-AND
+  *  backplane.
   *--------------------------------------------*/
   generate
     if (INCLUDE_TESTDEV != 0) begin : gen_testmem
@@ -1326,6 +1337,52 @@ module ND120_CORE #(
     end else begin : gen_no_testmem
       assign s_tmem_bd_n   = 24'hFFFFFF;
       assign s_tmem_bdry_n = 1'b1;
+    end
+  endgenerate
+
+  /*---------------------------------------------
+  *  Bus memory card with ND ECC - SIMULATION
+  *  ONLY: with INCLUDE_MEMCARD, or with the test
+  *  device (INCLUDE_TESTDEV), like the test card.
+  *  Lower limit 0o300 x 16K words = physical
+  *  word 0o14000000 (6 MB), size 4 x 16K words:
+  *  above the CPU board's local range (PALs
+  *  44445B/44446B: BD23..21 = 0, i.e. below
+  *  0o10000000) and below the test memory card
+  *  at 0o20000000. Answers memory cycles, the
+  *  ECCR IOX write at 100115, and reports ECC
+  *  errors on BPERR~ + BD16..21
+  *  (ND-BUS-DEVICES/EXTERNAL-MEMORY-PLAN.md).
+  *--------------------------------------------*/
+  generate
+    if ((INCLUDE_TESTDEV != 0) || (INCLUDE_MEMCARD != 0)) begin : gen_memcard
+      ND_BUS_MEMCARD #(
+          .AW(16)
+      ) BUS_MEMCARD (
+          .sysclk     (s_dev_clk),
+          .sys_rst_n  (s_card_rst_n),  // BMCL, as the other cards
+          .ll_units   (10'o300),
+          .size_units (11'd4),
+          .ul_units   (),
+          .cfg_ok     (),
+          .BD_n       (BD_23_0_n_OUT & s_bus_bd_in_n_wo_tmem & s_tmem_bd_n),
+          .BMEM_n     (BMEM_n),
+          .BAPR_n     (BAPR_n_OUT & s_bus_bapr_in_n),
+          .BINPUT_n   (BINPUT_n_OUT & s_bus_binput_in_n),
+          .BDAP_n     (BDAP_n_OUT & s_bus_bdap_in_n),
+          .BIOXE_n    (BIOXE_n),
+          .BD_n_OUT   (s_mcard_bd_n),
+          .BDRY_n_OUT (s_mcard_bdry_n),
+          .BPERR_n_OUT(s_mcard_bperr_n),
+          .eccr       (),
+          .err_lamp   (),
+          .reads      (),
+          .writes     ()
+      );
+    end else begin : gen_no_memcard
+      assign s_mcard_bd_n    = 24'hFFFFFF;
+      assign s_mcard_bdry_n  = 1'b1;
+      assign s_mcard_bperr_n = 1'b1;
     end
   endgenerate
   wire        s_bus_bint10_n    = BINT10_n & s_dev_bint10_n;
@@ -1393,6 +1450,7 @@ module ND120_CORE #(
       .BINPUT_n_OUT(BINPUT_n_OUT),     //! Output-signal to "C PLUG", signal A18 BINPUT~ (Bus INPUT)
       .BDAP_n_IN(s_bus_bdap_in_n),     //! Input-signal from "C PLUG", signal C18 BDAP~ (Bus DAta Present)
       .BDAP_n_OUT(BDAP_n_OUT),         //! Output-signal to "C PLUG", signal C18 BDAP~ (Bus DAta Present)
+      .BPERR_n_IN(s_mcard_bperr_n),    //! C-PLUG B18 BPERR~: only the bus memory card drives it (1 without one)
       .BDRY_n_IN(s_bus_bdry_in_n),     //! Input-signal from "C PLUG", signal A19 BDRY~ (Bus Data ReadY)
       .BDRY_n_OUT(s_cpu_mem_bdry_n),   //! Output-signal to "C PLUG", signal A19 BDRY~ (Bus Data ReadY): the board memory's part
       .BDRY_TOUT_n(s_cpu_bdry_tout_n),   // BDRY~ time-out driver value (74F241 3A 2Y4)

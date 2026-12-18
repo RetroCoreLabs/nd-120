@@ -4,7 +4,7 @@ Next: Ronny wires the rig and runs the wiring test (Phase 3 step 1). The rig bui
 placed and routed (Gowin); the recorder is only if needed.
 
 The converter, `make bus-cycles` / `make test-bus-cycles`, the bus test
-device at IOX 1700, the bus test memory card at physical word 20000000
+device at IOX 3000, the bus test memory card at physical word 20000000
 (`ND-BUS-DEVICES/BUS-TESTDEV/circuit/ND_BUS_TESTMEM.v`, answers CPU memory
 reads and writes), the named handshake rules (`tests/bus_cycle_rules.py`,
 `make test-bus-rules`), the pages in [bus-cycles/index.md](bus-cycles/index.md)
@@ -52,8 +52,10 @@ checked by a unit test, so a wrong cycle fails instead of passing silently.
   - A short deposited test program drives it: IOX write, IOX read, start,
     wait for the interrupt, IDENT, read the status.
   - Its recorded cycles are the reference for LOKI on the rig.
-  - Built: IOX 1700-1707 (no other device in `docs/device-address-map.md`
-    uses it), interrupt level 10, ident code 77. Last in both the IDENT chain
+  - Built: IOX 3000-3007. The device table in service manual ND-NDSH02-03 lists
+    no device in 2640-3777 (it puts HDLC 7 at 2000-2017, which TPE CONFIGURATION checks);
+    interrupt level 10, ident code 177 (ND-06.014 appendix C gives no device
+    a code above 156; 77 is Terminal 32 on level 10). Last in both the IDENT chain
     and the DMA grant chain. Enabled by `-DND120_BUS_TESTDEV`
     (`make probe-testdev` in `Verilog/sim`); unit test `make test-busdev`.
 - A recording of a Verilog floppy/SMD boot is a later second check on real

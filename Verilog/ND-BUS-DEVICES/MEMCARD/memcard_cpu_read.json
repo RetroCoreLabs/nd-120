@@ -1,0 +1,89 @@
+{
+ "signal": [
+  {
+   "name": "OSC tick",
+   "wave": "p................."
+  },
+  [
+   "ND bus",
+   {
+    "name": "BAPR~",
+    "wave": "1..0.1............"
+   },
+   {
+    "name": "BMEM~",
+    "wave": "10.........1....0."
+   },
+   {
+    "name": "BINPUT~",
+    "wave": "1................."
+   },
+   {
+    "name": "BDAP~",
+    "wave": "1........0...1....",
+    "node": ".............d...."
+   },
+   {
+    "name": "BDRY~",
+    "wave": "1..........0..1...",
+    "node": "...........a..e..."
+   },
+   {
+    "name": "BD: CPU drives (address)",
+    "wave": "z3....z...........",
+    "data": [
+     "14000000"
+    ]
+   },
+   {
+    "name": "BD: card drives (data)",
+    "wave": "z.........4...z...",
+    "data": [
+     "54321"
+    ]
+   }
+  ],
+  [
+   "CPU board",
+   {
+    "name": "BDRY25~",
+    "wave": "1...........0..1..",
+    "node": "............b....."
+   },
+   {
+    "name": "BDRY50~",
+    "wave": "1............0..1."
+   },
+   {
+    "name": "DSTB~",
+    "wave": "10..........1.....",
+    "node": "............c....."
+   },
+   {
+    "name": "CD (CPU data bus)",
+    "wave": "5.........5.....5.",
+    "data": [
+     "0",
+     "54321",
+     "0"
+    ]
+   }
+  ]
+ ],
+ "edge": [
+  "a-|>b +1",
+  "b-c",
+  "c-|>d +1",
+  "d-|>e +1"
+ ],
+ "head": {
+  "text": "CPU memory read from a card on the ND bus (recorded in simulation)",
+  "tick": 0
+ },
+ "foot": {
+  "text": "a card pulls BDRY~, b/c next OSC edge: BDRY25~ on, DSTB~ rises = word 054321 STORED, d one edge later: CPU drops BDAP~ = card may let go, e card drops BDRY~. 1 tick = 25.43 ns. Active low, real level, octal."
+ },
+ "config": {
+  "hscale": 3
+ }
+}

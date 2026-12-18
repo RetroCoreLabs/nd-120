@@ -862,7 +862,7 @@ module ND120_TOP
   end
 `endif
 
-  // Bus test device at 1700 (ND-BUS-DEVICES/BUS-TESTDEV): SIMULATION ONLY,
+  // Bus test device at 3000 (ND-BUS-DEVICES/BUS-TESTDEV): SIMULATION ONLY,
   // opt-in with -DND120_BUS_TESTDEV. It makes DMA, the grant chain, IDENT and
   // answered memory cycles happen for the bus-cycle diagrams
   // (docs/bus-waveform-docs-plan.md). No board build defines it.
@@ -872,12 +872,22 @@ module ND120_TOP
   localparam CORE_INCLUDE_TESTDEV = 0;
 `endif
 
+  // Bus memory card with ECC (ND-BUS-DEVICES/MEMCARD): SIMULATION ONLY, opt-in
+  // with -DND120_BUS_MEMCARD, without the test device (so a run sees the card
+  // and no test device at IOX 3000). No board build defines it.
+`ifdef ND120_BUS_MEMCARD
+  localparam CORE_INCLUDE_MEMCARD = 1;
+`else
+  localparam CORE_INCLUDE_MEMCARD = 0;
+`endif
+
   ND120_CORE #(
       .INCLUDE_TAPE  (CORE_INCLUDE_TAPE),
       .INCLUDE_FLOPPY(CORE_INCLUDE_FLOPPY),
       .INCLUDE_SMD   (CORE_INCLUDE_SMD),
       .INCLUDE_WD    (CORE_INCLUDE_WD),
-      .INCLUDE_TESTDEV(CORE_INCLUDE_TESTDEV)
+      .INCLUDE_TESTDEV(CORE_INCLUDE_TESTDEV),
+      .INCLUDE_MEMCARD(CORE_INCLUDE_MEMCARD)
   ) CORE (
       .CACHE_SW(1'b1),   // console SW1: cache on, as it always was in sim
       .BAUD_9600(1'b0),  // no baud switch in sim: console at the build default speed

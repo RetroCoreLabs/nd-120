@@ -756,6 +756,8 @@ REGISTRY=(
   # --- backlog burn-down: previously orphaned tbs, verified passing, registered 27-AUG-2026 ---
   "ND-BUS-DEVICES/DMA/sim    :: test-dma-reset-pend    :: TB_RESULT: PASS"
   "ND-BUS-DEVICES/BUS-TESTDEV/sim :: test-busdev :: TB_RESULT: PASS"
+  # ND-bus memory card with ND ECC: LL/size range, ECCR (IOX 100115), ND-06.015 5.8.1 table, SINTRAN probe
+  "ND-BUS-DEVICES/MEMCARD/sim :: test-memcard :: TB_RESULT: PASS"
   # Named ND-bus handshake rules on the docs/bus-cycles text + self-test (fast, no sim)
   "sim :: test-bus-rules :: 49 rules checked, 0 failed"
   # Rig: the LOKI card glue modelled in the Tang (latches, U16, sniff inverters)

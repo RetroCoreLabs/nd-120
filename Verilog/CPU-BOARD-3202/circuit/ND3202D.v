@@ -59,6 +59,7 @@ module ND3202D (
     input  BDAP_n_IN,    //! Input-signal from "C PLUG", signal C18 BDAP~ (Bus DAta Present)
     output BDAP_n_OUT,   //! Output-signal to "C PLUG", signal C18 BDAP~ (Bus DAta Present)
 
+    input  BPERR_n_IN,   //! Input-signal from "C PLUG", signal B18 BPERR~ (Bus Parity error from a bus memory card), terminated (from ND120_CORE); 1 when no card drives it
     input  BDRY_n_IN,    //! Input-signal from "C PLUG", signal A19 BDRY~ (Bus Data ReadY): every OTHER driver of the line, incl. this board's 74F241 time-out driver (BDRY_TOUT_*), terminated (from ND120_CORE)
     output BDRY_n_OUT,   //! Output-signal to "C PLUG", signal A19 BDRY~ (Bus Data ReadY): the on-board MEMORY's contribution only
     output BDRY_TOUT_n,  //! BDRY~ driven value of the bus time-out driver (74F241 3A 2Y4, sheet 7)
@@ -975,7 +976,12 @@ TODO: Sort bits on output LED to match led numbering
   // Refactored CHIP 5C (ignoring s_pd1 as its always 0)
 
   // A1 => Y1
-  assign s_ibperr_n = 1'b1; // DISABLE BUS PARITY ERROR
+  // BPERR~ from the C plug, as chip 5C buffers it. This was tied to 1 here
+  // ("DISABLE BUS PARITY ERROR") while no bus memory card existed; every build
+  // without one still ties the port to 1 in ND120_CORE, so nothing changes for
+  // them. A bus memory card reports its ECC errors on this line (ND-06.016
+  // "BPERR: Bus Parity error. Fatal or correctable error from memory").
+  assign s_ibperr_n = BPERR_n_IN;
 
   assign s_ibinput_n = (s_binput_n_out & s_binput_n_in);
   assign s_isemrq_n = (s_semrq_n_out & s_semrq_n_in);

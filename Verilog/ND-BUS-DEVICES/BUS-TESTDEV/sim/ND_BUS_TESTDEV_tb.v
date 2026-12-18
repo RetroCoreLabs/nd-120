@@ -93,10 +93,10 @@ module ND_BUS_TESTDEV_tb;
     integer n;
     begin
       n = 0;
-      iox_read(16'o1704);
+      iox_read(16'o3004);
       while (!rd[3] && n < 2000) begin
         repeat (5) @(posedge clk);
-        iox_read(16'o1704);
+        iox_read(16'o3004);
         n = n + 1;
       end
     end
@@ -108,23 +108,25 @@ module ND_BUS_TESTDEV_tb;
     rst_n = 1;
 
     // registers
-    iox_write(16'o1703, 16'o000004);
-    iox_write(16'o1701, 16'o012345);
-    iox_read(16'o1700); check("seed read back", rd, 16'o012345);
-    iox_read(16'o1702); check("address read back", rd, 16'o000004);
-    iox_read(16'o1704); check("status idle", rd, 16'o0);
-    @(negedge clk); iox_addr = 16'o1704; #1 check("iox_sel own address", iox_sel, 1);
-    iox_addr = 16'o1710; #1 check("iox_sel other address", iox_sel, 0);
-    iox_addr = 16'o1704; iox_rd = 0; #1 check("rdata 0 when not reading", iox_rdata, 0);
+    iox_write(16'o3003, 16'o000004);
+    iox_write(16'o3001, 16'o012345);
+    iox_read(16'o3000); check("seed read back", rd, 16'o012345);
+    iox_read(16'o3002); check("address read back", rd, 16'o000004);
+    iox_read(16'o3004); check("status idle", rd, 16'o0);
+    @(negedge clk); iox_addr = 16'o3004; #1 check("iox_sel own address", iox_sel, 1);
+    iox_addr = 16'o3010; #1 check("iox_sel other address", iox_sel, 0);
+    iox_addr = 16'o1704; #1 check("iox_sel not at HDLC 3 address 1700-1717", iox_sel, 0);
+    iox_addr = 16'o2004; #1 check("iox_sel not at HDLC 7 address 2000-2017", iox_sel, 0);
+    iox_addr = 16'o3004; iox_rd = 0; #1 check("rdata 0 when not reading", iox_rdata, 0);
 
     // run: 4 writes, 4 reads, all match, interrupt on level 10
-    iox_write(16'o1705, 16'o000005);
+    iox_write(16'o3005, 16'o000005);
     run_and_wait;
     check("status done + int enable", rd, 16'o000011);
     check("writes", nwrites, 4);
     check("reads", nreads, 4);
     for (i = 0; i < 4; i = i + 1) check("memory word", mem[4 + i], 16'o012345 + i);
-    iox_read(16'o1706); check("matches", rd, 4);
+    iox_read(16'o3006); check("matches", rd, 4);
     check("int pending level 10", int_pending, 4'b0001);
 
     // IDENT on another level: no answer
@@ -132,33 +134,33 @@ module ND_BUS_TESTDEV_tb;
     #1 check("no ident on level 11", ident_hit, 0);
     check("grant passed on", ident_grant_out, 1);
     @(negedge clk); ident_strobe = 0;
-    // IDENT on level 10: answers 77 and clears interrupt enable
+    // IDENT on level 10: answers 177 and clears interrupt enable
     @(negedge clk); ident_level = 4'd10; ident_strobe = 1;
     #1 check("ident hit", ident_hit, 1);
-    check("ident code", ident_code, 16'o77);
+    check("ident code", ident_code, 16'o177);
     check("grant not passed", ident_grant_out, 0);
     @(negedge clk); ident_strobe = 0;
-    iox_read(16'o1704); check("status after ident", rd, 16'o000010);
+    iox_read(16'o3004); check("status after ident", rd, 16'o000010);
     check("no int pending after ident", int_pending, 4'b0000);
 
     // a wrong read-back word is not counted
     corrupt = 1;
-    iox_write(16'o1705, 16'o000004);
+    iox_write(16'o3005, 16'o000004);
     run_and_wait;
-    iox_read(16'o1706); check("matches with one bad word", rd, 3);
+    iox_read(16'o3006); check("matches with one bad word", rd, 3);
     corrupt = 0;
 
     // DMA error sets the error bit
     fail_all = 1;
-    iox_write(16'o1705, 16'o000004);
+    iox_write(16'o3005, 16'o000004);
     run_and_wait;
     check("status done + error", rd, 16'o000012);
-    iox_read(16'o1706); check("no matches on error", rd, 0);
+    iox_read(16'o3006); check("no matches on error", rd, 0);
     fail_all = 0;
 
     // clear
-    iox_write(16'o1705, 16'o000020);
-    iox_read(16'o1704); check("status after clear", rd, 16'o0);
+    iox_write(16'o3005, 16'o000020);
+    iox_read(16'o3004); check("status after clear", rd, 16'o0);
 
     $display("%0d checks, %0d failures", checks, errors);
     if (errors == 0) $display("TB_RESULT: PASS");

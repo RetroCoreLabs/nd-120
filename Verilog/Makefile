@@ -113,6 +113,11 @@ test-full: test
 # WaveJSON text of every bus cycle kind with docs/bus-cycles/ (the pictures
 # are not compared). Plan: docs/bus-waveform-docs-plan.md.
 	$(MAKE) -C sim test-bus-cycles
+	@echo "==== system gate: ND-bus memory card with ECC on the whole machine ===="
+# CPU read/write and range (IIC 11 outside), the SINTRAN memory-type probe
+# (IIC 10, PES E0) and DMA by the bus test device, against
+# ND-BUS-DEVICES/MEMCARD (plan: ND-BUS-DEVICES/EXTERNAL-MEMORY-PLAN.md).
+	$(MAKE) -C sim test-memcard-machine
 	@echo "==== system gate: runSim FF console vs golden ===="
 # golden/console_ff_golden.log was recorded while the C device models still
 # printed their IDENT/interrupt trace unconditionally. Those prints are OFF by

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 r"""
-bus_testdev_probe.py - drive the simulation-only bus test device at IOX 1700
+bus_testdev_probe.py - drive the simulation-only bus test device at IOX 3000
 (ND-BUS-DEVICES/BUS-TESTDEV/circuit/ND_BUS_TESTDEV.v) and record every bus
 line once per tick, for the bus-cycle diagrams (docs/bus-waveform-docs-plan.md).
 
@@ -11,30 +11,30 @@ The machine boots to the MOPC prompt, then two small programs run.
 
 Part 1, deposited at 20 and started with 20!:
     020 044020  LDA 040        ; A = memory word address (070000)
-    021 165703  IOX 1703       ; write the address register
+    021 167003  IOX 3003       ; write the address register
     022 044017  LDA 041        ; A = data seed (012345)
-    023 165701  IOX 1701       ; write the seed register
-    024 165700  IOX 1700       ; read the seed back
+    023 167001  IOX 3001       ; write the seed register
+    024 167000  IOX 3000       ; read the seed back
     025 004015  STA 042
-    026 165702  IOX 1702       ; read the address back
+    026 167002  IOX 3002       ; read the address back
     027 004014  STA 043
     030 170404  SAA 4          ; control: start (bit 2), interrupt still off
-    031 165705  IOX 1705       ; -> 4 DMA writes, then 4 DMA reads
+    031 167005  IOX 3005       ; -> 4 DMA writes, then 4 DMA reads
     032 151000  WAIT           ; back to MOPC
     040 070000, 041 012345     constants
 The device then writes 012345..012350 to words 070000..070003 and reads
 them back, through its own ND_DMA_MASTER and the real bus arbiter.
 
 Part 2, deposited at 50 and started with 50! once the transfers are done:
-    050 165704  IOX 1704       ; status (expect 010: done)
+    050 167004  IOX 3004       ; status (expect 010: done)
     051 004373  STA 044
-    052 165706  IOX 1706       ; matches (expect 4)
+    052 167006  IOX 3006       ; matches (expect 4)
     053 004372  STA 045
     054 170401  SAA 1          ; control: interrupt enable -> level 10 pending
-    055 165705  IOX 1705
-    056 143604  IDENT PL10     ; the device answers with its ident code 77
+    055 167005  IOX 3005
+    056 143604  IDENT PL10     ; the device answers with its ident code 177
     057 004367  STA 046
-    060 165704  IOX 1704       ; status again (interrupt enable cleared: 010)
+    060 167004  IOX 3004       ; status again (interrupt enable cleared: 010)
     061 004366  STA 047
     062 151000  WAIT
 The interrupt is turned on only here, right before the IDENT that clears
@@ -74,15 +74,15 @@ WATCH = [
 ]
 
 PART1 = {
-    0o20: 0o044020, 0o21: 0o165703, 0o22: 0o044017, 0o23: 0o165701,
-    0o24: 0o165700, 0o25: 0o004015, 0o26: 0o165702, 0o27: 0o004014,
-    0o30: 0o170404, 0o31: 0o165705, 0o32: 0o151000,
+    0o20: 0o044020, 0o21: 0o167003, 0o22: 0o044017, 0o23: 0o167001,
+    0o24: 0o167000, 0o25: 0o004015, 0o26: 0o167002, 0o27: 0o004014,
+    0o30: 0o170404, 0o31: 0o167005, 0o32: 0o151000,
     0o40: 0o070000, 0o41: 0o012345,
 }
 PART2 = {
-    0o50: 0o165704, 0o51: 0o004373, 0o52: 0o165706, 0o53: 0o004372,
-    0o54: 0o170401, 0o55: 0o165705, 0o56: 0o143604, 0o57: 0o004367,
-    0o60: 0o165704, 0o61: 0o004366, 0o62: 0o151000,
+    0o50: 0o167004, 0o51: 0o004373, 0o52: 0o167006, 0o53: 0o004372,
+    0o54: 0o170401, 0o55: 0o167005, 0o56: 0o143604, 0o57: 0o004367,
+    0o60: 0o167004, 0o61: 0o004366, 0o62: 0o151000,
 }
 # Part 3: a CPU memory write and read ANSWERED on the bus, by the test memory
 # card (ND-BUS-DEVICES/BUS-TESTDEV/circuit/ND_BUS_TESTMEM.v) at physical word
