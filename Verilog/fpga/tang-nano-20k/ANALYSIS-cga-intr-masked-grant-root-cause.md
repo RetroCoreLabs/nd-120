@@ -149,6 +149,41 @@ the CGA_TRAP panel-vs-macro classifier and the INTRQN trigger use one consistent
 snapshot (or hold PAN as a level like the real STAT3). The faithful STAT3 fix
 removes the un-original trigger; the interlock hardens against legitimate ones.
 
+## 3g. Current state: trigger removed, the window is still there
+
+Only the trigger (the conkick) is gone. The logic that turned it into a hang
+is unchanged:
+
+| Where | What it does today |
+|---|---|
+| `DELILAH-CPU/CGA_INTR/circuit/CGA_INTR.v`, `MEMORY_2` | INTRQN is still a registered copy of `PAN or IRQ`, so it can outlast a short PAN pulse |
+| `DELILAH-CPU/CGA_TRAP/circuit/CGA_TRAP_BRKDET.v`, `INTR` | the trap still starts on `IFETCH & INTRQ` |
+| `DELILAH-CPU/CGA_TRAP/circuit/CGA_TRAP_TVGEN_P2.v`, `GATES_6` | panel or macro is still decided by the LIVE PAN signal |
+
+The commits in `CGA_INTR` and `CGA_TRAP` since the fix do not touch these
+three places. Option (b) of 3e (store PAN together with INTRQN) is not built
+and not tested.
+
+**Is it an RTL bug?** Section 1 and "RESIDUAL" above disagree. The four points
+were compared with the DELILAH sheets and match, so this is not a copying
+mistake: the window is in the design as drawn. "RTL structural bug" above
+means that the RTL has the window, not that it differs from the drawing.
+
+**Open contradiction:** 3f says the 68705 keeps STAT3 low while idle. The ROM
+bytes say it pulses PB4 about every 3 ms (ROM 0x0153, see
+`docs/panel-clock-68705.md`). If that is right, the real machine did see
+regular panel requests, and why they did no harm there is not known.
+
+**Consequences:**
+
+- Do not define `ND120_CONKICK_CONSOLE_SPEEDUP` in a board build. It brings
+  the trigger back.
+- Settle the window before adding any new source of short PAN pulses,
+  including the idle STAT3 pulse.
+- OPCOM output is slow on the boards because of this choice. Measured on the
+  Tang (`fast20`, 115200 console): a `0<17RD` dump of 1170 bytes took about
+  21 s, about 55 characters per second. See the README, "OPCOM output is slow".
+
 ## 4. What was reverted (for the record)
 
 The trap-side guard `INTRQ := INTRQ & (PAN | IRQ)` in CGA_TRAP (+ IRQ port wired in

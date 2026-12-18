@@ -187,6 +187,13 @@ The panel clock is emulated by `CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v`
 - STAT3 idle pulse: the ROM pulses PB4 every ~3 ms while idle (0x0153); the
   Tang analysis 3f says it does not. Decide whether to model it (it is the
   same edge the old "conkick" manufactured, and that tripped the INTRQN lag).
+- **INTRQN can outlast a short PAN pulse (open).** The trap then takes a panel
+  request for a macro interrupt, reads an empty vector and goes to level 10.
+  The trigger (the conkick) is removed from board builds; the logic is
+  unchanged and matches the DELILAH sheets. It blocks the idle pulse above
+  and fast OPCOM output (now about 55 characters per second). Candidate, not
+  built: store PAN together with INTRQN. Details:
+  `fpga/tang-nano-20k/ANALYSIS-cga-intr-masked-grant-root-cause.md` 3g.
 
 ---
 

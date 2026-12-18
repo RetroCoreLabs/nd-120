@@ -71,6 +71,16 @@ OPCOM is picky and the rules are not guessable:
   115200 for EVERY variant (`src/tang20k_defines.v:554`, unconditional) -
   scripts written before that opened 9600 and must be updated.
 
+**OPCOM output is slow, and it is not the baud rate.** Register and memory
+dumps come at about 55 characters per second (measured on `fast20`: 1170 bytes
+in about 21 s) while the line runs at 115200. The microcode sends one character
+per panel interrupt, and on the boards that interrupt comes from the 20 ms
+clock tick. A shortcut that asked for the next character at once is off in
+board builds, because its extra interrupts hung the CPU; the simulators still
+use it, so they print faster. Do not switch it on
+(`ND120_CONKICK_CONSOLE_SPEEDUP`) before the cause is fixed: see
+[the analysis, section 3g](ANALYSIS-cga-intr-masked-grant-root-cause.md).
+
 Use the committed driver rather than writing another one:
 
 ```bash
