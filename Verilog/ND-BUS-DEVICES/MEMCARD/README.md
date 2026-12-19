@@ -226,12 +226,45 @@ cleared by master clear (ND-06.015 D.3.3).
 
 The card has exactly ONE IOX register. Everything else on IOX is ignored.
 
+**ECCR is one address shared by every memory card.** "One register controls all the
+memory cards on the ND-100 bus" (ND-06.026, line 4976 of the NDInsight text); "Each
+memory module has its own ECC network" (ND-06.015 5.7). Every card holds its own copy
+of the 5 ECCR bits, and every card takes the same IOX 100115 at the same time. The
+device lists (ND-06.015 IOX address list, ND-830005 test programs, service manual
+ND-NDSH02-03) give ECCR one address, 100115, and no address per card. With four cards
+fitted, `TRR ECCR` loads all four at once, and all four always hold the same value.
+
+**How the IOX goes on the bus** (ND-06.016 section III.2, figure III.2.4, "IOX/IOXT
+Output Transfer"):
+1. Address cycle: the CPU puts 100115 on BD~ with BAPR~. Every interface latches it.
+2. Data cycle: the CPU puts the A register on BD~, and only when it is valid pulls
+   BIOXE~. "Upon receiving BIOXE active, all I/O interfaces look at the device register
+   address"; "the interface that finds equal address strobes the content of the BD lines
+   ... into the specified device register. The interface then activates the signal
+   BDRY".
+3. "The handshake logic turns BIOXE off upon reception of BDRY. BIOXE off implies that
+   the accessed I/O interface turns BDRY off."
+
+With several cards, every card pulls BDRY~ (a wired line, low while any card pulls it).
+The CPU takes BIOXE~ away on the FIRST BDRY~ it sees, so **each card must have taken the
+data by the time it answers, and must take it at the BIOXE~ leading edge**, not later: a
+slower card cannot count on BIOXE~ staying low for its own answer. This card takes the
+data on the first clock with BIOXE~ low and answers BDRY~ in the same clock, and lets go
+of BDRY~ when BIOXE~ goes high - the rule above. The ND-120 board's own memory answers
+the same IOX the same way (`PAL/PAL_44310D.v`: BDRY on BIOXL & ECCR, held while BIOXE).
+
+**Direction:** "The IOX/IOXT transfer direction is selected by the I/O interface that
+finds equal after the reception of BIOXE"; an input register answers by pulling BINPUT~
+(ND-06.016 III.2, Case 2). The CPU cannot ask for a read. ECCR is not an input register,
+so a memory card never pulls BINPUT~, and every IOX to 100115 is a write. That is why the
+card does not look at BINPUT~ on an IOX, and why ECCR can never be read back.
+
 | IOX address | Direction | The card | Source |
 |---|---|---|---|
 | 100115 | write (`TRR ECCR`, or `IOXT` with T = 100115) | takes BD0-4~ into ECCR, answers BDRY~ | ND-06.015 5.8.1; recorded below |
-| 100115 | read | **not defined by ND**: the manuals only say ECCR "is loaded by the TRR instruction". The card does not look at BINPUT~ on an IOX, so ANY IOX to 100115 loads ECCR from BD0-4~. Whether the CPU can make an IOX read of 100115 at all, and what a real card does with it, is **NOT VERIFIED** | ND-06.015, ND-06.026, ND-06.016 |
+| 100115 | read | does not exist: the interface chooses the direction, and a memory card never pulls BINPUT~, so every IOX to 100115 is a write | ND-06.016 III.2 |
 | 100114, 100116 and every other address | either | no answer; the CPU times out (IOX error on level 14, ND-06.016 II.4.2) | recorded below |
-| ECCR read-back | - | not possible: ND defines no read of ECCR | ND-06.015 |
+| ECCR read-back | - | not possible: ECCR is write-only (see Direction above) | ND-06.016 III.2, ND-06.015 |
 | IDENT (interrupt answer) | - | no answer: the card has no interrupt | port list |
 
 ![ioxt_100115](waves/ioxt_100115.svg)
@@ -245,8 +278,7 @@ The data 0 is the released level on BD~, so the master's data lane shows only th
 
 `IOXT` 100114 and 100116 ([json](waves/ioxt_100114.json), [json](waves/ioxt_100116.json)):
 the neighbours of ECCR. The card drives nothing; the CPU ends the IOX on its time-out.
-In both, BINPUT~ stays high for the whole unanswered cycle, so these recordings do not
-show which direction the CPU gives an IOX read; that is open (see the table).
+BINPUT~ stays high in both: nobody answered, and only an answering interface pulls it.
 
 ## 6. Not modelled / not verified
 
@@ -259,4 +291,7 @@ show which direction the CPU gives an IOX read; that is open (see the table).
 - The semaphore read (BSEMA~): the card has no BSEMA~ input and treats it as an ordinary
   read. ND-06.026 says such a cycle locks the bus for two cycles; what a memory card must
   do in it is not read yet.
-- IOX read of 100115: see section 5.
+- What a REAL ND memory card does inside when several cards answer the same ECCR write
+  (how long each holds BDRY~): no card schematic has been read. The bus rule above
+  (take the data at the BIOXE~ leading edge, let go of BDRY~ when BIOXE~ goes high) is
+  what the spec requires and what this card does.

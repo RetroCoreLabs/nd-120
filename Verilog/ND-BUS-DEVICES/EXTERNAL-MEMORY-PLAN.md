@@ -557,5 +557,11 @@ Speed options (all latencies are ESTIMATES except where a source is given):
 | D. new board: wide BD paths to GPIO + PIO | 300-500 ns | SRAM | new PCB | moderate |
 | E. new board: FPGA/CPLD + fast SRAM answers the bus, RP2350 sets it up and holds ECCR | 200-320 ns | 2M-4M words | new PCB | most work; ND speed |
 
+**ECCR on LOKI:** IOX 100115 is shared by every memory card, and the CPU takes BIOXE~ away
+on the FIRST BDRY~ it sees (ND-06.016 III.2). With the ND-120 board's own memory answering
+the same IOX (PAL 44310D), the LOKI firmware must take BD0-4~ at the BIOXE~ leading edge
+(in the PIO, not in a C loop that may come late) and must never pull BINPUT~ for it.
+Details: [MEMCARD/README.md](MEMCARD/README.md) section 5.
+
 A slow card is legal: the CPU just waits. A cycle held near the time-out also delays
 refresh (section 5).
