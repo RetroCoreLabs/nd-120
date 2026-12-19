@@ -1,0 +1,17 @@
+# edge times in sysclk ticks from the BAPR~ fall, recorded at the card
+mem_write                    BDAP~ low +6, BDRY~ low +7, BDAP~ high +9, BDRY~ high +10, cycle end +10
+mem_read                     BDAP~ low +6, BDRY~ low +8, BDAP~ high +10, BDRY~ high +11, card data on BD~ +7, cycle end +11
+mem_write_out_of_range       BDAP~ low +6, BDAP~ high +1028, cycle end +1028
+mem_read_out_of_range        BDAP~ low +6, BDAP~ high +973, cycle end +973
+eccr_write                   BDAP~ low +6, BIOXE~ low +6, BDRY~ low +7, BDAP~ high +8, BIOXE~ high +8, BDRY~ high +9, cycle end +9
+mem_write_test_bits          BDAP~ low +6, BDRY~ low +7, BDAP~ high +9, BDRY~ high +10, cycle end +10
+mem_read_single_error_any    BDAP~ low +6, BDRY~ low +8, BDAP~ high +10, BDRY~ high +11, card data on BD~ +7, BPERR~ low +7, cycle end +11
+mem_read_single_error_quiet  BDAP~ low +6, BDRY~ low +8, BDAP~ high +10, BDRY~ high +11, card data on BD~ +7, cycle end +11
+mem_read_fatal_error         BDAP~ low +6, BDRY~ low +8, BDAP~ high +10, BDRY~ high +11, card data on BD~ +7, BPERR~ low +7, cycle end +11
+mem_read_ecc_disabled        BDAP~ low +6, BDRY~ low +8, BDAP~ high +10, BDRY~ high +11, cycle end +11
+ioxt_100115                  BDAP~ low +6, BIOXE~ low +6, BDRY~ low +7, BDAP~ high +8, BIOXE~ high +8, BDRY~ high +9, cycle end +9
+ioxt_100114                  BDAP~ low +6, BIOXE~ low +6, BDAP~ high +830, BIOXE~ high +830, cycle end +830
+ioxt_100116                  BDAP~ low +6, BIOXE~ low +6, BDAP~ high +922, BIOXE~ high +922, cycle end +922
+dma_write                    BDAP~ low +3, BDRY~ low +4, BDAP~ high +5, BDRY~ high +6, cycle end +6
+dma_read                     BDAP~ low +3, BDRY~ low +5, BDAP~ high +6, BDRY~ high +7, card data on BD~ +4, cycle end +7
+refresh                      BREF~ low for 7 ticks, card silent

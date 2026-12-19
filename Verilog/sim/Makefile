@@ -232,6 +232,32 @@ test-memcard-machine: probe-testdev
 	ND120_PROBE_BIN=obj_dir_probe_testdev/VND120_TOP python3 -u examples/memcard_probe.py | tee memcard_machine.log
 	@grep -q "TB_RESULT: PASS" memcard_machine.log
 
+# WaveDrom pictures of every bus cycle the memory card sees, recorded on the
+# whole machine (examples/memcard_wave_probe.py) and drawn + checked by
+# ../tests/memcard_wavedrom.py. Docs: ../ND-BUS-DEVICES/MEMCARD/README.md.
+#   make memcard-waves        regenerate ../ND-BUS-DEVICES/MEMCARD/waves/
+#   make test-memcard-waves   record again, draw into memcard_waves_check/ and
+#                             compare the TEXT (.json, cycles.txt) with the docs
+MEMCARD_WAVES_DOC = ../ND-BUS-DEVICES/MEMCARD/waves
+MEMCARD_WAVES_REC = memcard_waves_rec
+memcard-waves-record: probe-testdev
+	mkdir -p $(MEMCARD_WAVES_REC)
+	LOKI_OUT=$(MEMCARD_WAVES_REC) ND120_PROBE_BIN=obj_dir_probe_testdev/VND120_TOP python3 -u examples/memcard_wave_probe.py > $(MEMCARD_WAVES_REC)/probe.log 2>&1 || { tail -20 $(MEMCARD_WAVES_REC)/probe.log; exit 1; }
+
+memcard-waves: memcard-waves-record
+	python3 ../tests/memcard_wavedrom.py $(MEMCARD_WAVES_REC) --out $(MEMCARD_WAVES_DOC) --svg
+
+test-memcard-waves: memcard-waves-record
+	python3 ../tests/memcard_wavedrom.py $(MEMCARD_WAVES_REC) --out memcard_waves_check
+	@fail=0; for f in $(MEMCARD_WAVES_DOC)/*.json $(MEMCARD_WAVES_DOC)/cycles.txt; do \
+	  n=$$(basename $$f); \
+	  if ! cmp -s $$f memcard_waves_check/$$n; then echo "DIFFERS: $$n"; diff $$f memcard_waves_check/$$n | head -20; fail=1; fi; \
+	done; \
+	for f in memcard_waves_check/*.json; do \
+	  n=$$(basename $$f); [ -f $(MEMCARD_WAVES_DOC)/$$n ] || { echo "NEW PICTURE, not in the docs: $$n"; fail=1; }; \
+	done; \
+	if [ $$fail = 0 ]; then echo "TB_RESULT: PASS (memory card diagrams match)"; else echo "TB_RESULT: FAIL"; exit 1; fi
+
 # Named handshake rules (BDRY~ after BDAP~, ...) on the committed cycle text,
 # plus the checker's self-test that breaks cycles on purpose. No simulation:
 # runs in a second. The full gate above checks the same rules on a fresh run.

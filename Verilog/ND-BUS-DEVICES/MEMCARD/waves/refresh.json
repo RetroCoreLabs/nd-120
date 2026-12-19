@@ -1,0 +1,53 @@
+{
+ "signal": [
+  [
+   "bus, other agents",
+   {
+    "name": "BMEM~",
+    "wave": "1..0...1....."
+   },
+   {
+    "name": "BREF~",
+    "wave": "1..0.....1..."
+   },
+   {
+    "name": "BD~ from master",
+    "wave": "z............",
+    "data": []
+   }
+  ],
+  {},
+  [
+   "memory card",
+   {
+    "name": "BD~ card drives",
+    "wave": "z............",
+    "data": []
+   },
+   {
+    "name": "BDRY~ card drives",
+    "wave": "1............"
+   },
+   {
+    "name": "BPERR~ card drives",
+    "wave": "1............"
+   },
+   {
+    "name": "ECCR (in card)",
+    "wave": "5............",
+    "data": [
+     "0"
+    ]
+   }
+  ]
+ ],
+ "head": {
+  "text": "Refresh cycle (BMEM~ + BREF~, no BAPR~): not answered by the card"
+ },
+ "foot": {
+  "text": "Recorded in simulation. 1 tick = 25.43 ns. Active low, real level; BD = logic level, octal."
+ },
+ "config": {
+  "hscale": 2
+ }
+}

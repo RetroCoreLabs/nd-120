@@ -41,6 +41,8 @@ Verilog/sim/waveform-sync.vcd
 Verilog/sim/bus_cycles_rec/
 Verilog/sim/bus_cycles_check/
 Verilog/sim/memcard_machine.log
+Verilog/sim/memcard_waves_rec/
+Verilog/sim/memcard_waves_check/
 
 # Gowin project user state (window layout)
 Verilog/ND-120-Gowin/*.gprj.user

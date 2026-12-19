@@ -118,6 +118,10 @@ test-full: test
 # (IIC 10, PES E0) and DMA by the bus test device, against
 # ND-BUS-DEVICES/MEMCARD (plan: ND-BUS-DEVICES/EXTERNAL-MEMORY-PLAN.md).
 	$(MAKE) -C sim test-memcard-machine
+	@echo "==== system gate: memory card WaveDrom pictures vs ND-BUS-DEVICES/MEMCARD/waves ===="
+# Records every bus cycle the card sees on the whole machine and compares the
+# WaveJSON text with the committed pictures (ND-BUS-DEVICES/MEMCARD/README.md).
+	$(MAKE) -C sim test-memcard-waves
 	@echo "==== system gate: runSim FF console vs golden ===="
 # golden/console_ff_golden.log was recorded while the C device models still
 # printed their IDENT/interrupt trace unconditionally. Those prints are OFF by

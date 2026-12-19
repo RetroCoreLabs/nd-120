@@ -1,0 +1,64 @@
+{
+ "signal": [
+  [
+   "bus, other agents",
+   {
+    "name": "BAPR~",
+    "wave": "1..0.1.........."
+   },
+   {
+    "name": "BINPUT~",
+    "wave": "1..............."
+   },
+   {
+    "name": "BDAP~",
+    "wave": "1........0.1...."
+   },
+   {
+    "name": "BIOXE~",
+    "wave": "1........0.1...."
+   },
+   {
+    "name": "BD~ from master",
+    "wave": "z3....z.........",
+    "data": [
+     "100115"
+    ]
+   }
+  ],
+  {},
+  [
+   "memory card",
+   {
+    "name": "BD~ card drives",
+    "wave": "z...............",
+    "data": []
+   },
+   {
+    "name": "BDRY~ card drives",
+    "wave": "1.........0.1..."
+   },
+   {
+    "name": "BPERR~ card drives",
+    "wave": "1..............."
+   },
+   {
+    "name": "ECCR (in card)",
+    "wave": "5.........5.....",
+    "data": [
+     "4",
+     "0"
+    ]
+   }
+  ]
+ ],
+ "head": {
+  "text": "IOXT 100115 (A = 0): ECCR := 0, answered"
+ },
+ "foot": {
+  "text": "Recorded in simulation. 1 tick = 25.43 ns. Active low, real level; BD = logic level, octal."
+ },
+ "config": {
+  "hscale": 2
+ }
+}

@@ -1,0 +1,65 @@
+{
+ "signal": [
+  [
+   "bus, other agents",
+   {
+    "name": "BMEM~",
+    "wave": "10.........1......"
+   },
+   {
+    "name": "BAPR~",
+    "wave": "1..0.1............"
+   },
+   {
+    "name": "BINPUT~",
+    "wave": "1................."
+   },
+   {
+    "name": "BDAP~",
+    "wave": "1........0...1...."
+   },
+   {
+    "name": "BD~ from master",
+    "wave": "z3....z...........",
+    "data": [
+     "14000020"
+    ]
+   }
+  ],
+  {},
+  [
+   "memory card",
+   {
+    "name": "BD~ card drives",
+    "wave": "z.........4...z...",
+    "data": [
+     "1"
+    ]
+   },
+   {
+    "name": "BDRY~ card drives",
+    "wave": "1..........0..1..."
+   },
+   {
+    "name": "BPERR~ card drives",
+    "wave": "1................."
+   },
+   {
+    "name": "ECCR (in card)",
+    "wave": "5.................",
+    "data": [
+     "0"
+    ]
+   }
+  ]
+ ],
+ "head": {
+  "text": "Read with a single error, ECCR 0: corrected, NOT reported"
+ },
+ "foot": {
+  "text": "Recorded in simulation. 1 tick = 25.43 ns. Active low, real level; BD = logic level, octal."
+ },
+ "config": {
+  "hscale": 2
+ }
+}

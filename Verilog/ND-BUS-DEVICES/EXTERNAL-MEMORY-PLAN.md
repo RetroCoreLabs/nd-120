@@ -1,6 +1,6 @@
 # External ND-bus memory card - analysis and plan
 
-**Next:** the LOKI C model of the card, sharing the unit test vectors (step 5 below).
+**Next:** memory-card firmware for the LOKI rev1 board, tested against the Verilator ND-120 first (step 5 and section 9).
 
 Goal: a memory card on the ND-100 bus, OUTSIDE the ND-120 board's own memory, that
 - answers only its own address range, set by a start (lower limit) and a size;
@@ -482,8 +482,12 @@ choices give syndrome 10101 / 01010, both fatal. The unit test checks both words
    100B - 5 = 73B, the measured difference. The two LPHYSPAGE values come from the
    memory layout (local memory 4 MB, card at LL 300); they were not read out of the
    running machine.
-5. **LOKI C model** of the same card (decided: LOKI C DMA test), sharing the test
-   vectors, then on the Tang<->Pico rig.
+5. **LOKI memory-card firmware on the rev1 board, firmware first (decided by Ronny).**
+   Tested first against the Verilator ND-120 (the real CPU RTL), sharing this card's
+   unit test vectors and the recorded cycles in `MEMCARD/waves/`, then on the
+   Tang<->Pico rig. Why a separate firmware and its limits: section 9.
+   How the card works, with every cycle recorded as a WaveDrom picture:
+   [MEMCARD/README.md](MEMCARD/README.md).
 6. Hardware card (section 8).
 
 **NOT VERIFIED:** that the rig's 31 wires carry all 24 BD lines plus BMEM~, BAPR~,
@@ -509,3 +513,49 @@ Settings: LL and size on switches, with LEDs on the card showing the setting (de
   the bus until configured is a suggestion, NOT VERIFIED against ND bus power-up timing.
 - Not researched yet: other static RAM makers, lead times, SPI flash parts, and how the
   bitstream is written to the flash (JTAG, USB, or the onboard MCU).
+
+## 9. A memory card on LOKI
+
+Question: can LOKI (the RP2350 ND-bus card, LOKI repository) also be the memory card,
+or does it need its own variant? Read in the LOKI repository; each point names its file.
+
+**Today's LOKI firmware cannot also be a memory card:**
+- It ignores memory cycles on purpose: a cycle is LOKI's only if BMEM~ is high at BAPR~
+  (`src/bus/nd_bus_slave.c` 54-61, which cites ND's 3207 doing the same).
+- The PIO bus engine fills the chip's program space: 32, 32 and 30 of 32 instructions
+  (`docs/PIO-BUS-ENGINE.md` line 49). There is no room for a memory-slave program beside
+  the DMA, IOX and IDENT programs. That engine is simulated and "not run on hardware"
+  (same file, line 3).
+- All 24 BD lines pass through one shared 8-bit path and three latches in and three
+  out (`docs/BUS-INTERFACE-HW.md` 58-62): every address in and every word out is 2-3
+  byte moves.
+- Its fastest simulated slave answer, IOX read BAPR~ to BDRY~, is 897 ns with a 0.05 µs
+  loop (`docs/PIO-BUS-ENGINE.md` 141-146). ND's own memory: 320 ns read, 200 ns write.
+- rev1 does not connect BPERR~ or BREF~ (`docs/HARDWARE.md` 1226, 1233). Without BPERR~
+  the card cannot report an ECC error, so SINTRAN's memory-type probe and TPE
+  CONFIGURATION would type it "Mpm 5", not Local (section 6). BREF~ is not needed:
+  refresh has no BAPR~.
+- RAM on the module: 8 MB PSRAM (`docs/HARDWARE.md` 216), already used as a disc
+  cache; the module BOM line reads "NA(APS6404L...)", so whether it is fitted on every
+  module is NOT VERIFIED. On-chip SRAM is 520 KB; how much is free in the running
+  firmware is NOT VERIFIED.
+- LOKI as DMA master talking to its own memory in the same cycle: no LOKI document covers
+  it, NOT VERIFIED.
+
+**Decided by Ronny: firmware first, on the rev1 board**, validated against the Verilator
+ND-120 (real CPU RTL) and then on the real machine. Only after that: can one common LOKI
+firmware hold both the devices and the RAM; if not, a LOKI rev2 with RAM, or a RAM-only
+LOKI variant. Every idea is validated before it is used.
+
+Speed options (all latencies are ESTIMATES except where a source is given):
+
+| Option | BAPR~ -> BDRY~ | Size | Hardware | Cost |
+|---|---|---|---|---|
+| A. rev1, memory-only firmware, C loop as today | about 0.9-2.6 µs (from the IOX figures) | 64K-128K words in SRAM | none | slow but inside the 8 µs time-out; no BPERR~ |
+| B. rev1, PIO does the whole cycle, DMA from SRAM | 0.4-0.8 µs | SRAM | none | new PIO programs; memory card only |
+| C. rev1, PSRAM behind it | 1-2 µs; PSRAM delay NOT MEASURED | up to 4M words | none | every CPU access waits |
+| D. new board: wide BD paths to GPIO + PIO | 300-500 ns | SRAM | new PCB | moderate |
+| E. new board: FPGA/CPLD + fast SRAM answers the bus, RP2350 sets it up and holds ECCR | 200-320 ns | 2M-4M words | new PCB | most work; ND speed |
+
+A slow card is legal: the CPU just waits. A cycle held near the time-out also delays
+refresh (section 5).

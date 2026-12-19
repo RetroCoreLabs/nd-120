@@ -147,7 +147,8 @@ class Probe:
         for t in self._readers:
             t.start()
         # Engine prints "OK probe ready ..." on startup.
-        self.expect_ok(timeout=self.timeout, what="startup")
+        # start=0: the ready line may already be in before we look
+        self._next_reply(self.timeout, want=("OK", "ERR"), what="startup", start=0)
         if self.bpun:
             self.load(self.bpun)
         return self
@@ -198,16 +199,23 @@ class Probe:
         self._proc.stdin.write((cmd + "\n").encode("latin-1", "replace"))
         self._proc.stdin.flush()
 
-    def _next_reply(self, timeout, want=("OK", "ERR", "VAL"), what=""):
+    def _next_reply(self, timeout, want=("OK", "ERR", "VAL"), what="", start=None):
         """Wait for the next terminal reply line (OK/ERR/VAL) after issuing a command.
 
         Returns the parsed fields dict. Raises ProbeError on ERR or timeout.
         EVENT/LOG lines are collected separately and skipped here.
+
+        start: index in self._lines from which a reply counts. cmd() takes it
+        BEFORE sending: the reader thread can append a fast reply (deposit,
+        get) before this function runs, and counting from len(self._lines)
+        here skipped that reply and waited forever - a hang at a random
+        command that showed up only when the machine was busy.
         """
         deadline = time.time() + timeout
-        idx = 0
-        with self._lock:
-            idx = len(self._lines)
+        if start is None:
+            with self._lock:
+                start = len(self._lines)
+        idx = start
         while True:
             with self._lock:
                 lines = self._lines[idx:]
@@ -225,8 +233,10 @@ class Probe:
 
     def cmd(self, text, timeout=None, want=("OK", "ERR", "VAL")):
         """Send a raw protocol command and return the parsed reply fields."""
+        with self._lock:
+            start = len(self._lines)
         self._send(text)
-        return self._next_reply(timeout or self.timeout, want=want, what=text)
+        return self._next_reply(timeout or self.timeout, want=want, what=text, start=start)
 
     def expect_ok(self, timeout=None, what=""):
         return self._next_reply(timeout or self.timeout, want=("OK", "ERR"), what=what)
