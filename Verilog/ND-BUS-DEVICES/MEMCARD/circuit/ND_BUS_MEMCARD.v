@@ -56,7 +56,8 @@
 ** no z inside the FPGA.                                                 **
 ***************************************************************************/
 module ND_BUS_MEMCARD #(
-    parameter AW = 16  //! address bits of the storage actually fitted (2^AW words)
+    parameter AW = 16,       //! address bits of the storage actually fitted (2^AW words)
+    parameter RDY_DELAY = 0  //! extra sysclk ticks after BDAP~ low before the card acts (0 = as fast as possible)
 ) (
     input  wire        sysclk,     //! System clock
     input  wire        sys_rst_n,  //! Reset (active low): bus master clear
@@ -177,6 +178,41 @@ module ND_BUS_MEMCARD #(
   reg         s_iox_sel;    // IOX to ECCR in progress
   reg         s_iox_done;
 
+  // ---- answer delay (slow-card experiment) ----------------------------------
+  // A slow card (for example a microcontroller serving the bus from PSRAM)
+  // answers a memory cycle later than this model's normal timing. s_delay extra
+  // ticks are waited after BDAP~ goes low before a write is taken or read data
+  // is driven; everything after that is unchanged. RDY_DELAY sets it; a
+  // simulator run can override it with +MEMCARD_DELAY=<ticks>.
+  // 0 = the measured timing in README.md.
+  reg  [15:0] s_wait;
+  integer     s_delay;
+  initial begin
+    s_delay = RDY_DELAY;
+`ifdef VERILATOR
+    if ($value$plusargs("MEMCARD_DELAY=%d", s_delay))
+      $display("[memcard] answer delay %0d ticks after BDAP~", s_delay);
+`endif
+  end
+
+`ifdef VERILATOR
+  // Simulation report: how many memory cycles the card answered, printed at
+  // 1, 2, 4, 8, ... cycles with the card's own sysclk tick count, so a long
+  // run (a SINTRAN boot) shows whether, and when, it used the card at all.
+  reg [63:0] s_sim_ticks = 64'd0;
+  reg [31:0] s_sim_cycles = 32'd0;
+  reg        s_sim_prev_bdry_n = 1'b1;
+  always @(posedge sysclk) begin
+    s_sim_ticks       <= s_sim_ticks + 64'd1;
+    s_sim_prev_bdry_n <= BDRY_n_OUT;
+    if (s_sel && s_sim_prev_bdry_n && !BDRY_n_OUT) begin
+      s_sim_cycles <= s_sim_cycles + 32'd1;
+      if (((s_sim_cycles + 32'd1) & s_sim_cycles) == 32'd0)
+        $display("[memcard] %0d memory cycles answered, tick %0d", s_sim_cycles + 32'd1, s_sim_ticks);
+    end
+  end
+`endif
+
   wire [23:0] s_addr      = ~BD_n;
   wire        s_bapr_fall = !BAPR_n && s_prev_bapr_n;
   wire [9:0]  s_unit      = s_addr[23:14];
@@ -195,6 +231,7 @@ module ND_BUS_MEMCARD #(
       s_index       <= {AW{1'b0}};
       s_iox_sel     <= 1'b0;
       s_iox_done    <= 1'b0;
+      s_wait        <= 16'd0;
       BD_n_OUT      <= 24'hFFFFFF;
       BDRY_n_OUT    <= 1'b1;
       BPERR_n_OUT   <= 1'b1;
@@ -213,13 +250,16 @@ module ND_BUS_MEMCARD #(
         s_phase    <= 2'd0;
         s_iox_sel  <= BMEM_n && (s_addr[15:0] == ECCR_IOX);
         s_iox_done <= 1'b0;
+        s_wait     <= 16'd0;
       end
 
       // memory data cycle
       if (s_sel && !BDAP_n) begin
         case (s_phase)
           2'd0: begin
-            if (s_write) begin
+            if ($signed({16'd0, s_wait}) < s_delay) begin
+              s_wait <= s_wait + 16'd1;   // slow card: not ready yet
+            end else if (s_write) begin
               s_mem[s_index] <= s_wword;
               BDRY_n_OUT     <= 1'b0;
               writes         <= writes + 8'd1;

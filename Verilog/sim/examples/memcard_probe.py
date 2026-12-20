@@ -168,6 +168,10 @@ def part_a(p, t, x, value, in_range, label):
 
 def main():
     kw = {"engine": ENGINE} if ENGINE else {}
+    # Extra engine arguments, e.g. ND120_PROBE_ARGS=+MEMCARD_DELAY=79 to make the
+    # card answer late (the slow-card measurement, ND-BUS-DEVICES/MEMCARD/README.md).
+    if os.environ.get("ND120_PROBE_ARGS"):
+        kw["extra_args"] = os.environ["ND120_PROBE_ARGS"].split()
     with Probe(**kw) as p:
         try:
             counters(p)

@@ -280,6 +280,38 @@ The data 0 is the released level on BD~, so the master's data lane shows only th
 the neighbours of ECCR. The card drives nothing; the CPU ends the IOX on its time-out.
 BINPUT~ stays high in both: nobody answered, and only an answering interface pulls it.
 
+## 5a. A slow card: how late may a card answer?
+
+A card made from a microcontroller serving PSRAM (the LOKI route) answers far later than this
+card's two ticks. The card has an answer delay for measuring that: `RDY_DELAY` (parameter) or
+`+MEMCARD_DELAY=<ticks>` on the simulator command line waits that many extra ticks after BDAP~
+goes low before a write is taken or read data is driven. 0, the default, is the timing in the
+pictures above. A run with the card also prints `[memcard] <n> memory cycles answered, tick <t>`
+at 1, 2, 4, 8, ... cycles, and Run120 stamps each console line with its cycle count when
+`ND120_CONSOLE_CNT=1`.
+
+Measured: SINTRAN III (WD0-SINTRAN-M, `20500&`) booted in runSim with the card at LL 300, one boot
+per delay. A tick is 25.43 ns on the real 3202D; the conversion to us is not re-checked for this
+build.
+
+| Delay, ticks | about | Cycle count at SINTRAN III RUNNING | Slower | PAGES FOR SWAPPING |
+|---|---|---|---|---|
+| 0 | - | 426,727,987 | - | 3167B (card used) |
+| 39 | 1 us | 435,539,480 | 2.1 % | 3167B |
+| 79 | 2 us | 445,456,920 | 4.4 % | 3167B |
+| 157 | 4 us | 463,527,910 | 8.6 % | not captured (the run was stopped at RUNNING) |
+| 275 | 7 us | 492,695,245 | 15.5 % | 3167B |
+| 1100 | 28 us | 420,282,543 | - | 3074B: the card was NOT found |
+
+- Every boot up to 275 ticks used the card: more than 131,072 card cycles were answered during
+  start-up (SINTRAN's memory walk), and the swap-page count is the one with the card.
+- At 1100 ticks the CPU's time-out came first: the card answered no cycle and SINTRAN came up
+  without it. That run is the proof that the measurement can fail.
+- Not covered: disc DMA into the card and swapping onto card pages (a boot does not swap).
+- Open: here the time-out falls between 275 and 1100 ticks (the out-of-range cycles above end
+  after 973 / 1028 ticks); ND-06.016 gives 8 us. Which figure holds on a real ND-120 is NOT
+  VERIFIED.
+
 ## 6. Not modelled / not verified
 
 - Real silicon delays (setup and hold of the 3202D's 74AS646/648 and of BDRY~ against

@@ -599,8 +599,15 @@ int main(int argc, char **argv)
 	// of build flags.
 	const bool preload_none = (env_preload != NULL && env_preload[0] == '\0');
 	char *filename = NULL;
-	if (argc > 1)
-		filename = argv[1];
+	// The program file is the first argument that is not a simulator plusarg:
+	// "+NAME=value" arguments (e.g. +MEMCARD_DELAY=79) are read by the Verilog
+	// model through $value$plusargs, never loaded as a BPUN file.
+	char *arg_file = NULL;
+	for (int ai = 1; ai < argc; ai++) {
+		if (argv[ai][0] != '+') { arg_file = argv[ai]; break; }
+	}
+	if (arg_file != NULL)
+		filename = arg_file;
 	else if (env_preload != NULL && env_preload[0] != '\0')
 		filename = strdup(env_preload);
 #ifndef ND120_SD_STORAGE
@@ -2875,6 +2882,18 @@ int main(int argc, char **argv)
 					printf("%c", rxData);
 					g_last_rx_cnt = cnt;
 					if (rxData == '\r' || rxData == '\n') g_rx_lf_total++;
+					// ND120_CONSOLE_CNT=1: stamp every console line with the
+					// simulation cycle count, so two runs can be compared in
+					// simulated time (e.g. the slow memory card measurement).
+					{
+						static int console_cnt = -1;
+						if (console_cnt < 0) {
+							const char *e = getenv("ND120_CONSOLE_CNT");
+							console_cnt = (e != NULL && e[0] == '1') ? 1 : 0;
+						}
+						if (console_cnt == 1 && (rxData & 0x7F) == '\n')
+							printf("[cnt %ld] ", (long)cnt);
+					}
 					fflush(stdout);
 					if (rxData == '#' && g_boot_done_cnt == 0) g_boot_done_cnt = cnt;
 
