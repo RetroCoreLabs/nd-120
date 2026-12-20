@@ -170,6 +170,28 @@ the bus LOAD~ has one (RN3). The DP~ outputs just drive their pull-ups. RUN~ dri
 GUESS, NOT VALIDATED: what `MS20` does when PANS bit 15 is 0 (on a machine with no panel processor at all)
 is a skip of the panel traffic. The microcode path after `COND,F15` was not read here.
 
+### Do the panel commands also go out on the A plug? Who answers?
+
+No, and only the on-board panel processor answers.
+
+- **Commands:** TRR PANC fills the FIFO in the DGA. Its output, the PA7..0 bus of sheet 40, goes only to
+  the MC68705U3, the MM58274 and the 74LS374 answer latch (32B). None of the A-plug pins on sheet 2 carries
+  that bus, the IDB or a command byte. The external panel never sees a command; it gets only the frame the
+  U3 makes after each command (DP~1..5).
+- **Answers:** PANS bits 7..0 come only from the 74LS374 (32B), clocked by the U3's WMM~ (PB0). PANS bits
+  15..8 come from the 74LS244 (33B): STAT0..4 and READ from the U3, PRES, FUL~ from the DGA. Both chips are
+  on sheet 40 with no wire to the A plug. So whatever the request, only the U3 answers.
+- **What the external panel does reach:** its switch lines. STOP~, LOAD~ and SWMCL~ act in hardware;
+  LOCK~, CONSOLE~ and EAUTO~ are read by software through the console status register (sheet 42, IOX),
+  not through PANS.
+- **The B plug** (backplane, not the panel cable) carries the internal bus XIDB 15..0 and the microcode
+  command lines CSCOMM 4..0 (`Verilog/CPU-BOARD-3202/circuit/ND3202D.v`, B-plug outputs). So a card on the
+  B plug could see the PANC bytes pass (microcode command LDPANC = 06,2). Nothing is known to do this.
+
+GUESS, NOT VALIDATED: the panel control board ND-324494 (PCB 1834) has a CY7C401 FIFO and, on its mirror
+page, "J1 - ND-100 (A) bus". On older ND-100 machines, which had no panel processor on the CPU board, that
+board may have taken the PANC commands itself. On an ND-120 it receives only the U3's frame.
+
 ### On "the on-board clock is new for the ND-120"
 
 The ND-110 Functional Description already says the ND-110/CX CPU "now includes CPU, memory management
