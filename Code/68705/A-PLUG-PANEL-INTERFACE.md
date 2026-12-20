@@ -122,6 +122,48 @@ How the original PCB 1834 turns its key matrix, its key switch and its LCD into 
 FIFO between DP~ and the P3, which output bit drives which line) is NOT known; see `P3/P3-COMPLETE.MD`
 section 17.
 
+### 1.6 How the two panel chips work together
+
+Two MC68705s share the panel work: the MC68705U3 on the CPU board (sheet 40, ROM
+`MC68705U3_35C.BIN`) and the MC68705P3 on the operator panel board PCB 1834 (ROM
+`P3/PANEL-PCB1834-MC68705P3.BIN`). The information goes one way only, from the U3 to the P3.
+
+| | U3 (CPU board) | P3 (panel board) |
+|---|---|---|
+| Talks to the CPU | yes: reads the PANC FIFO (RMM~), answers through the PANS latch and status lines | no path to PANS/PANC |
+| Calendar chip MM58274 | yes | no |
+| CPU statistics (ring, PONI, IONI, LHIT, LEV0) | yes, sampled on Port D 400 times a second | no, it shows what the U3 sends |
+| LCD (HD44780) | no | yes: port B data, RS = PC2, E = PC3 |
+| Keys and key switch | no: no input from the panel (Port D is CPU status and EMP~, PD6 is tied to ground, INT is tied off, TIMER is PANOSC; sheet 40) | yes: six keys on PA5..PA0, lock line |
+| Output | DP~1..5: the 64-word frame | one latched byte (PC0): STOP, MCL, LOAD, OPCOM, local/remote, listen, locked |
+
+The flow:
+
+1. Every 20 ms the microcode sends commands to the U3 (TRR PANC into the DGA FIFO); programs may send
+   more, such as display text.
+2. The U3 updates its RAM, builds a 32-byte picture of 7-segment patterns and clocks it out as 64 words on
+   DP~5 (clock) and DP~4/3/2 (channels 1/2/3), section 1.1.
+3. The lines reach the panel board on the A plug. GUESS, NOT VALIDATED: the CY7C401 FIFO on PCB 1834
+   (64 x 4, exactly one frame) holds the frame until the P3 clocks it in with PC1 and sees INT.
+4. The P3 receives 3 x 64 bits, turns the segment patterns back into characters (`P3/P3-COMPLETE.MD`
+   section 10) and draws one of its pictures on the LCD.
+5. The P3 scans the keys and the key switch, debounces them and latches its output byte. GUESS, NOT
+   VALIDATED (names only): that byte drives STOP~, SWMCL~, LOAD~, CONSOLE~ and LOCK~ on the A plug; the CPU
+   board acts on them in hardware or software reads them through the console status register.
+6. Nothing goes from the P3 back to the U3. The U3 never learns that a key was pressed; the CPU sees a key
+   only through its switch line.
+
+GUESS, NOT VALIDATED: the frame carries 7-segment patterns because the U3's character table is a 7-segment
+table, as for an LED digit display; the LCD panel's P3 decodes the segments back to text. So the same CPU
+board can drive an LED panel or the LCD panel.
+
+ND-100 and ND-110: the ND-110 Functional Description says the ND-110/CX CPU board includes the panel
+processor, so an ND-110/CX most likely works the same way; whether its chip and ROM are the U3's was not
+checked. For the older ND-100 it is not known: the panel control board ND-324494 has the CY7C401 FIFO and,
+on its mirror page, "J1 - ND-100 (A) bus", and on a CPU without an on-board panel processor something on
+the panel board would have to take the PANC commands, which the P3 ROM cannot do. An ND-100 CPU board
+schematic or a real ND-324494 board would settle it.
+
 ---
 
 ## 2. Does the CPU run without the external panel? What makes the 20 ms traffic?
