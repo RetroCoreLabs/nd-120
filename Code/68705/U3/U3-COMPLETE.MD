@@ -709,6 +709,10 @@ are in `../P3/P3-COMPLETE.MD` section 9, "Frame format, from the sender's side".
 The earlier text here (32 clocks, five display bits per clock, a shift-register chain to five 7-segment
 digits) was wrong: it was not read from the routine. One update is 64 rising edges of PC7.
 
+The five lines leave the board through 7406 inverters (sheet 40) on the A plug (sheet 2): DP~1..DP~5 =
+pins C25..C29, pulled up by resistor pack RN2. The panel's switch lines (STOP~, SWMCL~, LOAD~, LOCK~,
+CONSOLE~, EAUTO~) come back on the same plug; the full pin table is in `../P3/P3-COMPLETE.MD` section 9.
+
 ---
 
 ## 10. MM58274 RTC Interface

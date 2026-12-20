@@ -445,6 +445,34 @@ U3's character-table bytes for A, B, C, D, bit for bit).
 | 0x09 12 34 56 70 (two words) | line 1 `70126` (RAM 0x15/0x16), line 2 `32022` (0x17/0x18), octal |
 | 0x0A 00 00 (statistics) | line 2 `DAY:00  TIME:00:00:01` and the active-level bars; channel 3 bytes are all 0x5X |
 
+**The cable: the A plug of the CPU board.** Sheet 2 of the 3202D schematic ("DELILAH TOP LEVEL - A
+PLUG", in `DesignDocuments/CPU-BOARD-3202/3202-REV-D-OCT-87-600DPI.pdf`) carries the panel lines. Read
+from the sheet image (the PDF's OCR text is unusable):
+
+| A plug pin | Signal | Direction | Use |
+|---|---|---|---|
+| C25 | DP~1 | CPU board -> panel | U3 PC3, 0 in every frame |
+| C26 | DP~2 | CPU board -> panel | U3 PC4, frame channel 3 |
+| C27 | DP~3 | CPU board -> panel | U3 PC5, frame channel 2 |
+| C28 | DP~4 | CPU board -> panel | U3 PC6, frame channel 1 |
+| C29 | DP~5 | CPU board -> panel | U3 PC7, frame clock |
+| C17 | STOP~ (SWSTP~) | panel -> CPU board | |
+| C16 | SWMCL~ | panel -> CPU board | |
+| C15 | LOAD~ (SWLD~) | panel -> CPU board | |
+| C19 | EAUTO~ | panel -> CPU board | |
+| C20 | LOCK~ | panel -> CPU board | |
+| C21, C30 | CONSOLE~ | panel -> CPU board | |
+| C18 | RUN~ | CPU board -> panel | |
+| C7, C8, C11, C9, A12 | TXD, RXD, DSR~, DSR~ (RTS~), DSR~ (DTR~) | both | console serial line |
+
+The DP~ lines are pulled up by resistor pack RN2; on the sheet its common pin is on the 12 V net (C31) -
+read from the image, not traced further. The same pins are named in the Verilog (`IO_PANCAL_40.v`,
+`ND3202D.v`: "A PLUG ... C25..C29").
+
+GUESS, NOT VALIDATED (names only, no wire traced): the output byte of section 8 (bit 0 STOP, bit 1 MCL,
+bit 2 LOAD, bit 3 OPCOM, bit 7 locked) drives STOP~, SWMCL~, LOAD~, CONSOLE~ and LOCK~ on this plug, and
+RUN~ lights the RUNNING lamp, which this firmware never drives.
+
 **Not settled:** what sits between DP~1..5 and the P3. The P3 makes its own clock on PC1 and waits for INT,
 while the U3 clocks the data out on DP~5 without waiting for anyone. 64 words of 4 bits is exactly the
 size of the CY7C401 FIFO (64 x 4) on PCB 1834, so the FIFO holding one frame (DP~5 shifting it in, PC1
