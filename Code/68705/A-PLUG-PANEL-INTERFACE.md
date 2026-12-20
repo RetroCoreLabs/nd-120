@@ -164,6 +164,42 @@ on its mirror page, "J1 - ND-100 (A) bus", and on a CPU without an on-board pane
 the panel board would have to take the PANC commands, which the P3 ROM cannot do. An ND-100 CPU board
 schematic or a real ND-324494 board would settle it.
 
+### 1.7 LOCAL / REMOTE and LISTEN ON / OFF (Telefix)
+
+**What they are.** The SINTRAN III System Supervisor (ND-30.003.7, section 2.1.2 and appendix K):
+
+- TELEFIX mode "is only used for remote service diagnosis from the ND Service Centre. The console line into
+  the CPU is connected to a modem when the TELEFIX mode is active". It is entered only when the modem
+  receives a carrier (someone dialled in).
+- REMOTE: "the ND Service Centre controls the input to the console line". LOCAL: "you control the input to
+  the console line via the console terminal".
+- LISTEN ON: "the ND Service Centre gets a copy of all information sent to the console terminal". LISTEN
+  OFF: "no output goes to the ND Service Centre".
+- "The mode LOCAL/LISTEN OFF corresponds to the normal operating mode (as TELEFIX is not used)." The manual
+  warns to keep LOCAL/LISTEN OFF as the default so that nobody can dial in and take the machine.
+
+**What the panel chip does** (read from the P3 ROM, `P3/P3-COMPLETE.MD` section 8):
+
+| Event | Effect on the output byte |
+|---|---|
+| reset | 0x60: bit 5 = 1 (LOCAL), bit 6 = 1 (LISTEN OFF) |
+| key 5 (TELEFIX LOCAL / REM.) | toggles bit 5, only while the Telefix line PA6 is high |
+| key 6 (LISTEN ON / LISTEN OFF) | toggles bit 6, only while PA6 is high |
+| PA6 rises (carrier) | bit 5 from the LOC / REM switch ST1 (read through the TIMER pin - inference, not traced); LISTEN stays OFF |
+| PA6 falls (call ends) | back to LOCAL + LISTEN OFF |
+
+**What they affect.**
+
+- Not the CPU: the A plug of the CPU board (sheet 2, section 1) has no LOCAL/REMOTE or LISTEN line. The
+  ND-120's console UART sees one console line (RS-232 or 20 mA loop, section 1.3) and nothing else.
+- GUESS, NOT VALIDATED: they control the console line switching outside the CPU board, between the local
+  console terminal and the modem. Hint from the board pages in the local mirror of the Norsk Data hardware
+  pages: the Telefix board ND-324147 (variant B) and the system plug board ND-350309 each carry two IM6402
+  UARTs, a "Telefix Direct / Local" switch and separate baud-rate switches for modem and terminal. Which
+  wire carries bits 5 and 6 to that hardware is not known.
+
+For an emulator or a replica panel without a modem: the two bits do nothing; keep them at LOCAL + LISTEN OFF.
+
 ---
 
 ## 2. Does the CPU run without the external panel? What makes the 20 ms traffic?
