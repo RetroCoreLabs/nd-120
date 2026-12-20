@@ -74,6 +74,10 @@ class Lcd:
 class Panel:
     """The ROM, the CPU and everything around it."""
 
+    # Highest address of the chip: 2 KB for the MC68705P3. The MC68705U3 model
+    # (U3/u3_code/u3_sim.py) runs the same core with 4 KB.
+    ADDRESS_MASK = 0x7FF
+
     def __init__(self, rom_bytes, fast_delays=True):
         self.mem = bytearray(rom_bytes)
         for address in range(0x10, 0x80):
@@ -97,7 +101,7 @@ class Panel:
         self.sp = 0x7F
         self.c = self.z = self.n = self.h = 0
         self.i = 1
-        self.pc = (self.mem[0x7FE] << 8) | self.mem[0x7FF]
+        self.pc = (self.mem[self.ADDRESS_MASK - 1] << 8) | self.mem[self.ADDRESS_MASK]
 
     # ---- the world outside the chip -------------------------------------
     def offer_frame(self, channel1, channel2, channel3):
@@ -130,7 +134,7 @@ class Panel:
         return value
 
     def read(self, address):
-        address &= 0x7FF
+        address &= self.ADDRESS_MASK
         if address == 0x00:
             if self.key_queue:
                 self.keys = self.key_queue[0][0]
@@ -146,7 +150,7 @@ class Panel:
         return self.mem[address]
 
     def write(self, address, value):
-        address &= 0x7FF
+        address &= self.ADDRESS_MASK
         value &= 0xFF
         if address >= 0x80:
             raise ValueError(f"write to ROM address {address:#06x} at pc {self.pc:#06x}")
@@ -174,7 +178,7 @@ class Panel:
     # ---- CPU ---------------------------------------------------------------
     def _fetch(self):
         value = self.mem[self.pc]
-        self.pc = (self.pc + 1) & 0x7FF
+        self.pc = (self.pc + 1) & self.ADDRESS_MASK
         return value
 
     def _push(self, value):
@@ -194,7 +198,7 @@ class Panel:
         if offset & 0x80:
             offset -= 0x100
         if condition:
-            self.pc = (self.pc + offset) & 0x7FF
+            self.pc = (self.pc + offset) & self.ADDRESS_MASK
 
     def step(self):
         if self.fast_delays:
@@ -248,7 +252,7 @@ class Panel:
                 address = None
                 value = self.x
             elif high == 0x6:
-                address = (self._fetch() + self.x) & 0x7FF
+                address = (self._fetch() + self.x) & self.ADDRESS_MASK
                 value = self.read(address)
             else:
                 address = self.x
@@ -299,7 +303,18 @@ class Panel:
             return
         if high == 0x8:
             if opcode == 0x81:                          # RTS
-                self.pc = ((self._pull() << 8) | self._pull()) & 0x7FF
+                self.pc = ((self._pull() << 8) | self._pull()) & self.ADDRESS_MASK
+                return
+            if opcode == 0x80:                          # RTI: CC, A, X, PCH, PCL
+                cc = self._pull()
+                self.h = (cc >> 4) & 1
+                self.i = (cc >> 3) & 1
+                self.n = (cc >> 2) & 1
+                self.z = (cc >> 1) & 1
+                self.c = cc & 1
+                self.a = self._pull()
+                self.x = self._pull()
+                self.pc = ((self._pull() << 8) | self._pull()) & self.ADDRESS_MASK
                 return
             raise ValueError(f"opcode {opcode:#04x} at {self.pc - 1:#06x} not implemented")
         if high == 0x9:
@@ -331,13 +346,13 @@ class Panel:
             address = self._fetch()
             operand = None
         elif high == 0xC:
-            address = ((self._fetch() << 8) | self._fetch()) & 0x7FF
+            address = ((self._fetch() << 8) | self._fetch()) & self.ADDRESS_MASK
             operand = None
         elif high == 0xD:
-            address = (((self._fetch() << 8) | self._fetch()) + self.x) & 0x7FF
+            address = (((self._fetch() << 8) | self._fetch()) + self.x) & self.ADDRESS_MASK
             operand = None
         elif high == 0xE:
-            address = (self._fetch() + self.x) & 0x7FF
+            address = (self._fetch() + self.x) & self.ADDRESS_MASK
             operand = None
         else:
             address = self.x
@@ -351,7 +366,7 @@ class Panel:
                 offset = self._fetch()
                 if offset & 0x80:
                     offset -= 0x100
-                address = (self.pc + offset) & 0x7FF
+                address = (self.pc + offset) & self.ADDRESS_MASK
             self._push(self.pc & 0xFF)
             self._push(self.pc >> 8)
             self.pc = address
@@ -401,6 +416,17 @@ class Panel:
             self._nz(self.x)
         else:
             raise ValueError(f"opcode {opcode:#04x} at {self.pc - 1:#06x} not implemented")
+
+    def interrupt(self, vector):
+        """Take an interrupt through the vector at address `vector`: push PCL, PCH,
+        X, A, CC (MC6805 order), set I, jump."""
+        self._push(self.pc & 0xFF)
+        self._push(self.pc >> 8)
+        self._push(self.x)
+        self._push(self.a)
+        self._push(0xE0 | (self.h << 4) | (self.i << 3) | (self.n << 2) | (self.z << 1) | self.c)
+        self.i = 1
+        self.pc = ((self.mem[vector] << 8) | self.mem[vector + 1]) & self.ADDRESS_MASK
 
     # ---- running -------------------------------------------------------------
     def run_until(self, condition, limit=20_000_000):
