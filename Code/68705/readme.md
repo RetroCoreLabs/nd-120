@@ -36,18 +36,22 @@ PROM dump reverse engineered with Ghidra
 
 [68705-U3 Dissassembly PDF](U3/U3-Dissassembly.pdf)
 
-### U3 C code
+### U3 C version
 
-Reverse engineered C code (draft): `U3/u3_code/u3.c`, `U3/u3_code/u3.h`.
-Where it disagrees with `U3-COMPLETE.MD`, the analysis is right (section 17).
+`U3/u3_code/u3.c` (with `u3.h` and the ROM's tables in `u3_tables.h`) is the firmware as C, routine by
+routine: the panel commands, all pictures (statistics, memory and register examine, text, the OPCOM `F`
+formats), the statistics counted from the status lines, the software clock, the clock chip and the four
+ND-100 clock bytes. `make` in `U3/u3_code` builds `u3_panel`, which takes text commands on standard input
+(`reset`, `rtc`, `status`, `tick`, `send`, `ram`) and prints each frame as the line that
+`P3/p3_code/p3_panel` takes, so the two in a row are the whole panel from command bytes to LCD text.
+`U3/u3_code/test_u3_c.py` gives the same inputs to `u3_panel` and to the ROM in the emulator
+(`u3_sim.py`) and compares every frame, answer byte, clock chip write and variable; `make test` runs it
+and prints the pictures. What the microprogram sends, the pictures and four faults found in the ROM are
+in section 18 of the analysis.
 
-### Panel display source (C)
-
-`U3/u3_code/u3_display.c` (with `u3_display.h`) builds the frame that this chip sends to the operator
-panel: 24 bytes, three channels of eight. First version: the statistics picture (utilisation and cache-hit
-bars, ring, interrupt, paging, day and time, active levels). `make test` in `U3/u3_code` compares it with
-frames recorded from the ROM and, through `P3/p3_code/p3_panel`, with the LCD lines the panel chip makes
-of them. The examine and message pictures are not written yet.
+`U3/u3_code/u3_display.c` (with `u3_display.h`) is a short cut: it builds the frame of the statistics
+picture directly from values (bars, ring, interrupt, paging, day and time, active levels), without
+commands and timer ticks. `test_u3_display.py` compares it with frames recorded from the ROM.
 
 -----
 

@@ -1,7 +1,7 @@
-# The display source of the ND-120 panel as C (u3_display.c), with a small program around it.
+# The panel processor firmware of the ND-120 (MC68705U3) as C.
 #
-#   make          build u3_frame
-#   make test     compare its frames with the ones recorded from the ROM
+#   make          build u3_panel (the firmware u3.c with a command interface) and u3_frame
+#   make test     compare both with the ROM
 
 CC ?= gcc
 CFLAGS ?= -std=c99 -Wall -Wextra -pedantic -O2
@@ -13,17 +13,22 @@ else
 EXE =
 endif
 
-TARGET = u3_frame$(EXE)
+PANEL = u3_panel$(EXE)
+FRAME = u3_frame$(EXE)
 
-all: $(TARGET)
+all: $(PANEL) $(FRAME)
 
-$(TARGET): u3_display.c u3_frame.c u3_display.h
+$(PANEL): u3.c u3_host.c u3.h u3_tables.h
+	$(CC) $(CFLAGS) -o $@ u3.c u3_host.c
+
+$(FRAME): u3_display.c u3_frame.c u3_display.h
 	$(CC) $(CFLAGS) -o $@ u3_display.c u3_frame.c
 
-test: $(TARGET)
+test: all
+	$(PYTHON) test_u3_c.py
 	$(PYTHON) test_u3_display.py
 
 clean:
-	rm -f $(TARGET) *.o
+	rm -f $(PANEL) $(FRAME) *.o
 
 .PHONY: all test clean

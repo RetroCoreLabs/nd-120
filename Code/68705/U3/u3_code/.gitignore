@@ -1,5 +1,7 @@
 # build output of the Makefile in this folder
 u3_frame
 u3_frame.exe
+u3_panel
+u3_panel.exe
 *.o
 __pycache__/

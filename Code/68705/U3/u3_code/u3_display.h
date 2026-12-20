@@ -6,8 +6,10 @@
  * panel chip (MC68705P3, ../../P3/p3_code/p3.c) stores them and as p3_panel
  * takes them with its "frame" command.
  *
- * This first version builds the statistics picture, the one the panel shows
- * while the machine runs. The examine and message pictures are not written yet.
+ * This file builds one picture directly from values, without commands and timer
+ * ticks: the statistics picture, the one the panel shows while the machine runs.
+ * The whole firmware, with the examine and message pictures, the clock and the
+ * statistics counted from the status lines, is u3.c.
  * test_u3_display.py compares the result with frames recorded from the ROM.
  */
 #ifndef U3_DISPLAY_H
@@ -25,7 +27,7 @@ typedef struct {
     int     paging_on;        /* PONI */
     uint8_t day;              /* day of the month */
     uint8_t hour, minute, second;
-    int     utc;              /* 0: the label is TIME, 1: UTC */
+    int     utc;              /* 0: the label is TIME, 1: UTC (the operator panel knows it; this ROM never sends it) */
     uint16_t active_levels;   /* bit n = program level n */
 } u3_statistics_t;
 

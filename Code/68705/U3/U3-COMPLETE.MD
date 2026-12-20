@@ -1,7 +1,7 @@
 # MC68705U3 — ND-120 Front Panel Controller
 ## Complete Firmware Analysis
 
-**File:** `Code/68705/MC68705U3_35C.BIN` (disassembly: `Code/68705/U3/U3-Dissassembly.pdf`; C port: `Code/68705/U3/u3_code/u3.c`)  
+**File:** `Code/68705/MC68705U3_35C.BIN` (disassembly: `Code/68705/U3/U3-Dissassembly.pdf`; C version, checked against the ROM: `Code/68705/U3/u3_code/u3.c`, section 18)  
 **Ghidra Project:** `ND-120-68705-U3` in the RetroGhidra project (a separate repository)  
 **Architecture:** Motorola MC68705U3 (6805 family), 4KB ROM (0x0000–0x0FFF), 128-byte RAM (page 0)  
 **Crystal:** 4 MHz  
@@ -29,6 +29,7 @@
 15. [ROM Data Tables](#15-rom-data-tables)
 16. [Interrupt Vectors](#16-interrupt-vectors)
 17. [Corrections to Existing Analysis Documents](#17-corrections-to-existing-analysis-documents)
+18. [C version, what the microprogram sends, the pictures, and faults in the ROM](#18-c-version-what-the-microprogram-sends-the-pictures-and-faults-in-the-rom)
 
 ---
 
@@ -391,7 +392,7 @@ Every data byte is read with 0x09BC (RMM~). "$1B bits" are the display-mode flag
 | 6 (0x0610) | $11, $10, $13, $12 | Nothing else (section 7). |
 | 7 (0x0627) | $1D, $1E | If ($1E & 0xF0) = 0x40: soft reset - $0A (MR) = 0x40, $09 (TCR) = 0x47, $0B = 0x01, DDRA = DDRB = DDRC = 0, `JMP $0110` (0x0637-0x0649). Otherwise: clears $1B bit 2 and sets it again if ($1E & 0xF0) = 0x10; then {$1E, $1D} is shifted left twice and both are masked to 6 bits, so $1E = (($1E & 0x0F) << 2) \| ($1D >> 6) and $1D = $1D & 0x3F (0x0654-0x0666). |
 
-**After every bit3=1 command (0x04ED):** if $1D bit 0 is set, 0x066B runs (shifts {$52, $17, $18} right by $1E places - $52 is $16 when $1B bit 3 is set, else 0 - then turns the low nibble of $18 into a single set bit in {$17, $18}). Then 0x0694 runs twice, with X = 0 and X = 1: it mixes $17/$18 with $5E/$5F and $6D/$6E under $1D bits 4 and 3 and stores the result in both places. What these two routines show on the panel has not been worked out.
+**After every bit3=1 command (0x04ED):** if $1D bit 0 is set, 0x066B runs (shifts {$52, $17, $18} right by $1E places - $52 is $16 when $1B bit 3 is set, else 0 - then turns the low nibble of $18 into a single set bit in {$17, $18}). Then 0x0694 runs twice, with X = 0 and X = 1: it mixes $17/$18 with $5E/$5F and $6D/$6E under $1D bits 4 and 3 and stores the result in both places. What the two routines show on the panel is in section 18.3: 0x066B is the "decoded" format (one bit out of 16), 0x0694 the afterglow.
 
 ---
 
@@ -1028,7 +1029,114 @@ These three carried their own "read this first" warnings; the errors are kept he
 | Command byte bit 3 = 0 "writes RTC data to the ND-120"; bit 5 "0 = read RTC, 1 = write RTC"; bits 7, 6, 4 "RTC / MOD / RSV" flags | bit 3 = 0 is the ND-100 clock path, bit 5 = 1 means the CPU READS a time byte; bits 7, 6, 4 are not tested by the ROM (section 8) |
 | A "status code 1" / date bytes are sent to the ND-120 after a clock write | 0x09EE writes the MM58274; its last write (PA = 0x01) is MM58274 register 0 ← 1 (section 8) |
 | Response byte has STA/ERR/RDY/VAL/TYP fields | the answer byte is raw data |
-| `u3.c` "strictly accurate reconstruction" | it is unchecked, does not compile, and has the errors above (1200 Hz, Port C RTC) |
+| `u3.c` "strictly accurate reconstruction" | it was unchecked, did not compile, and had the errors above (1200 Hz, Port C RTC). Replaced 2026-12-20 by a translation that is compared with the ROM (section 18) |
+
+---
+
+## 18. C version, what the microprogram sends, the pictures, and faults in the ROM
+
+Added 2026-12-20. Everything in this section was got by running the ROM in the emulator
+(`u3_code/u3_sim.py`) or read from the microprogram listing named below.
+
+### 18.1 The firmware as C
+
+| File | What it is |
+|---|---|
+| [`u3_code/u3.c`](u3_code/u3.c), [`u3.h`](u3_code/u3.h) | the whole firmware, routine by routine: commands, pictures, statistics, software clock, clock chip, the four ND-100 clock bytes. It replaces the earlier `u3.c`, which did not compile |
+| [`u3_code/u3_tables.h`](u3_code/u3_tables.h) | the ROM's data tables 0x0CF8-0x0F43, byte for byte and in the ROM's layout (a table access that runs past its table lands where it lands in the ROM) |
+| [`u3_code/u3_host.c`](u3_code/u3_host.c) | builds `u3_panel`: text commands on standard input (`reset`, `rtc`, `status`, `tick`, `send`, `ram`) |
+| [`u3_code/test_u3_c.py`](u3_code/test_u3_c.py) | gives `u3_panel` and the ROM the same clock chip contents, status lines, timer ticks and commands, and compares every frame, answer byte, clock chip write and variable. `make test` runs it |
+
+The firmware reaches the outside through seven functions (`u3_hal_*` in `u3.h`): FIFO not empty, FIFO
+read, status lines, clock chip read and write, answer byte, frame out.
+
+One difference from the chip is by construction: `u3_timer_tick()` and `u3_poll()` are separate calls, so
+a timer tick never lands in the middle of a command. The test drives the ROM the same way. On the real
+chip the interrupt can come between two instructions of a command handler; that order is not compared.
+
+`u3_panel` and `../P3/p3_code/p3_panel` in a row are the whole panel from command bytes to LCD text:
+`send` prints `frame <48 hex digits>`, and `p3_panel` takes exactly that line.
+
+### 18.2 What the ND-120 microprogram sends
+
+From `Code/Microcode/ND-120-DELILAH-L.LISTING.txt`, subroutine `DSPLY` ("send data to optional display",
+microprogram address 2502 octal) and the routines after it. Every `COMM,LDPANC` puts one byte (IDB 7-0)
+into the FIFO.
+
+| Routine | Use | Bytes, in the order they enter the FIFO |
+|---|---|---|
+| `EXAM1` (DSPLY, LC = 0) | memory examine | `0x08`, address bits 23-16, address bits 7-0, address bits 15-8, contents bits 7-0, contents bits 15-8 |
+| `DYTP1` (LC = 1, 2, 3) | register examine | `0x09`, value bits 7-0, value bits 15-8, P bits 7-0, P bits 15-8 |
+| `DYTP2` (LC = 17) | active levels | `0x0A`, levels bits 7-0, levels bits 15-8 |
+| `EXM02` | examine mode (E command, master clear) | `0x0D`, one byte |
+| `LABEL` | four characters | `0x0E`, 2nd, 1st, 4th, 3rd character (TXT1 low, TXT1 high, TXT2 low, TXT2 high) |
+| "F TYPED" | OPCOM `F` command | `0x0F`, the number typed: bits 7-0, bits 15-8 |
+
+Commands `0x0B` and `0x0C` are in the ROM, but this microprogram never sends them. When DSPLY is called,
+and what the E and F commands accept, was not read here.
+
+### 18.3 The pictures
+
+A frame is three times eight pattern bytes: channel 1 = the four characters $10-$13 through the character
+table (low byte, high byte per character), channel 2 = the upper digits, channel 3 = the lower digits. In
+RAM terms each channel is $52-$59 after 0x01B4, 0x01ED and 0x037B.
+
+| State | Channel 2 (upper digits) | Channel 3 (lower digits) |
+|---|---|---|
+| after `0x08` | {$14, $15, $16} as eight octal digits, leading zeros blank | {$17, $18} as six octal digits |
+| after `0x09` | {$15, $16} in octal; digits 0 and 1 are the marks 0x4F, 0x66 ("PC"), decimal point on digit 3 | {$17, $18} as six octal digits |
+| after `0x0A` | day, hour, minute, second from the software clock, decimal points on digits 3, 5, 7; or "19"/"20", year, month if $1B bit 2 is set | the 16 bits of {$17, $18}, two per digit place |
+| after `0x0B` | blank with a dash on digits 3 and 4 | {$16, $17, $18} as eight octal digits |
+| format bit 0 or 1 set, not after `0x0A` | the 16 bits of {$15, $16}, two per digit place | the 16 bits of {$17, $18}, two per digit place |
+
+`0x08` also sets the characters: `PEXM`, or `PT` and a number from the byte of `0x0D` when its bit 2 is
+set (number = bits 4-3 and 1-0). `0x0A` sets characters 2 and 3 (ring, interrupt and paging) at once and
+lets the timer set characters 0 and 1 (the two bars) every 128 ticks, so a text sent with `0x0E` while
+the statistics picture is on loses its first two characters within 320 ms.
+
+**The format word of `0x0F`** (first byte = bits 7-0, second = bits 15-8 of the number typed in OPCOM):
+
+| Bits | Meaning |
+|---|---|
+| 0 | decoded: {$16 if after `0x0B`, $17, $18} is shifted right by the shift count, and the low four bits of the result are shown as one bit out of 16 (0x066B) |
+| 1 | binary: two bits per digit place instead of octal |
+| 3 | hold: a bit of {$17, $18} is shown only while it is set now and was not in the history group of 200 ms ago, or was in the newest group (0x0694) |
+| 4 | afterglow: a bit that was shown stays until it reaches the oldest history group, about 200 ms (0x0694). `0x0A` sets this by itself |
+| 11-6 | shift count for "decoded" |
+| 15-12 | 1: the statistics picture shows year and month instead of day and time. 4: the chip restarts (0x0637). Other values: nothing |
+
+The pictures as the operator panel draws them (`python test_u3_c.py`, last part: `u3_panel` into
+`p3_panel`; the frames are compared with the ROM's first):
+
+```
+statistics (0x0A)                             |#######_    #######_    __2_   ON   ON  |
+                                              |DAY:21  TIME:12:18:46   |.............|.|
+statistics after 0x0F 00 10                   |#######_    #######_    __2_   ON   ON  |
+                                              |YEAR:1987  MONTH:10     |.............|.|
+memory examine (0x0D 00, 0x08 ...)            |ADDRESS: 1234567                        |
+                                              |PEXM   :  123456                        |
+memory examine, page table 2 (0x0D 06)        |ADDRESS:   34567                        |
+                                              |PT 2   :  123456                        |
+register examine (0x0E "  A ", 0x09 ...)      |P COUNT:    1234                        |
+                                              |  A    :  177777                        |
+memory examine in binary (0x0F 02 00)         |ADDRESS:0.011.100.101.110.111           |
+                                              |PEXM   :1.010.011.100.101.110           |
+a text moved through the characters (0x0E)    |                        ND-120 PANEL    |
+                                              |DAY:21  TIME:12:18:46   |.............|.|
+```
+
+### 18.4 Faults in the ROM
+
+Each was seen by running the ROM. `u3.c` does the same, except for the endless loop.
+
+| Where | What happens |
+|---|---|
+| 0x0AA8 (write the clock chip) | The units of the seconds are taken from the decimal table with index = seconds, not 2 x seconds + 1. Setting the clock to second 37 writes 38 to the chip; in general the wrong digit. |
+| 0x0933 (software clock) | The month is compared as "12 > month" after it was counted up, so 30 November 23:59:59 is followed by 1 January of the next year. Only the software clock, which the display uses, is affected; it is set again from the chip at reset and whenever the CPU reads the clock. |
+| 0x0A18, 0x0343 (year digits) | The year is kept as years since 1900 and looked up in a decimal table of 100 entries. From the year 2000 the look-up runs past the table: setting 20 December 2026 writes year 00 to the chip and the year picture shows 1900. Reading the clock back then takes year 00 from the chip: the year picture shows 2000, and the four clock bytes for the CPU come out as 4 April 2067 (year 0 minus 79 is taken as 177 years after 1979, and the half-day count overflows its 16 bits). So the panel clock cannot hold a date after 1999. |
+| 0x081B (date to clock bytes) | The loop over the years since 1979 counts in one byte and never ends if the chip's year is 78 (year minus 79 = 255). The main loop then stops for good; only a reset gets it out. `u3.c` leaves the loop after 255 rounds. |
+
+Whether `PANCAL_68705_CLOCK.v` has any of these was not checked.
 
 ---
 

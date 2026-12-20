@@ -99,8 +99,9 @@ Key switch: OFF, ON, ON LOCK.
   PC6, PC5 and PC4 at those edges are channel 1, 2 and 3 of the frame, bit for bit in the order this
   chip clocks them in, with no inversion end to end. Fed into this ROM they give the documented picture
   (`DAY:21  TIME:12:18:45`, bars, ring, levels). The wiring in between (buffers, the FIFO) is still not
-  traced. [`../U3/u3_code/u3_display.c`](../U3/u3_code/u3_display.c) builds the statistics frame in C and is
-  checked against frames recorded from the U3 ROM.
+  traced. [`../U3/u3_code/u3.c`](../U3/u3_code/u3.c) is the sender's firmware as C, checked against the U3
+  ROM; its program `u3_panel` prints every frame in the form that `p3_panel` takes
+  (`../U3/U3-COMPLETE.MD` section 18).
 
 ---
 
