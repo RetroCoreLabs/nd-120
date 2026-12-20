@@ -37,6 +37,14 @@ PROM dump reverse engineered with Ghidra
 Reverse engineered C code (draft): `U3/u3_code/u3.c`, `U3/u3_code/u3.h`.
 Where it disagrees with `U3-COMPLETE.MD`, the analysis is right (section 17).
 
+### Panel display source (C)
+
+`U3/u3_code/u3_display.c` (with `u3_display.h`) builds the frame that this chip sends to the operator
+panel: 24 bytes, three channels of eight. First version: the statistics picture (utilisation and cache-hit
+bars, ring, interrupt, paging, day and time, active levels). `make test` in `U3/u3_code` compares it with
+frames recorded from the ROM and, through `P3/p3_code/p3_panel`, with the LCD lines the panel chip makes
+of them. The examine and message pictures are not written yet.
+
 -----
 
 ## The ND-5000C PANEL - MC68705-P3

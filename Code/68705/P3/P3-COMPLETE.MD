@@ -94,8 +94,13 @@ Key switch: OFF, ON, ON LOCK.
   the FIFO is the likely frame store: filled by the CPU board, emptied by this chip with PC1. Not traced.
 - The SN74LS374 is the likely latch behind PC0 (one byte, clocked by the rising edge).
 - The frame data comes from the ND-100/110/120 CPU board. On the ND-120 the panel processor
-  (MC68705U3, [`../U3/U3-COMPLETE.MD`](../U3/U3-COMPLETE.MD)) holds the same segment patterns in its ROM.
-  How its Port C outputs reach this board is not traced.
+  (MC68705U3, [`../U3/U3-COMPLETE.MD`](../U3/U3-COMPLETE.MD)) sends it on its Port C. Shown by running both
+  ROMs (2026-12-20): after every panel command the U3 gives 64 rising edges on PC7, and the levels of
+  PC6, PC5 and PC4 at those edges are channel 1, 2 and 3 of the frame, bit for bit in the order this
+  chip clocks them in, with no inversion end to end. Fed into this ROM they give the documented picture
+  (`DAY:21  TIME:12:18:45`, bars, ring, levels). The wiring in between (buffers, the FIFO) is still not
+  traced. [`../U3/u3_code/u3_display.c`](../U3/u3_code/u3_display.c) builds the statistics frame in C and is
+  checked against frames recorded from the U3 ROM.
 
 ---
 
