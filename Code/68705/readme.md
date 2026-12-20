@@ -41,12 +41,18 @@ Where it disagrees with `U3-COMPLETE.MD`, the analysis is right (section 17).
 
 ## The ND-5000C PANEL - MC68705-P3
 
-![Panel Operator including display](ND-5000C-PANEL.png)
+![Operator panel ND 323165 (PCB 1844) with LCD, keys and key switch; the panel control board PCB 1834 sits behind it](PANEL-PCB1834-FRONT.png)
 
 ### Panel Controller
 
-The panel uses an MC68705P3 (Which is not the same as the U3 used on the ND-120 CPU board.)
-The 68705P3 is 28 pins with 3 ports (PORT A,B and C)
+The panel uses an MC68705P3 (not the same as the U3 on the ND-120 CPU board): 28 pins, three ports (A, B, C).
+It sits on the panel control board PCB 1834 (ND 324494) together with the key membrane, the lamps and the
+connector for the 2 x 40 character LCD. The same board is used in several operator panels delivered from 1985.
+
+What the firmware does: it clocks in the segment data that the CPU board sends for the panel display, turns
+it back into text and draws it on the LCD (UTILIZATION, CACHE HIT RATE, PROTECT RING, INTERRUPT, PAGING, date
+and time, ACTIVE LEVEL; or the examine and message pictures); and it scans the six keys (STOP, START/MCL,
+LOAD, OPCOM, TELEFIX LOCAL/REM., LISTEN ON/OFF) and latches the key codes and the panel state.
 
 Reference NORSK-DATA.COM:
 
@@ -58,24 +64,27 @@ Reference NORSK-DATA.COM:
 
 ### P3 PROM
 
-[Binary PROM dump from MC68705-R3](P3/ND-5000C-MC68705P3.BIN)
-
+[Binary PROM dump from the MC68705P3](P3/PANEL-PCB1834-MC68705P3.BIN)
 
 ### P3 Analysis
 
-[Analysis of the code in the R3 PROM](P3/P3-COMPLETE.MD)
+[Firmware analysis](P3/P3-COMPLETE.MD) - hardware around the chip, pins, RAM, keys and modes, the frame
+format, segment decoding, the LCD pictures, and how it was checked. Section 18 records what earlier
+versions and notes had wrong.
 
+### P3 Disassembly
 
-### R3 Dissasembly
+[Annotated disassembly, PDF](P3/P3-Dissassembly.pdf) - exported from the Ghidra project: every instruction
+with names and comments.
 
-PROM dump reverse engineered with Ghidra
+### P3 emulator
 
-[68705-P3 Dissassembly PDF](P3/P3-Dissassembly.pdf)
+`P3/p3_code/p3_sim.py` runs the ROM in an MC6805 emulator with models of the LCD, the keys and the frame
+source; `P3/p3_code/test_p3_sim.py` holds the checks behind the analysis (`python test_p3_sim.py --show`
+prints the LCD pictures).
 
-### R3 C code
-
-Reverse engineered C code (draft): `P3/p3_code/p3.c` (with `p3.h`, `test_p3.c`, `Makefile`).
-Where it disagrees with `P3-COMPLETE.MD`, the analysis is right (section 17).
+The older files in `P3/P3/` and the C draft `P3/p3_code/p3.c` (with `p3.h`, `test_p3.c`, `Makefile`) predate
+this analysis and do not match the ROM; see section 18 of the analysis.
 
 
 -----
