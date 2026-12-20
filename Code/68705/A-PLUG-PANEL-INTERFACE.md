@@ -1,0 +1,191 @@
+# The ND-120 CPU board's A plug: operator panel and console
+
+What travels between the ND-120 CPU board (3202D) and the operator panel (PCB 1834 with the MC68705P3)
+on the board's A plug, with every pin the board uses, and what it takes to build a working replica of the
+panel. The second part answers the question how the CPU runs when no panel is connected, and what makes
+the 20 ms panel traffic.
+
+Sources, and how each fact was got:
+
+| Source | What it gave |
+|---|---|
+| 3202D schematic, sheet 2 "DELILAH TOP LEVEL - A PLUG" (`DesignDocuments/CPU-BOARD-3202/3202-REV-D-OCT-87-600DPI.pdf`) | every A-plug pin in the tables below, the pull-up packs RN1 and RN2. Read from the sheet image at 300 dpi; the PDF's OCR text layer is unusable |
+| sheet 4 "C PLUG" | the ND-100 bus lines LOAD~, STOP~, RUN~ on the C plug |
+| sheet 40 "PANEL PROC & CALENDAR" (also `Code/68705/3202D_PANCAL_SHEET40.png`) | DISP1..5 -> 7406 -> DP~1..5, the panel processor (MC68705U3) |
+| sheet 42 "UART & IOR REG" | the console: SC2661 UART, RS-232 driver, 20 mA current loop, the status register |
+| running both panel ROMs (`U3/u3_code/test_u3_frame.py`) | what DP~1..5 carry (`P3/P3-COMPLETE.MD` section 9) |
+| ND-06.026.1 ND-110 Functional Description (NDInsight `Reference-Manuals`), sections "The Real-Time Clock" and 6.5.5 | the 20 ms clock, PANS/PANC, "Panel is installed" bit |
+
+Anything not read from one of these is marked GUESS, NOT VALIDATED.
+
+---
+
+## 1. A-plug pins
+
+Directions are seen from the CPU board. "Pull-up" says what the board does with the pin when nothing is
+connected to it.
+
+### 1.1 Panel display (frame from the panel processor on the CPU board)
+
+| Pin | Signal | Dir | Pull-up | Driven by | Use |
+|---|---|---|---|---|---|
+| C25 | DP~1 | out | RN2 to the 12 V net | MC68705U3 PC3 (DISP1) through 7406 (35A), open collector | 0 in every frame |
+| C26 | DP~2 | out | RN2 | U3 PC4 (DISP2) | frame channel 3 (digits / active levels) |
+| C27 | DP~3 | out | RN2 | U3 PC5 (DISP3) | frame channel 2 (digits) |
+| C28 | DP~4 | out | RN2 | U3 PC6 (DISP4) | frame channel 1 (characters / bars) |
+| C29 | DP~5 | out | RN2 | U3 PC7 (DISP5) | frame clock: data is valid at its rising edge in the U3's terms, 64 edges per frame |
+
+The frame format (bit order, the 64 words, what each channel holds) is in `P3/P3-COMPLETE.MD` section 9.
+The 7406 inverts: a 1 on a U3 pin pulls the DP~ line low.
+
+### 1.2 Panel switches and lamps
+
+| Pin | Signal | Dir | Pull-up | Goes to on the board |
+|---|---|---|---|---|
+| C15 | LOAD~ (SWLD~) | in | none on sheet 2 | off sheet as LOAD~ |
+| C16 | SWMCL~ | in | RN1 | master clear: also on the board switch SW3 (to ground), then the clear logic of sheet 38 (PWCL) |
+| C17 | STOP~ (SWSTP~) | in | RN1 | off sheet as STOP~ |
+| C19 | EAUTO~ | in | RN1 | status register on sheet 42 (AM29C821, IDB13) |
+| C20 | LOCK~ | in | RN1 | status register on sheet 42 (IDB12) and the bus control logic |
+| C21, C30 | CONSOLE~ | in | RN1 | status register on sheet 42 (IDB11); the two pins are joined |
+| C18 | RUN~ | out | none | the stop flip-flop (STP) through a 7407 on sheet 4, the same net as RUN~ on C plug B14 |
+| A15 | SWLD | out | - | tied to ground through R1 (1 kohm) |
+
+The C plug (sheet 4) carries LOAD~ (B12), STOP~ (B16) and RUN~ (B14) of the ND-100 bus; LOAD~ there has a
+pull-up (RN3). GUESS, NOT VALIDATED: the A-plug LOAD~ and STOP~ join those same bus nets, so the panel keys
+act exactly as the bus lines do. The off-sheet names match, the connection itself was not traced.
+
+GUESS, NOT VALIDATED (names only): the operator panel's output byte (`P3/P3-COMPLETE.MD` section 8: bit 0
+STOP, bit 1 MCL, bit 2 LOAD, bit 3 OPCOM, bit 7 locked) drives STOP~, SWMCL~, LOAD~, CONSOLE~ and LOCK~,
+and RUN~ lights the panel's RUNNING lamp.
+
+### 1.3 Console terminal (terminal 1): RS-232 and 20 mA current loop
+
+The console UART is an SC2661 (32H, sheet 42). Its transmit output (SO) drives a 75150 line driver (35G),
+supplied from +12 V and -12 V. The two receive inputs meet at a 74F14 Schmitt trigger (7F) whose output RD
+is the UART's RXD.
+
+| Pin | Signal | Dir | Kind | Circuit (sheet 42 unless noted) |
+|---|---|---|---|---|
+| C7 | TXD | out | RS-232 | 75150 output; the same net as O2N (sheet 2) |
+| C8 | RXD | in | RS-232 | 2.2 kohm (R3) into the 74F14 |
+| A10 | O2N | out | current loop, output negative | 75150 output, 1000 pF (C8) to ground |
+| A9 | O1P | out | current loop, output positive | 1 kohm (R5, R6) to the supply, diode D4 and 220 ohm (R7) to O2N |
+| A7 | I1P | in | current loop, input positive | 5.6 kohm (R2) into the 74F14 node, diode D5, 2.2 kohm (R9, R10) from +12 V |
+| A8 | 12VN (I2N) | - | current loop, input return | the -12 V net |
+| C11 | DSR~ | in | RS-232 | joined to A12 (sheet 2) |
+| A12 | DSR~ (DTR~) | out | RS-232 | pulled up by RN2 to the 12 V net: a fixed "ready" level |
+| C9 | DSR~ (RTS~) | out | RS-232 | pulled up by RN2 to the 12 V net |
+| B4, C23 | XTR | in | external baud clock | RN1 pull-up; the UART's RXC/TXC (sheet 42). Joined pins |
+| C31 | 12V | - | supply | the +12 V net |
+
+On the UART itself DCD, DSR and CTS are tied to ground (always active). The baud rate comes from the
+4-position switch TH2, read with EAUTO~, LOCK~, CONSOLE~ and the UART's TBMT~/DA~ through the AM29C821
+status register (33G) onto IDB15..IDB11 and IDB4..IDB1.
+
+The 12 V and -12 V nets are made on the board by a VP12/12 DC-DC converter (34H) from the logic supply. So
+C31 and A8 carry the board's own ±12 V out to the cable.
+
+The exact current-loop wiring (which way current flows, the loop voltage, active or passive side) has to be
+worked out from the component values above; that has NOT been done here.
+
+### 1.4 Clock control, supply and ground
+
+| Pin | Signal | Dir | Pull-up | Use |
+|---|---|---|---|---|
+| B3 | OSCCL~ | in | RN1 | oscillator clear: CLOSC = NOT (OSCCL~ AND power-on), sheet 38 |
+| C6 | OC0 | in | RN1 | oscillator select bit 0 (sheet 38, chip 10F): picks XTAL1 or XTAL2 for OSC |
+| A6 | OC1 | in | RN1 | oscillator select bit 1 |
+| A31, C22 | supply | - | - | joined to a supply symbol (not labelled on the sheet) |
+| C24 | supply | - | - | a separate supply flag (not labelled) |
+| A1, B1, C1, C12, A16-A29, A32, B32, C32 | ground | - | - | all joined to ground |
+
+OSCCL~, OC0 and OC1 are test and maintenance inputs; with nothing connected the pull-ups make OC0 = OC1 = 1
+and OSCCL~ = 1 (inactive).
+
+### 1.5 What a replica panel needs
+
+To replace the operator panel completely, a replica has to:
+
+1. **Receive the display frame** on DP~2, DP~3, DP~4 with DP~5 as the clock (`P3/P3-COMPLETE.MD` section 9).
+   The lines are open-collector with pull-ups to +12 V on the CPU board: a receiver must accept 0 / 12 V.
+2. **Drive the keys** as active-low, open-collector (or open-drain) lines: STOP~ (C17), LOAD~ (C15), SWMCL~
+   (C16). Low = pressed. LOAD~ has no pull-up on the A plug.
+3. **Drive the switch levels** LOCK~ (C20), CONSOLE~ (C21/C30), EAUTO~ (C19), low = active, the same way.
+4. **Read RUN~** (C18), low while the CPU runs, for the RUNNING lamp.
+5. **Pass the console line** through if the panel carries the terminal connector: TXD (C7), RXD (C8), DSR~,
+   or the 20 mA loop O1P/O2N/I1P/12VN.
+6. **Leave OSCCL~, OC0, OC1 unconnected** in normal use.
+7. Use the A-plug ground pins.
+
+How the original PCB 1834 turns its key matrix, its key switch and its LCD into these lines (the CY7C401
+FIFO between DP~ and the P3, which output bit drives which line) is NOT known; see `P3/P3-COMPLETE.MD`
+section 17.
+
+---
+
+## 2. Does the CPU run without the external panel? What makes the 20 ms traffic?
+
+### The question
+
+The ND-120 has its panel processor (MC68705U3) and its calendar clock (MM58274) on the CPU board, and the
+operator panel hangs on the A plug. Does the CPU work with no panel on the A plug, and what triggers the
+20 ms panel traffic?
+
+### What the sources say
+
+**The 20 ms tick is not made by the panel.** The ND-110 Functional Description ("The Real-Time Clock",
+section 6.5.5): the real-time clock is on the CPU board, at device registers 10-13 (octal), and gives a
+clock pulse every 20 ms ("Writing to [11] causes the next clock pulse to occur exactly 20 ms later");
+"The ND-110 CPU derives all its timing signals from a central clock which is controlled by a quartz
+crystal." On the ND-120 board the timebase is the 39.3216 MHz crystal; the DGA counts it into the 20 ms
+real-time clock (`Verilog/docs/nd120-facts.md`, "Interrupt sources (RTC and MOR)"). No A-plug pin takes
+part.
+
+**The microprogram talks to the panel processor on that tick.** Same manual, 6.5.5: "The microprogram sends
+commands and data to the panel processor every 20 ms during normal operation of the CPU. The FIFO buffer
+absorbs the commands." On the ND-120 that is the 20 ms handler `MS20` in the microcode, which reads PANS
+(`IDBS,MIPANS`) and tests bit 15 (`COND,F15`) (`Verilog/docs/panel-clock-68705.md`).
+
+**PANS bit 15 says "panel installed", and on the ND-120 it is fixed at 1.** Manual: "Panel is installed.
+This bit will be zero on machines that do not have the panel option." On the 3202D board (sheet 40) the bit
+is PRES, made from the U3's PB7, which the U3 ROM always drives 0, through a 74F04 inverter: PRES = 1
+always (`U3/U3-COMPLETE.MD` section 2, PB7). So the bit tells the CPU that the ON-BOARD panel processor is
+there; it does not look at the A plug at all.
+
+**With nothing on the A plug every input is in its inactive state.** RN1 pulls OSCCL~, OC0, OC1, XTR,
+SWMCL~, EAUTO~, LOCK~, CONSOLE~ and STOP~ high (inactive). LOAD~ has no pull-up on the A plug; on the C plug
+the bus LOAD~ has one (RN3). The DP~ outputs just drive their pull-ups. RUN~ drives nothing.
+
+### Answer, as far as the sources go
+
+- The CPU does not need the external panel: the 20 ms tick comes from the board's own crystal through the
+  DGA, the panel processor that the microcode talks to every 20 ms sits on the CPU board, and every A-plug
+  input reads "not pressed" when nothing is connected.
+- Without a panel the U3 still gets its commands, still answers through PANS, and still clocks frames out on
+  DP~1..5; they simply go nowhere.
+- The machine can then only be started, stopped and loaded through the bus lines (LOAD~, STOP~ on the C
+  plug), the board's master-clear switch SW3, the console (OPCOM), or power-on.
+
+GUESS, NOT VALIDATED: what `MS20` does when PANS bit 15 is 0 (on a machine with no panel processor at all)
+is a skip of the panel traffic. The microcode path after `COND,F15` was not read here.
+
+### On "the on-board clock is new for the ND-120"
+
+The ND-110 Functional Description already says the ND-110/CX CPU "now includes CPU, memory management
+system, cache memory and operator panel processor", with the real-time clock on the CPU board. Whether the
+ND-110 board also carried the battery calendar chip (the MM58274 on 3202D sheet 40) was not checked; no
+ND-110 board schematic was read.
+
+---
+
+## 3. Known differences in the Verilog
+
+Found while reading the sheets; not changed here.
+
+| Verilog | Sheet | Difference |
+|---|---|---|
+| `ND3202D.v`, `IO_37.v`: LOCK_n "A PLUG ... B12" | sheet 2: LOCK~ on A C20 | pin number in the comment |
+| `IO_DCD_38.v`, `IO_37.v`: SWMCL_n "tied to 1" | sheet 2: SWMCL~ comes from A C16 with RN1 and SW3 | the panel master-clear key is not modelled |
+| `IO_DCD_38.v`, `IO_37.v`: LOAD_n / STOP_n / RUN "C PLUG B12 / B16 / B14" | sheets 2 and 4: also on A C15 / C17 / C18 | the comments name only the bus pins |
+| `IO_PANCAL_40.v`: DP_5_1_n = constant | sheet 40 + this document | the frame on DP~1..5 is not modelled |

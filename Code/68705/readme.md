@@ -5,7 +5,11 @@
 
 ## ND-120 CPU BOARD - ONBOARD PANEL CONTROLLER - MC68705-U3
 
-The panel controller drives the panel display (5 seven-segment digits through a Port C shift-register chain, per the ROM analysis), handles button presses and sends them to the CPU board, and reads the MM58274 calendar chip. The panel clock that SINTRAN uses is modelled in `Verilog/CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v` (see `Verilog/docs/panel-clock-68705.md`).
+The panel controller takes the PANC commands from the CPU, sends the display frame to the operator panel (64 clocks on Port C, out on A-plug pins DP~1..5; format in `P3/P3-COMPLETE.MD` section 9), and reads and writes the MM58274 calendar chip. The panel clock that SINTRAN uses is modelled in `Verilog/CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v` (see `Verilog/docs/panel-clock-68705.md`).
+
+### A plug: operator panel and console
+
+[Every A-plug pin, the console UART and 20 mA loop, what a replica panel needs, and why the CPU runs without a panel](A-PLUG-PANEL-INTERFACE.md)
 
 ### Schematic
 

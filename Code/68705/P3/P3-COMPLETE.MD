@@ -469,6 +469,9 @@ The DP~ lines are pulled up by resistor pack RN2; on the sheet its common pin is
 read from the image, not traced further. The same pins are named in the Verilog (`IO_PANCAL_40.v`,
 `ND3202D.v`: "A PLUG ... C25..C29").
 
+All A-plug pins (console, 20 mA loop, clock control, supply), what a replica panel needs and why the
+CPU runs without a panel: `../A-PLUG-PANEL-INTERFACE.md`.
+
 GUESS, NOT VALIDATED (names only, no wire traced): the output byte of section 8 (bit 0 STOP, bit 1 MCL,
 bit 2 LOAD, bit 3 OPCOM, bit 7 locked) drives STOP~, SWMCL~, LOAD~, CONSOLE~ and LOCK~ on this plug, and
 RUN~ lights the RUNNING lamp, which this firmware never drives.
