@@ -689,32 +689,25 @@ The patterns are merged into the 32-byte display bitmap (RAM 0x27–0x46) in thr
 
 ### Step 3: Serialize to Port C
 
-`Update_RTC_Interface` (called mid-main-loop) serializes the 32-byte bitmap by clocking bits through PC3–PC7:
+The routine at 0x04A7 (called at 0x019E with interrupts off) sends the 32-byte picture as a **frame of
+64 words for the operator-panel chip (MC68705P3)**. PC7 (DISP5) is the clock, PC6/PC5/PC4
+(DISP4/3/2) are three data lines, PC3 (DISP1) stays 0:
 
 ```
-For each bit position (0–31):
-  PC[7:3] = bitmap_byte[bit_pos][4:0]  (5 display bits simultaneously)
-  PC[2:0] = unchanged (held 0)
-  → rising edge of clock shifts all 5 bits into display shift registers
+0x04A7  save PORTC in 0x5A
+        words  1-32: bytes 0x46 .. 0x27 written as they are, then PC7 set (rising edge)
+                     PC6/PC5/PC4 = byte bits 6/5/4
+        words 33-64: bytes 0x46 .. 0x27 again through ROM 0x0086 (= (byte AND 7) << 4), then PC7 set
+                     PC6/PC5/PC4 = byte bits 2/1/0
+0x04D3  restore PORTC from 0x5A
 ```
 
-This means for each clock cycle, one bit column of all 5 displays is shifted in simultaneously. After 32 clocks, all 5 × 7-segment digits are fully loaded.
+PC6 is the P3's channel 1 (characters), PC5 channel 2, PC4 channel 3. Shown by running this ROM and the
+P3 ROM together (`u3_code/test_u3_frame.py`); the full frame format, bit order and the checked pictures
+are in `../P3/P3-COMPLETE.MD` section 9, "Frame format, from the sender's side".
 
-```mermaid
-sequenceDiagram
-    participant CPU68705 as MC68705
-    participant PC as Port C (PC3..PC7)
-    participant SR as Shift Register Chain
-    participant D1 as DISP1
-    participant D5 as DISP5
-
-    loop 32 clock cycles
-        CPU68705->>PC: Write bitmap byte (5 bits for DISP1–5)
-        PC->>SR: Clock edge → shift all 5 bits in
-    end
-    SR->>D1: Latch DISP1 segments
-    SR->>D5: Latch DISP5 segments
-```
+The earlier text here (32 clocks, five display bits per clock, a shift-register chain to five 7-segment
+digits) was wrong: it was not read from the routine. One update is 64 rising edges of PC7.
 
 ---
 

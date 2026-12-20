@@ -11,8 +11,10 @@ What these checks establish (all measured by running the ROMs):
   * one display update = exactly 64 rising edges of PC7;
   * PC6 (DISP4 -> DP~4) carries P3 channel 1 bit for bit: the first word is
     bit 0 of byte index 7, as the P3 receives it (P3-COMPLETE.MD section 9);
-  * PC4 and PC5 (DISP2, DISP3) carry the two digit channels; PC3 (DISP1) stays 0.
-Which of PC4/PC5 is P3 channel 2 and which channel 3 is NOT settled here.
+  * PC5 (DISP3 -> DP~3) is P3 channel 2 and PC4 (DISP2 -> DP~2) is channel 3:
+    with that order the statistics command gives the P3's date/time line and
+    active-level bars, with the other order it gives nonsense;
+  * PC3 (DISP1 -> DP~1) stays 0.
 """
 
 import sys
@@ -84,12 +86,19 @@ for character in "ABCD":
     code = ord(character)
     table += [U3_ROM[0x0D22 + 2 * code + 1], U3_ROM[0x0D22 + 2 * code]]
 check(channel(words, 6) == table, "PC6 = P3 channel 1, the character table bytes of ABCD")
-check(p3_lcd(channel(words, 6), channel(words, 4), channel(words, 5))[0].endswith("ABCD"), "P3 shows ABCD")
+check(p3_lcd(channel(words, 6), channel(words, 5), channel(words, 4))[0].endswith("ABCD"), "P3 shows ABCD")
 
 # Command 1: four bytes, two 16-bit words shown as octal digits.
 words = capture((0x09, 0x12, 0x34, 0x56, 0x70))
 check(len(words) == 64, "64 PC7 clocks (command 1)")
-lines = p3_lcd(channel(words, 6), channel(words, 4), channel(words, 5))
-check("32022" in lines[0] and "70126" in lines[1], "P3 shows the octal words 032022 ($17,$18) and 070126 ($15,$16)")
+lines = p3_lcd(channel(words, 6), channel(words, 5), channel(words, 4))
+check("70126" in lines[0] and "32022" in lines[1], "P3 shows the octal words 070126 ($15,$16) and 032022 ($17,$18)")
+
+# Command 2: the statistics picture. Channel 3 must be the active-level pairs (0x5X).
+words = capture((0x0A, 0x00, 0x00))
+check(len(words) == 64, "64 PC7 clocks (command 2)")
+check(all(byte & 0xF0 == 0x50 for byte in channel(words, 4)), "PC4 carries the active-level bytes 0x5X (channel 3)")
+lines = p3_lcd(channel(words, 6), channel(words, 5), channel(words, 4))
+check(lines[1].startswith("DAY:00  TIME:00:00:01"), "P3 shows the date/time line from PC5 (channel 2)")
 
 print(f"{checks} checks passed")

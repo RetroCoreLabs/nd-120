@@ -398,6 +398,59 @@ rx_bit (0x0297):      A = port A                         <- the bit is read firs
 | 2 | PA1 | frame_ch2 (0x0035) | eight 7-segment digits, [0] is the leftmost. Bit 7 (decimal point) of digits 3, 5, 7 are layout flags |
 | 3 | PA2 | frame_ch3 (0x003D) | eight 7-segment digits; in the statistics picture two active levels per byte |
 
+### Frame format, from the sender's side (the CPU-board chip, MC68705U3)
+
+The frame is made by the panel processor on the CPU board (MC68705U3, chip 35C on sheet 40 of the
+3202D schematic; its own document is `../U3/U3-COMPLETE.MD`). Shown by running both ROMs unmodified in
+the emulator and giving the U3's Port C output to the P3: `../U3/u3_code/test_u3_frame.py` (15 checks).
+
+**When:** after every panel command (TRR PANC) the U3 builds a 32-byte picture at RAM 0x27-0x46 and sends
+it with the routine at 0x04A7 (called at 0x019E with interrupts off, after waiting for the timer to reload).
+There is one frame per command, not a fixed rate.
+
+**Lines:** Port C bits 3-7 go out through 7406 inverters as DP~1..DP~5 (sheet 40).
+
+| U3 pin | Sheet 40 | Use in the frame | P3 side |
+|---|---|---|---|
+| PC7 | DISP5 -> DP~5 | clock: the U3 writes the data, then sets PC7; 64 rising edges per frame | - |
+| PC6 | DISP4 -> DP~4 | data | channel 1 (PA0) |
+| PC5 | DISP3 -> DP~3 | data | channel 2 (PA1) |
+| PC4 | DISP2 -> DP~2 | data | channel 3 (PA2) |
+| PC3 | DISP1 -> DP~1 | 0 in every run | not used by the frame data |
+
+PC2..PC0 (STAT2..0, PANS bits 10:8) also change during the first half, because whole picture bytes are
+written to the port; 0x04A7 saves Port C at the start (RAM 0x5A) and writes it back at the end.
+
+**Order, 64 words:**
+
+```
+words  1-32: picture bytes 0x46, 0x45, ..., 0x27 as they are:
+             PC6 = bit 6, PC5 = bit 5, PC4 = bit 4 (PC3 = bit 3)
+words 33-64: picture bytes 0x46, 0x45, ..., 0x27 again, through the ROM table at 0x0086
+             (= (byte AND 7) << 4 for every byte 0x00-0x7F, checked):
+             PC6 = bit 2, PC5 = bit 1, PC4 = bit 0
+```
+
+So each line carries 64 bits. On the P3 side bit n (n = 0..63, in clock order) of a line is bit `n mod 8`
+of byte `7 - n div 8` of that channel's buffer: the first word is bit 0 of index 7, the last word is bit 7
+of index 0. Polarity: the 7406 inverts and the P3 reads pin high as 0, so a 1 written by the U3 arrives
+as a 1 in the P3's buffer (checked: channel 1 for the text "ABCD" is `83 D5 3B 1D A8 54 3A 1D`, the
+U3's character-table bytes for A, B, C, D, bit for bit).
+
+**Checked pictures** (U3 command -> what the P3 shows):
+
+| Command to the U3 | P3 LCD |
+|---|---|
+| 0x0E 'B' 'A' 'D' 'C' (text) | "ABCD" at the end of line 1 |
+| 0x09 12 34 56 70 (two words) | line 1 `70126` (RAM 0x15/0x16), line 2 `32022` (0x17/0x18), octal |
+| 0x0A 00 00 (statistics) | line 2 `DAY:00  TIME:00:00:01` and the active-level bars; channel 3 bytes are all 0x5X |
+
+**Not settled:** what sits between DP~1..5 and the P3. The P3 makes its own clock on PC1 and waits for INT,
+while the U3 clocks the data out on DP~5 without waiting for anyone. 64 words of 4 bits is exactly the
+size of the CY7C401 FIFO (64 x 4) on PCB 1834, so the FIFO holding one frame (DP~5 shifting it in, PC1
+shifting it out to the P3, INT from the FIFO's status) fits, but it has NOT been checked against a
+schematic or a board.
+
 ---
 
 ## 10. Segment decoding
@@ -757,7 +810,8 @@ Looked at without result:
 ## 17. Open points
 
 - No schematic of PCB 1834. Not traced: what drives the INT pin, PA6, PA7 and the TIMER pin; the selector
-  behind port A; which latch bits go to the bus lines and which to the lamps; the role of the FIFO.
+  behind port A; which latch bits go to the bus lines and which to the lamps; the role of the FIFO
+  (the frame itself, as the U3 sends it, is in section 9).
 - Key 4 in normal mode (TERMINATE) does nothing in this firmware. Whether hardware acts on it is not known.
 - The lamps RUNNING, OPERATING and OPCOM are not driven by this firmware.
 - What the CPU board sends for the label in the examine picture, and when it sets the decimal-point flags,
