@@ -1,0 +1,5 @@
+# build output of the Makefile in this folder
+p3_panel
+p3_panel.exe
+*.o
+__pycache__/

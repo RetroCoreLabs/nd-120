@@ -28,7 +28,7 @@ class Lcd:
         self.reset()
 
     def reset(self):
-        self.ddram = {address: 0x20 for address in list(range(0x00, 0x28)) + list(range(0x40, 0x68))}
+        self.ddram = bytearray([0x20]) * 128
         self.address = 0
         self.shift = 0
 
@@ -46,15 +46,13 @@ class Lcd:
             raise ValueError(f"LCD command {value:#04x} is not modelled")
 
     def data(self, value):
-        if self.address not in self.ddram:
-            raise ValueError(f"LCD write at address {self.address:#04x} outside the display RAM")
-        self.ddram[self.address] = value
+        self.ddram[self.address & 0x7F] = value
         if self.address == 0x27:
             self.address = 0x40
         elif self.address == 0x67:
             self.address = 0x00
         else:
-            self.address += 1
+            self.address = (self.address + 1) & 0x7F
 
     @staticmethod
     def _glyph(value):
@@ -64,12 +62,13 @@ class Lcd:
             return chr(value)
         return "?"
 
+    def visible(self):
+        """The two lines as seen on the glass (display shift applied), as bytes."""
+        return [bytes(self.ddram[base + (column + self.shift) % 40] for column in range(40)) for base in (0x00, 0x40)]
+
     def lines(self):
-        """The two lines as seen on the glass (display shift applied)."""
-        result = []
-        for base in (0x00, 0x40):
-            result.append("".join(self._glyph(self.ddram[base + (column + self.shift) % 40]) for column in range(40)))
-        return result
+        """The two lines as text; 0xDB is shown as #."""
+        return ["".join(self._glyph(value) for value in line) for line in self.visible()]
 
 
 class Panel:
@@ -83,6 +82,7 @@ class Panel:
         self.lcd = Lcd()
         self.host_bytes = []          # every byte latched by a rising edge of PC0
         self.keys = 0                 # PA5..PA0 with PC1 low
+        self.key_queue = []           # [mask, port A reads] steps; see press_steps
         self.lock = False             # PA3 with PC1 high
         self.pa6 = False
         self.pa7 = False
@@ -132,7 +132,15 @@ class Panel:
     def read(self, address):
         address &= 0x7FF
         if address == 0x00:
-            return self._port_a()
+            if self.key_queue:
+                self.keys = self.key_queue[0][0]
+            value = self._port_a()
+            if self.key_queue:
+                self.key_queue[0][1] -= 1
+                if self.key_queue[0][1] == 0:
+                    self.key_queue.pop(0)
+                    self.keys = self.key_queue[0][0] if self.key_queue else 0
+            return value
         if address == 0x08:
             return 0xF0 if self.timer_pulses else self.mem[0x08]
         return self.mem[address]
@@ -407,7 +415,10 @@ class Panel:
     def run_to_poll(self, limit=20_000_000):
         """Run until the ROM sits in its wait loop (wait_poll, 0x0266) with nothing to do."""
         self.step()
-        return self.run_until(lambda: self.pc == 0x0266 and not self.int_pin and (self._port_a() & 0x3F) == 0, limit)
+        return self.run_until(
+            lambda: self.pc == 0x0266 and not self.int_pin and not self.key_queue and (self._port_a() & 0x3F) == 0,
+            limit,
+        )
 
     def send_frame(self, channel1, channel2, channel3):
         self.offer_frame(channel1, channel2, channel3)
@@ -419,6 +430,13 @@ class Panel:
         for _ in range(hold_instructions):
             self.step()
         self.keys = 0
+        return self.run_to_poll(limit)
+
+    def press_steps(self, steps, limit=20_000_000):
+        """Key steps counted in reads of port A by the firmware: [(mask, reads), ...].
+        After the last step all keys are released. The C host program p3_panel has the
+        same command (keys MASK READS ...), so both can be driven alike."""
+        self.key_queue = [[mask, reads] for mask, reads in steps]
         return self.run_to_poll(limit)
 
 

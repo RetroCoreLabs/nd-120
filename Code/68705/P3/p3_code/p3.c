@@ -1,711 +1,728 @@
 /*
- * MC68705P3 Microcontroller Firmware Emulator
- * Emulates ND-120 Operator Panel Controller
- * 
- * Hardware Configuration:
- * - 28-pin DIP MC68705P3
- * - PORTA (PA0-PA7): Input pins for command reception and buttons
- * - PORTB (PB0-PB7): Output pins for display data and CPU responses
- * - PORTC (PC0-PC7): Output pins for control signals and timing
- * - 2MHz crystal oscillator
- * - CY7C401 FIFO interface for CPU communication
+ * Operator panel firmware as C - see p3.h. Addresses in the comments are the
+ * ROM addresses of the routine or label that the code below translates.
  */
-
-#include <stdio.h>
-#include <stdint.h>
-#include <stdbool.h>
-#include <string.h>
-
-// MC68705P3 Hardware Register Emulation
-typedef struct {
-    uint8_t PORTA;          // 0x0000 - Port A Data Register (Input)
-    uint8_t PORTB;          // 0x0001 - Port B Data Register (Output)
-    uint8_t PORTC;          // 0x0002 - Port C Data Register (Output)
-    uint8_t NOT_USED;       // 0x0003 - Unused register
-    uint8_t DDRA;           // 0x0004 - Data Direction Register A
-    uint8_t DDRB;           // 0x0005 - Data Direction Register B
-    uint8_t DDRC;           // 0x0006 - Data Direction Register C
-    uint8_t RESERVED1;      // 0x0007 - Reserved
-    uint8_t Timer_Data_Reg; // 0x0008 - Timer Data Register
-    uint8_t Timer_Control_Reg; // 0x0009 - Timer Control Register
-    uint8_t NOT_USED_0x0A;  // 0x000A - Not used
-    uint8_t Programming_Control_Reg; // 0x000B - Programming Control
-} MC68705_Registers;
-
-// RAM Memory Map Structure
-typedef struct {
-    // Control and Status Variables (0x0010-0x0024)
-    uint8_t DAT_0010;       // Timer countdown 1
-    uint8_t DAT_0011;       // Timer countdown 2  
-    uint8_t DAT_0012;       // Previous PORTA state
-    uint8_t DAT_0013;       // Debounce counter
-    uint8_t DAT_0014;       // Display control flags
-    uint8_t DAT_0015;       // Stored PORTA state
-    uint8_t DAT_0016;       // Command parameter
-    uint8_t DAT_0017;       // Port change detection
-    uint8_t DAT_0018;       // Display state flags
-    uint8_t DAT_0019;       // Status flags
-    uint8_t DAT_001A;       // Bit counter for serial reception
-    uint8_t DAT_001B;       // Temp data register 1
-    uint8_t DAT_001C;       // Temp data register 2
-    uint8_t DAT_001D;       // Character decode result
-    uint8_t DAT_001E;       // Loop counter
-    uint8_t DAT_001F;       // Index/pointer variable
-    uint8_t DAT_0020;       // Serial input data
-    uint8_t DAT_0021;       // Shift register 1 (time data)
-    uint8_t DAT_0022;       // Shift register 2 (display data)
-    uint8_t DAT_0023;       // Shift register 3 (status data)
-    uint8_t DAT_0024;       // Display formatting flag
-    
-    // Message Buffers (0x0025-0x002C)
-    uint8_t MessageBuffer[4];     // 0x0025-0x0028 - Current message
-    uint8_t StoredMessageBuffer[4]; // 0x0029-0x002C - Previous message
-    
-    // Data Reception Buffers (0x002D-0x0044)
-    uint8_t TimeDataBuffer[8];    // 0x002D-0x0034 - Raw time data
-    uint8_t TimeDisplayBuffer[8]; // 0x0035-0x003C - Display time data
-    uint8_t StatusDataBuffer[8];  // 0x003D-0x0044 - System status data
-    
-    // Additional Variables
-    uint8_t DAT_0045;       // Display position control
-    uint8_t DAT_0047;       // Display character counter
-    uint8_t DAT_004C;       // Timeout counter
-} System_RAM;
-
-// Global State Variables
-static MC68705_Registers regs;
-static System_RAM ram;
-static bool irq_status = false;
-static uint8_t external_input = 0;
-system_state_t current_state = STATE_RESET;
-hardware_config_t hw_config = {
-    .crystal_frequency = 2000000,
-    .fifo_depth = 512,
-    .display_columns = 40,
-    .display_rows = 2,
-    .lock_key_enabled = true,
-    .debug_mode = false
-};
-system_stats_t stats = {0};
-
-// Include header file
 #include "p3.h"
 
-// Function Prototypes
-void RESET(void);
-void WaitForData(void);
-uint8_t ProcessData(void);
-void UpdateTimersAndWait(void);
-void DisplayTimeData(uint8_t buffer_base);
-uint8_t DecodeCharacterFromTable(void);
-void InitDisplayClearPulse(void);
-void SendDisplayCommand(uint8_t cmd);
-void WriteToDisplayPort(uint8_t data);
-void OutputCharacterToDisplay(uint8_t character);
-void DisplayStringUntilQuote(void);
-void CalculateDisplayPosition(uint8_t position);
-uint8_t LookupCharacterCode(uint8_t code);
-void DisplayBinaryBars(void);
-void DisplayBinaryDigits(void);
-void ShowSystemStatusDisplay(void);
-void ShowMessageAndTime(void);
-uint8_t CompleteCommandProcessing(uint8_t status);
+#include <string.h>
 
-// Command Handler Prototypes
-uint8_t cmd_display_update(void);
-uint8_t cmd_conditional_update(void);
-uint8_t cmd_multi_stage_update(void);
-uint8_t cmd_handler_10(void);
-uint8_t cmd_handler_56(void);
-uint8_t cmd_handler_5a(void);
-uint8_t cmd_handler_5e(void);
-uint8_t cmd_handler_6c(void);
-uint8_t cmd_handler_a4(void);
+p3_ram_t p3_ram;
+#define R p3_ram
 
-// Hardware Interface Functions (Mock implementations)
-bool readIRQ(void) {
-    // Mock IRQ reading - simulates CY7C401 FIFO status
-    return irq_status;
-}
+static int resume_at_wait_poll;
 
-void setExternalInput(uint8_t input) {
-    external_input = input;
-    regs.PORTA = input;
-}
+/* ---- tables, copied from the ROM ------------------------------------------- */
+static const uint8_t KEYMAP_NORMAL[] = { 0x01, 1, 0x02, 0, 0x10, 5, 0x20, 6, 0x05, 7, 0xFF };          /* 0x0080 */
+static const uint8_t KEYMAP_SERVICE[] = { 0x01, 1, 0x02, 2, 0x04, 3, 0x08, 4, 0x10, 5, 0x20, 6, 0xFF }; /* 0x008B */
 
-void setIRQStatus(bool status) {
-    irq_status = status;
-}
+static const char STR_ON[] = "ON \"";            /* 0x0098 */
+static const char STR_OFF[] = "OFF\"";           /* 0x009C */
+static const char STR_DAY[] = "DAY:\"";          /* 0x00A0 */
+static const char STR_TIME[] = "  TIME:\"";      /* 0x00A5 */
+static const char STR_UTC[] = "   UTC:\"";       /* 0x00AD */
+static const char STR_ADDRESS[] = "ADDRESS:\"";  /* 0x00B5 */
+static const char STR_P_COUNT[] = "P COUNT:\"";  /* 0x00BE */
+static const char STR_YEAR[] = "YEAR:\"";        /* 0x00C7 */
+static const char STR_MONTH[] = "  MONTH:\"";    /* 0x00CD */
 
-// Character Decode Tables (from ROM 0x06BC-0x077F)
-static const uint8_t CharacterDecodeTable[] = {
-    0x08, 0x80, 0x0E, 0x4E, 0xFF, 0xFE  // Simplified table
+static const uint8_t ALPHA_HI_TABLE[] = {         /* 0x06BC: seg_hi, value; 0xFE ends */
+    0x08, 0x80, 0x0E, 0x80, 0x0F, 0x80, 0x8F, 0x80, 0xEF, 0x80, 0xFF, 0x80, 0x00, 0x00, 0xD5, 0x54,
+    0xD4, 0x4C, 0x22, 0x2C, 0x40, 0xCC, 0x63, 0xCD, 0x1C, 0x1E, 0x1D, 0x26, 0x41, 0x46, 0x0D, 0x16,
+    0x03, 0xB1, 0x05, 0x08, 0x09, 0xB4, 0x0C, 0x10, 0x02, 0xAF, 0x16, 0xDA, 0x54, 0x32, 0x55, 0x38,
+    0x61, 0xCE, 0x80, 0xAD, 0x42, 0xD6, 0x88, 0xAB, 0x95, 0xC0, 0xAA, 0xAA, 0xC1, 0xC8, 0xC2, 0xCB,
+    0xFE
+};
+static const uint8_t ALPHA_LO_GROUPS[] = {        /* 0x06FD: per group seg_lo, ASCII; 0xFF ends a group */
+    0x00, 0x20, 0x20, 0x2E, 0x80, 0x2C, 0xFF, 0xFF, 0x02, 0x37, 0x0B, 0x33, 0x19, 0x32, 0xFF, 0xFF,
+    0x0B, 0x35, 0x1B, 0x36, 0xFF, 0xFF, 0x0B, 0x39, 0x1A, 0x30, 0x1B, 0x38, 0xFF, 0xFF, 0x10, 0x54,
+    0x38, 0x49, 0xB0, 0x4A, 0xFF, 0xFF, 0x3A, 0x44, 0x3B, 0x42, 0xFF, 0xFF, 0x10, 0x59, 0x44, 0x58,
+    0xFF, 0xFF, 0xA8, 0x43, 0xAB, 0x47, 0xFF, 0xFF, 0x11, 0x3F, 0xAA, 0x4F, 0xAE, 0x51, 0xFF, 0xFF,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xAA, 0x55, 0xC6, 0x57, 0xFF, 0xFF, 0x2B, 0x53, 0x80, 0x46,
+    0xA8, 0x45, 0xFF, 0xFF, 0x81, 0x50, 0x83, 0x41, 0x85, 0x52, 0xFF, 0xFF
+};
+static const uint8_t SEVENSEG_TABLE[] = {         /* 0x0759: pattern, ASCII; key 0xFF ends */
+    0x00, 0x20, 0x77, 0x30, 0x11, 0x31, 0x6B, 0x32, 0x3B, 0x33, 0x1D, 0x34, 0x3E, 0x35, 0x7E, 0x36,
+    0x13, 0x37, 0x7F, 0x38, 0x3F, 0x39, 0x50, 0xFF, 0x51, 0xFF, 0x54, 0xFF, 0x55, 0xFF, 0x4F, 0x20,
+    0x66, 0x20, 0xFF
 };
 
-static const uint8_t CharacterLookupTable[] = {
-    0x00, 0x20, 0x77, 0x4E, 0x09, 0x80  // Simplified table
-};
-
-// Display Strings (from ROM 0x0098-0x00D5)
-static const char STRING_ON[] = "ON ";
-static const char STRING_OFF[] = "OFF";
-static const char STRING_DAY[] = "DAY:";
-static const char STRING_TIME[] = "  TIME:";
-static const char STRING_UTC[] = "   UTC:";
-static const char STRING_ADDRESS[] = "ADDRESS:";
-static const char STRING_COUNT[] = "P COUNT:";
-static const char STRING_YEAR[] = "YEAR:";
-static const char STRING_MONTH[] = "  MONTH:";
-
-// Command Lookup Tables (from ROM 0x0080-0x008D)
-static const uint8_t command_lookup_table_primary[] = {
-    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B
-};
-
-static const uint8_t command_lookup_table_secondary[] = {
-    0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0A, 0x0B
-};
-
-/*
- * RESET - MC68705P3 Hardware Initialization and System Startup
- * Address: 0x00D6
- * 
- * Initializes all hardware interfaces and begins main processing loop
- */
-void RESET(void) {
-    // Configure port directions
-    regs.DDRB = 0xFF;  // Port B all outputs (display data, CPU responses)
-    regs.DDRC = 0xFF;  // Port C all outputs (control signals, timing)
-    regs.DDRA = 0x00;  // Port A all inputs (command reception, buttons)
-    
-    // Initialize timer
-    regs.Timer_Control_Reg = 0x78;  // Timer configuration
-    
-    // Set initial display control
-    regs.PORTC |= 0x02;  // Set PC1 for display timing
-    
-    // Check panel lock key position (PORTA bit 3)
-    if ((regs.PORTA & 0x08) == 0) {
-        ram.DAT_0014 = 0x60;  // Lock key not set
-    } else {
-        ram.DAT_0014 = 0xE0;  // Lock key set
-    }
-    
-    WriteToDisplayPort(ram.DAT_0014);
-    
-    // Initialize system variables
-    ram.DAT_0045 = 0;
-    ram.DAT_0018 = 0;
-    ram.DAT_0012 = 0;
-    regs.Timer_Data_Reg = 0;
-    
-    // Initialize display system
-    SendDisplayCommand(0x38);  // Function set
-    SendDisplayCommand(0x0C);  // Display on
-    SendDisplayCommand(0x06);  // Entry mode
-    InitDisplayClearPulse();
-    
-    // Synchronize with CPU communication
-    while (!readIRQ()) {
-        // Wait for IRQ high
-    }
-    while (readIRQ()) {
-        // Wait for IRQ low
-    }
-    
-    // Initialize timers and begin main loop
-    ram.DAT_0012 &= 0xC0;
-    ram.DAT_0013 = 5;
-    ram.DAT_0010--;
-    ram.DAT_0015 = ram.DAT_0012;
-    
-    if ((ram.DAT_0010 == 0) && (ram.DAT_0011-- == 0) &&
-        ((ram.DAT_0014 &= 0xEF), (ram.DAT_0019 & 0x20) == 0)) {
-        InitDisplayClearPulse();
-        ram.DAT_0011 = 0x06;
-    }
-    
-    WaitForData();
+/* ---- ports -------------------------------------------------------------------- */
+static void port_b(uint8_t value)
+{
+    R.port_b = value;
+    p3_hal_write_port_b(value);
 }
 
-/*
- * WaitForData - CPU Command Reception via Hardware Interface
- * Address: 0x025E
- * 
- * Handles 192-bit serial data reception from ND-120 CPU
- */
-void WaitForData(void) {
-    uint8_t byte_count, bit_count;
-    
-    regs.PORTB = ram.DAT_0014;
-    regs.Timer_Data_Reg = 0;
-    
-    // Check for IRQ or button input
-    while (true) {
-        if (readIRQ()) {
-            ram.DAT_001A = 0;
-            regs.PORTC = (regs.PORTC & 0xFE) | 0x03;
-            ram.DAT_001E = ram.DAT_004C;
-            
-            // Serial data reception protocol
-            if (!readIRQ()) {
-                // Receive 8 bytes × 3 channels = 192 bits total
-                for (byte_count = 8; byte_count > 0; byte_count--) {
-                    for (bit_count = 8; bit_count > 0; bit_count--) {
-                        // Generate clock pulse
-                        regs.PORTC &= 0xFD;  // Clear clock
-                        regs.PORTC |= 0x02;  // Set clock
-                        
-                        ram.DAT_0020 = regs.PORTA;
-                        
-                        // Shift data into 3 parallel registers (active-low inputs)
-                        ram.DAT_0021 >>= 1;
-                        ram.DAT_0022 >>= 1; 
-                        ram.DAT_0023 >>= 1;
-                        
-                        if (!(regs.PORTA & 0x01)) ram.DAT_0021 |= 0x80;
-                        if (!(regs.PORTA & 0x02)) ram.DAT_0022 |= 0x80;
-                        if (!(regs.PORTA & 0x04)) ram.DAT_0023 |= 0x80;
-                        
-                        ram.DAT_001A++;
+static void port_c_set(uint8_t mask)
+{
+    R.port_c |= mask;
+    p3_hal_write_port_c(R.port_c);
+}
+
+static void port_c_clear(uint8_t mask)
+{
+    R.port_c &= (uint8_t)~mask;
+    p3_hal_write_port_c(R.port_c);
+}
+
+/* ---- output latch and delays ---------------------------------------------------- */
+static void HostSendByte(uint8_t a)               /* 0x023C; the ROM returns with A = 0 */
+{
+    port_c_clear(P3_PC0_LATCH_CLOCK);
+    port_b(a);
+    port_c_set(P3_PC0_LATCH_CLOCK);               /* rising edge clocks the latch */
+}
+
+static void HostSendCode(uint8_t a)               /* 0x0238 */
+{
+    HostSendByte((uint8_t)((a | R.status_flags) & 0x7F));
+}
+
+static void DelayLong(void)                       /* 0x024B */
+{
+    R.frame_timeout = 0x30;
+    R.loop_count = 0;                             /* counted down from 6 by the delay */
+}
+
+/* ---- LCD -------------------------------------------------------------------------- */
+static void LcdCommand(uint8_t a)                 /* 0x05FC */
+{
+    port_b(a);
+    port_c_clear(P3_PC2_LCD_RS);
+    port_c_set(P3_PC3_LCD_E);
+    port_c_clear(P3_PC3_LCD_E);
+    port_c_set(P3_PC2_LCD_RS);
+}
+
+static void LcdSetAddress(uint8_t a)              /* 0x06B0 */
+{
+    R.lcd_ddram_addr = a;
+    R.lcd_column = a;
+    R.lcd_ddram_addr |= 0x80;
+    LcdCommand(R.lcd_ddram_addr);
+}
+
+static void LcdGoto(uint8_t a)                    /* 0x0690 */
+{
+    if ((uint8_t)(a - 0x28) & 0x80) {             /* line 1 */
+        a = (uint8_t)(a + R.lcd_scroll_offset);
+        R.lcd_ddram_addr = a;
+        if (!((uint8_t)(a - 0x28) & 0x80)) {
+            a = (uint8_t)(a - 0x28);
+            R.lcd_ddram_addr = a;
+        }
+    }
+    else {                                        /* line 2 */
+        a = (uint8_t)(a - 0x40);
+        a = (uint8_t)(a + R.lcd_scroll_offset);
+        R.lcd_ddram_addr = a;
+        if (!((uint8_t)(a - 0x28) & 0x80)) {
+            a = (uint8_t)(a - 0x28);
+        }
+        a = (uint8_t)(a + 0x40);
+        R.lcd_ddram_addr = a;
+    }
+    R.lcd_column = a;
+    R.lcd_ddram_addr |= 0x80;
+    LcdCommand(R.lcd_ddram_addr);
+}
+
+static uint8_t LcdPutChar(uint8_t a)              /* 0x05D2; returns '_' like the ROM */
+{
+    R.lcd_char_temp = a;
+    if (R.lcd_column == 0x28) {
+        LcdSetAddress(0x00);
+    }
+    else if (R.lcd_column == 0x68) {
+        LcdSetAddress(0x40);
+    }
+    port_b(R.lcd_char_temp);
+    port_c_set(P3_PC3_LCD_E);
+    port_c_clear(P3_PC3_LCD_E);
+    R.lcd_column++;
+    return 0x5F;
+}
+
+static void LcdPrintString(const char *text)      /* 0x060C */
+{
+    while (*text != '"') {
+        LcdPutChar((uint8_t)*text);
+        text++;
+    }
+}
+
+static void LcdClear(void)                        /* 0x0618 */
+{
+    LcdCommand(0x01);
+}
+
+/* ---- segment decoding ---------------------------------------------------------------- */
+static uint8_t SevenSegToAscii(uint8_t a, uint8_t x)   /* 0x0623 */
+{
+    unsigned index;
+
+    R.saved_x = (uint8_t)(x + 1);
+    R.seg_lo = (uint8_t)(a & 0x7F);
+    for (index = 0;; index += 2) {
+        uint8_t key = SEVENSEG_TABLE[index];
+        if (key == R.seg_lo) {
+            return SEVENSEG_TABLE[index + 1];
+        }
+        if (key == 0xFF) {
+            return 0x20;
+        }
+    }
+}
+
+static uint8_t AlphaSegToAscii(uint8_t x)         /* 0x0641; uses seg_lo, seg_hi */
+{
+    unsigned index;
+
+    R.saved_x = x;
+    R.decoded_char = 0;
+    for (index = 0;; index += 2) {
+        uint8_t key = ALPHA_HI_TABLE[index];
+        if (key == R.seg_hi) {
+            unsigned group;
+            R.decoded_char = ALPHA_HI_TABLE[index + 1];
+            if (R.decoded_char & 0x80) {
+                R.decoded_char &= 0x7F;           /* the value is the character (0x80 gives 0) */
+                return R.decoded_char;
+            }
+            for (group = R.decoded_char;; group += 2) {
+                uint8_t low = ALPHA_LO_GROUPS[group];
+                if (low == 0xFF) {
+                    if (ALPHA_LO_GROUPS[group + 1] == 0xFF) {
+                        return 0x20;
                     }
-                    
-                    ram.DAT_001A = 0;
-                    // Store completed bytes in data buffers
-                    ram.TimeDataBuffer[byte_count-1] = ram.DAT_0021;
-                    ram.TimeDisplayBuffer[byte_count-1] = ram.DAT_0022;
-                    ram.StatusDataBuffer[byte_count-1] = ram.DAT_0023;
+                    R.decoded_char = ALPHA_LO_GROUPS[group + 1];
+                    return R.decoded_char;
                 }
-                
-                // Process received data
-                if (ram.DAT_0019 != ram.DAT_0018) {
-                    ram.DAT_0018 = ram.DAT_0019;
-                    InitDisplayClearPulse();
-                    ram.DAT_0047 = 0;
+                if (low == R.seg_lo) {
+                    R.decoded_char = ALPHA_LO_GROUPS[group + 1];
+                    return R.decoded_char;
                 }
-                
-                ram.DAT_0019 = 0;
-                ram.DAT_001B = ram.TimeDataBuffer[0];
-                ram.DAT_001C = ram.TimeDataBuffer[1];
-                
-                uint8_t decoded_char = DecodeCharacterFromTable();
-                ram.DAT_001D = decoded_char;
-                
-                if (decoded_char == 0) {
-                    ShowSystemStatusDisplay();
-                    return;
-                }
-                
-                // Process message data
-                uint8_t index = 0;
-                ram.DAT_001F = 1;
-                
-                while (true) {
-                    ram.MessageBuffer[index >> 1] = decoded_char;
-                    ram.DAT_001B = ram.TimeDataBuffer[ram.DAT_001F + 1];
-                    index = ram.DAT_001F + 2;
-                    if (index == 9) break;
-                    ram.DAT_001C = ram.TimeDataBuffer[index];
-                    decoded_char = DecodeCharacterFromTable();
-                }
-                
-                // Display processing continues...
-                DisplayTimeData(0x35);
-                ShowMessageAndTime();
+            }
+        }
+        if (key == 0xFE) {
+            return 0x20;
+        }
+    }
+}
+
+/* ---- digits ------------------------------------------------------------------------------ */
+static void LcdPrintGroupDot(void)                /* 0x05C8 */
+{
+    LcdPutChar('.');
+    R.bit_group_count = 0;
+}
+
+static void LcdPrintBinaryPair(void)              /* 0x0597 */
+{
+    if (++R.bit_group_count == 3) {
+        LcdPrintGroupDot();
+    }
+    LcdPutChar((R.seg_lo & 0x04) ? '1' : '0');
+    if (++R.bit_group_count == 3) {
+        LcdPrintGroupDot();
+    }
+    LcdPutChar((R.seg_lo & 0x01) ? '1' : '0');
+}
+
+static void LcdPrintLevelPair(void)               /* 0x057C */
+{
+    LcdPutChar((R.seg_lo & 0x04) ? '|' : '.');
+    LcdPutChar((R.seg_lo & 0x01) ? '|' : '.');
+}
+
+static void LcdPrint8Digits(uint8_t first)        /* 0x03CF; first = index in frame[] */
+{
+    R.saved_x = (uint8_t)(0x2D + first);          /* the ROM keeps the RAM address here */
+    R.loop_count = 9;
+    R.bit_group_count = 1;
+    while (--R.loop_count != 0) {
+        uint8_t x = R.saved_x;
+        uint8_t a = SevenSegToAscii(R.frame[x - 0x2D], x);
+        if (a == 0xFF) {
+            LcdPrintBinaryPair();
+            R.display_mode |= P3_MODE_BINARY;
+        }
+        else {
+            LcdPutChar(a);
+        }
+    }
+}
+
+static void print_ch2_digit(void)                 /* one digit of channel 2 at index saved_x */
+{
+    uint8_t x = R.saved_x;
+    LcdPutChar(SevenSegToAscii(R.frame[P3_FRAME_CH2 + x], x));
+}
+
+/* ---- pictures ------------------------------------------------------------------------------ */
+static void RenderDateTimeLine(void)              /* 0x04D6 */
+{
+    const uint8_t *ch2 = &R.frame[P3_FRAME_CH2];
+    uint8_t x;
+
+    LcdGoto(0x40);
+    LcdPrintString((ch2[3] & 0x80) ? STR_DAY : STR_YEAR);
+    R.saved_x = 0;
+    print_ch2_digit();
+    print_ch2_digit();
+    if (ch2[3] & 0x80) {
+        const char *label = (ch2[7] & 0x80) ? STR_TIME : STR_UTC;
+        R.display_mode |= P3_MODE_TIME_LABEL;
+        LcdPrintString(label);
+    }
+    print_ch2_digit();
+    print_ch2_digit();
+    if (ch2[3] & 0x80) {
+        LcdPutChar(':');
+        print_ch2_digit();
+        print_ch2_digit();
+        LcdPutChar(':');
+        print_ch2_digit();
+    }
+    else {
+        LcdPrintString(STR_MONTH);
+        x = (uint8_t)(R.saved_x + 2);             /* digits 4 and 5 are skipped */
+        LcdPutChar(SevenSegToAscii(ch2[x], x));
+    }
+    print_ch2_digit();
+    LcdGoto(0x57);
+    LcdPutChar(' ');
+    for (x = 0; x < 8; x++) {
+        R.seg_lo = R.frame[P3_FRAME_CH3 + x];
+        LcdPrintLevelPair();
+    }
+}
+
+static void RenderStatistics(uint8_t x)           /* 0x041D; x = 1, seg_lo/seg_hi = character 0 */
+{
+    uint8_t a;
+
+    R.display_mode = P3_MODE_STATISTICS;
+    R.loop_count = 0;
+    LcdGoto(0x00);
+    do {                                          /* stats_bar_loop, 0x042A */
+        R.saved_x = x;
+        a = 0x5F;
+        if (R.seg_hi & 0x02) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_lo & 0x01) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_lo & 0x04) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_lo & 0x10) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_lo & 0x40) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_hi & 0x80) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_hi & 0x20) a = 0xDB;
+        a = LcdPutChar(a);
+        if (R.seg_hi & 0x10) a = 0xDB;
+        LcdPutChar(a);
+        x = R.saved_x;
+        R.seg_lo = R.frame[++x];
+        R.seg_hi = R.frame[++x];
+        R.loop_count++;
+        LcdGoto(0x0C);
+    } while (R.loop_count <= 1);
+
+    LcdGoto(0x18);                                /* stats_ring, 0x0487 */
+    a = 0x5F;
+    if (R.seg_hi & 0x01) a = '0';
+    a = LcdPutChar(a);
+    if (R.seg_lo & 0x02) a = '1';
+    a = LcdPutChar(a);
+    if (R.seg_lo & 0x80) a = '2';
+    a = LcdPutChar(a);
+    if (R.seg_hi & 0x40) a = '3';
+    LcdPutChar(a);
+
+    LcdGoto(0x1F);
+    R.seg_lo = R.frame[++x];
+    R.seg_hi = R.frame[++x];
+    LcdPrintString((R.seg_lo & 0x80) ? STR_ON : STR_OFF);     /* INTERRUPT */
+    LcdGoto(0x24);
+    LcdPrintString((R.seg_lo & 0x10) ? STR_ON : STR_OFF);     /* PAGING */
+    RenderDateTimeLine();
+}
+
+static void RenderLabelAndCh3Digits(void)         /* 0x03F4 */
+{
+    LcdGoto(0x40);
+    if (!(R.display_mode & P3_MODE_TEXT)) {
+        uint8_t x;
+        for (x = 0; x != 4; x++) {
+            LcdPutChar(R.label_char[x]);
+        }
+        LcdGoto(0x47);
+        LcdPutChar(':');
+    }
+    LcdPrint8Digits(P3_FRAME_CH3);
+}
+
+static void print_ch2_digits(void)                /* 0x03AB */
+{
+    LcdGoto(R.digits_lcd_pos);
+    R.display_mode |= P3_MODE_DIGITS;
+    if (!(R.display_mode & P3_MODE_TEXT)) {
+        LcdPrintString(R.label_char[0] == ' ' ? STR_P_COUNT : STR_ADDRESS);
+    }
+    LcdPrint8Digits(P3_FRAME_CH2);
+    RenderLabelAndCh3Digits();
+}
+
+static void digits_or_datetime(void)              /* 0x0341, 0x0356, 0x039D */
+{
+    if (R.frame[P3_FRAME_CH2 + 5] & 0x80) {
+        RenderDateTimeLine();
+    }
+    else {
+        print_ch2_digits();
+    }
+}
+
+static void frame_done(void)                      /* 0x02DE: draw the frame just received */
+{
+    uint8_t a;
+    uint8_t x;
+
+    if (R.display_mode != R.display_mode_prev) {
+        R.display_mode_prev = R.display_mode;
+        LcdClear();
+        R.lcd_scroll_offset = 0;
+    }
+    R.display_mode = 0;
+    R.seg_lo = R.frame[0];
+    R.seg_hi = R.frame[1];
+    a = AlphaSegToAscii(1);
+    R.decoded_char = a;
+    if (a == 0) {
+        RenderStatistics(1);
+        return;
+    }
+
+    x = 1;                                        /* label_first_char, 0x0308 */
+    a = R.decoded_char;
+    R.saved_x = x;
+    for (;;) {                                    /* label_store_char, 0x030E */
+        R.label_char[x >> 1] = a;
+        x = R.saved_x;
+        R.seg_lo = R.frame[++x];                  /* after the last character this reads channel 2 byte 0 */
+        ++x;
+        if (x == 9) {
+            break;
+        }
+        R.seg_hi = R.frame[x];
+        a = AlphaSegToAscii(x);
+    }
+
+    if (!(R.display_mode_prev & P3_MODE_TEXT)) {  /* label_ready, 0x0327 */
+        for (x = 3;; x--) {
+            a = R.label_char[x];
+            R.label_prev[x] = a;
+            if (a != 0x20) {                      /* label_examine_layout, 0x03A2 */
+                R.digits_lcd_pos = 0;
+                LcdGoto(0x40);
+                print_ch2_digits();
                 return;
             }
-            break;
-        }
-        
-        if ((regs.PORTA & 0x3F) != 0) {
-            break;
-        }
-    }
-    
-    ProcessData();
-}
-
-/*
- * ProcessData - Main Command Processing State Machine
- * Address: 0x0142
- * 
- * Processes 6-bit commands from PORTA with dual lookup table system
- */
-uint8_t ProcessData(void) {
-    uint8_t command, table_base, dispatch_code;
-    
-    // Update display control based on lock key
-    if ((ram.DAT_0020 & 0x08) == 0) {
-        ram.DAT_0014 &= 0x7F;
-    } else {
-        ram.DAT_0014 |= 0x80;
-    }
-    
-    regs.PORTC &= 0xFD;  // Clear PC1
-    uint8_t current_porta = regs.PORTA;
-    
-    if (regs.PORTA == ram.DAT_0012) {
-        ram.DAT_0013--;
-        if (ram.DAT_0013 == 0) {
-            ram.DAT_0017 = regs.PORTA ^ ram.DAT_0015;
-            
-            if ((ram.DAT_0017 & 0x40) == 0) {  // No button change
-                command = ram.DAT_0012 & 0x3F;  // Extract 6-bit command
-                
-                if (command != 0) {
-                    ram.DAT_0016 = command;
-                    ram.DAT_0011 = 0x50;  // Set timer
-                    
-                    // Select lookup table based on display control flags
-                    table_base = (ram.DAT_0014 & 0x10) ? 0x8B : 0x80;
-                    
-                    // Find command in table and get dispatch code
-                    uint8_t table_entry = command_lookup_table_primary[command & 0x0F];
-                    if (table_entry == command) {
-                        dispatch_code = command_lookup_table_secondary[command & 0x0F] << 1;
-                        
-                        // Execute command based on dispatch code
-                        switch (dispatch_code) {
-                            case 0x00:  // Display update operations
-                                return CompleteCommandProcessing(0x01);
-                                
-                            case 0x02:  // Conditional update
-                                return CompleteCommandProcessing(0x02);
-                                
-                            case 0x04:  // Multi-stage update
-                                return CompleteCommandProcessing(0x04);
-                                
-                            case 0x10:  // Button polling - wait for release
-                                do {
-                                    current_porta = regs.PORTA;
-                                    current_porta &= 0x3F;
-                                } while (current_porta != 0);
-                                return current_porta;
-                                
-                            case 0x90:  // Direct data output
-                                current_porta = (current_porta | ram.DAT_0014) & 0x7F;
-                                regs.PORTC &= 0xFE;  // Clear strobe
-                                regs.PORTB = current_porta;
-                                regs.PORTC |= 0x01;  // Set strobe
-                                return 0x20;
-                                
-                            case 0xA2:  // Special status return
-                                ram.DAT_0011 = 0x50;
-                                ram.DAT_0016 = command;
-                                return current_porta | table_entry;
-                                
-                            case 0xEE:  // Serial data reception
-                            case 0xF0:
-                            case 0xF2:
-                            case 0xF4:
-                            case 0xF6:
-                            case 0xF8:
-                            case 0xFA:
-                            case 0xFC:
-                            case 0xFE:
-                                // Handle serial reception (implemented in WaitForData)
-                                break;
-                                
-                            default:
-                                return CompleteCommandProcessing(0x01);
-                        }
-                    }
-                }
-            } else {
-                // Handle button state changes
-                uint8_t timer_val = regs.Timer_Data_Reg;
-                if ((ram.DAT_0012 & 0x40) == 0) {
-                    ram.DAT_0014 |= 0x60;
-                } else {
-                    if (timer_val == 0) {
-                        ram.DAT_0014 |= 0x20;
-                    } else {
-                        ram.DAT_0014 &= 0xDF;
-                    }
-                }
+            if (x == 0) {
+                break;
             }
-            ram.DAT_0015 = ram.DAT_0012;
         }
-    } else {
-        ram.DAT_0013 = 0x05;
-        ram.DAT_0012 = current_porta;
+        R.lcd_scroll_offset = 0;                  /* blank label: text layout from here on */
+        R.digits_lcd_pos = 0x60;
+        R.display_mode |= P3_MODE_TEXT;
+        digits_or_datetime();
+        return;
     }
-    
-    // Update timers
-    ram.DAT_0010--;
-    if ((ram.DAT_0010 == 0) && (ram.DAT_0011-- == 0) &&
-        ((ram.DAT_0014 &= 0xEF), (ram.DAT_0019 & 0x20) == 0)) {
-        InitDisplayClearPulse();
-        ram.DAT_0011 = 0x06;
-    }
-    
-    return WaitForData();
-}
 
-/*
- * Hardware Interface Functions
- */
-void WriteToDisplayPort(uint8_t data) {
-    regs.PORTB = data;
-    printf("Display Port: 0x%02X\n", data);
-}
-
-void SendDisplayCommand(uint8_t cmd) {
-    printf("Display Command: 0x%02X\n", cmd);
-}
-
-void InitDisplayClearPulse(void) {
-    printf("Display Clear Pulse\n");
-}
-
-void OutputCharacterToDisplay(uint8_t character) {
-    printf("Display Char: '%c' (0x%02X)\n", 
-           (character >= 0x20 && character <= 0x7E) ? character : '.', character);
-}
-
-uint8_t DecodeCharacterFromTable(void) {
-    // Simplified character decoding
-    for (int i = 0; i < sizeof(CharacterDecodeTable); i += 2) {
-        if (CharacterDecodeTable[i] == ram.DAT_001C) {
-            ram.DAT_001D = CharacterDecodeTable[i + 1];
-            return ram.DAT_001D;
+    R.display_mode |= P3_MODE_TEXT;               /* label_compare_prev, 0x0349 */
+    for (x = 3;; x--) {
+        if (R.label_char[x] != R.label_prev[x]) {
+            goto label_changed;
         }
-        if (CharacterDecodeTable[i] == 0xFE) {
-            ram.DAT_001D = 0;
-            return 0x20;  // Space character
+        if (x == 0) {
+            break;
         }
     }
-    return 0x20;
-}
+    digits_or_datetime();
+    return;
 
-uint8_t LookupCharacterCode(uint8_t code) {
-    // Simplified character lookup
-    return (code < 0x80) ? code : 0x20;
-}
-
-void DisplayBinaryBars(void) {
-    printf("Binary Bar: 0x%02X\n", ram.DAT_001B);
-}
-
-void DisplayBinaryDigits(void) {
-    printf("Binary Digits: 0x%02X\n", ram.DAT_001B);
-}
-
-void ShowSystemStatusDisplay(void) {
-    printf("System Status Display\n");
-}
-
-void ShowMessageAndTime(void) {
-    printf("Message and Time Display\n");
-}
-
-void DisplayStringUntilQuote(void) {
-    printf("String Display\n");
-}
-
-void CalculateDisplayPosition(uint8_t position) {
-    printf("Display Position: 0x%02X\n", position);
-}
-
-void DisplayTimeData(uint8_t buffer_base) {
-    printf("Time Data Display from buffer 0x%02X\n", buffer_base);
-    
-    ram.DAT_001E = 9;
-    ram.DAT_0024 = 1;
-    ram.DAT_001F = buffer_base;
-    
-    while (ram.DAT_001E-- != 0) {
-        uint8_t char_code = LookupCharacterCode(ram.TimeDisplayBuffer[ram.DAT_001F & 0x07]);
-        if (char_code == 0xFF) {
-            DisplayBinaryDigits();
-            ram.DAT_0019 |= 0x04;
-        } else {
-            OutputCharacterToDisplay(char_code);
+label_changed:                                    /* 0x035B */
+    /* How far did the text move? The ROM loads label_char[0] once and then
+     * compares the A register with label_prev[x] for x = 1, 2, 3 - but after
+     * the first comparison A holds x itself (TXA at 0x0364). So only a move of
+     * one place is recognised; for anything else all four characters are new. */
+    x = 1;
+    a = R.label_char[0];
+    for (;;) {
+        if (a == R.label_prev[x]) {
+            break;
+        }
+        x++;
+        a = x;
+        if (x == 4) {
+            break;
         }
     }
+    R.saved_x = x;                                /* label_shift_found, 0x0369 */
+    x = (uint8_t)(4 - R.saved_x);
+    do {                                          /* label_append_loop, 0x0370 */
+        if (R.lcd_scroll_offset == 0x28) {
+            R.lcd_scroll_offset = 0;
+        }
+        LcdCommand(0x18);                         /* shift the display one place left */
+        R.lcd_scroll_offset++;
+        LcdGoto(0x27);
+        LcdPutChar(R.label_char[x]);
+        x++;
+    } while (x != 4);
+    memcpy(R.label_prev, R.label_char, 4);
+    digits_or_datetime();
 }
 
-/*
- * Command Handler Implementations
- * These implement the specific command processing logic from the switch statement
- */
-
-uint8_t cmd_display_update(void) {
-    // Address: 0x01DB - Display update operations
-    printf("Command: Display Update\n");
-    stats.display_updates++;
-    return CompleteCommandProcessing(0x01);
-}
-
-uint8_t cmd_conditional_update(void) {
-    // Address: 0x01D1 - Conditional update based on system state
-    printf("Command: Conditional Update\n");
-    if ((ram.DAT_0038 & 0x02) != 0) {
-        return cmd_handler_5e();
+/* ---- keys ----------------------------------------------------------------------------------- */
+static void WaitReleased(void)                    /* 0x01B7 */
+{
+    while ((p3_hal_read_port_a() & 0x3F) != 0) {
     }
-    return CompleteCommandProcessing(0x02);
 }
 
-uint8_t cmd_multi_stage_update(void) {
-    // Address: 0x01ED - Multi-stage update operation
-    printf("Command: Multi-stage Update\n");
-    return CompleteCommandProcessing(0x04);
+static void finish_status(void)                   /* key_finish_status, 0x01C6 */
+{
+    HostSendByte(R.status_flags);
+    WaitReleased();
 }
 
-uint8_t cmd_handler_10(void) {
-    // Address: 0x01B7 - Button polling handler
-    printf("Command Handler 0x10: Button Poll\n");
-    uint8_t porta_val;
+static void SendCodeAndFinish(uint8_t code)       /* 0x01C0 */
+{
+    HostSendCode(code);
+    HostSendCode(0);                              /* the delay left A = 0: key code off again */
+    finish_status();
+}
+
+static void dispatch_key(void)                    /* key_dispatch, 0x0189 */
+{
+    const uint8_t *entry;
+    uint8_t handler;
+    uint8_t a;
+
+    R.idle_timer_hi = 0x50;
+    entry = (R.status_flags & P3_STATUS_SERVICE) ? KEYMAP_SERVICE : KEYMAP_NORMAL;
+    for (;; entry += 2) {
+        if (entry[0] == R.key_code) {
+            break;
+        }
+        if (entry[0] == 0xFF) {
+            return;                               /* not in the map: ignored */
+        }
+    }
+    handler = entry[1];
+
+    switch (handler) {
+    case 0:                                       /* 0x01DB key 2, START */
+        if (R.pa_snapshot & 0x80) {
+            finish_status();
+            break;
+        }
+        HostSendCode(P3_CODE_MCL);
+        HostSendCode(0);
+        DelayLong();
+        SendCodeAndFinish(P3_CODE_LOAD);
+        break;
+    case 1:                                       /* 0x01D1 key 1, STOP */
+        if (!(R.status_flags & P3_STATUS_SERVICE) && (R.pa_sample & 0x08)) {
+            finish_status();                      /* locked */
+            break;
+        }
+        SendCodeAndFinish(P3_CODE_STOP);
+        break;
+    case 2:                                       /* 0x01ED service mode key 2, MCL while held */
+        HostSendCode(P3_CODE_MCL);
+        WaitReleased();
+        HostSendCode(0);
+        DelayLong();
+        finish_status();
+        break;
+    case 3:                                       /* 0x01FD service mode key 3, LOAD */
+        SendCodeAndFinish(P3_CODE_LOAD);
+        break;
+    case 4:                                       /* 0x0201 service mode key 4, OPCOM */
+        SendCodeAndFinish(P3_CODE_OPCOM);
+        break;
+    case 5:                                       /* 0x0205 key 5, LOCAL / REMOTE */
+        if (R.pa_previous & 0x40) {
+            R.status_flags ^= P3_STATUS_LOCAL;
+        }
+        finish_status();
+        break;
+    case 6:                                       /* 0x0213 key 6, LISTEN; with key 1: service mode */
+        for (;;) {
+            a = (uint8_t)(p3_hal_read_port_a() & 0x3F);
+            if (a == 0x21) {
+                R.status_flags ^= P3_STATUS_SERVICE;
+                break;
+            }
+            if (a == 0) {
+                if (R.pa_previous & 0x40) {
+                    R.status_flags ^= P3_STATUS_LISTEN_OFF;
+                }
+                break;
+            }
+        }
+        finish_status();
+        break;
+    default:                                      /* 7: 0x01D7 keys 1+3, STOP without lock check */
+        SendCodeAndFinish(P3_CODE_STOP);
+        break;
+    }
+}
+
+/* ---- reset and the main loop ----------------------------------------------------------------- */
+void p3_power_on(void)
+{
+    memset(&R, 0xFF, sizeof R);
+    resume_at_wait_poll = 0;
+}
+
+void p3_reset(void)                               /* 0x00D6 */
+{
+    R.status_flags = P3_STATUS_LOCAL | P3_STATUS_LISTEN_OFF;
+    port_c_set(P3_PC1_FRAME_CLOCK);
+    if (p3_hal_read_port_a() & 0x08) {
+        R.status_flags |= P3_STATUS_LOCKED;
+    }
+    else {
+        R.status_flags &= (uint8_t)~P3_STATUS_LOCKED;
+    }
+    HostSendByte(R.status_flags);
+    R.digits_lcd_pos = 0;
+    R.display_mode_prev = 0;
+    R.pa_snapshot = 0;
+    p3_hal_write_tdr(0);
+    DelayLong();
+    LcdCommand(0x38);
+    LcdCommand(0x0C);
+    LcdCommand(0x06);
+    LcdClear();
+    while (!p3_hal_int_pin()) {                   /* 0x0117 */
+    }
+    while (p3_hal_int_pin()) {                    /* 0x011B */
+    }
+    resume_at_wait_poll = 0;
+}
+
+void p3_run(void)
+{
+    uint8_t a;
+    uint8_t x;
+    unsigned long wait;
+
+    if (resume_at_wait_poll) {
+        goto wait_poll;
+    }
+
+main_loop:                                        /* 0x011F */
+    a = (uint8_t)(R.pa_snapshot & 0xC0);
+    R.pa_previous = a;
+main_pa_changed:                                  /* 0x0125 */
+    R.pa_snapshot = a;
+    R.debounce_count = 5;
+main_idle_tick:                                   /* 0x012B */
+    if (--R.idle_timer_lo == 0 && --R.idle_timer_hi == 0) {
+        R.status_flags &= (uint8_t)~P3_STATUS_SERVICE;
+        if (!(R.display_mode & P3_MODE_TEXT)) {
+            LcdClear();
+            R.idle_timer_hi = 6;
+        }
+    }
+
+    port_b(R.status_flags);                       /* WaitFrameOrKey, 0x025E */
+    p3_hal_write_tdr(0);
+wait_poll:                                        /* 0x0266 */
+    if (!p3_hal_int_pin()) {
+        if ((p3_hal_read_port_a() & 0x3F) == 0) {
+            resume_at_wait_poll = 1;              /* nothing to do: give control back */
+            return;
+        }
+        goto scan_keys;
+    }
+
+    R.rx_bit_count = 0;                           /* frame_start, 0x0272 */
+    port_c_set(P3_PC1_FRAME_CLOCK);
+    port_c_clear(P3_PC0_LATCH_CLOCK);
+    port_c_set(P3_PC0_LATCH_CLOCK);               /* latches the status byte still on port B */
+    R.loop_count = R.frame_timeout;
+    for (wait = 0; p3_hal_int_pin(); wait++) {    /* wait for INT low, with a time-out */
+        if (wait >= 1280UL + (unsigned long)(R.frame_timeout - 1) * 65536UL) {
+            R.loop_count = 0;
+            R.frame_timeout = 1;
+            goto scan_keys;
+        }
+    }
+
+    x = 8;                                        /* rx_frame, 0x0295 */
     do {
-        porta_val = regs.PORTA;
-        porta_val &= 0x3F;  // Mask to 6 bits
-    } while (porta_val != 0);  // Wait for all buttons released
-    return porta_val;
-}
+        do {
+            a = p3_hal_read_port_a();
+            port_c_clear(P3_PC1_FRAME_CLOCK);
+            port_c_set(P3_PC1_FRAME_CLOCK);
+            R.pa_sample = a;
+            R.rx_shift[0] = (uint8_t)((R.rx_shift[0] >> 1) | ((a & 0x01) ? 0x00 : 0x80));
+            R.rx_shift[1] = (uint8_t)((R.rx_shift[1] >> 1) | ((a & 0x02) ? 0x00 : 0x80));
+            R.rx_shift[2] = (uint8_t)((R.rx_shift[2] >> 1) | ((a & 0x04) ? 0x00 : 0x80));
+        } while (++R.rx_bit_count != 8);
+        R.rx_bit_count = 0;
+        x--;
+        R.frame[P3_FRAME_CH1 + x] = R.rx_shift[0];
+        R.frame[P3_FRAME_CH2 + x] = R.rx_shift[1];
+        R.frame[P3_FRAME_CH3 + x] = R.rx_shift[2];
+    } while (x != 0);
+    frame_done();
 
-uint8_t cmd_handler_56(void) {
-    // Address: 0x01FD - Handler for command 0x56
-    printf("Command Handler 0x56\n");
-    return CompleteCommandProcessing(0x56);
-}
-
-uint8_t cmd_handler_5a(void) {
-    // Address: 0x0201 - Handler for command 0x5A
-    printf("Command Handler 0x5A\n");
-    return CompleteCommandProcessing(0x5A);
-}
-
-uint8_t cmd_handler_5e(void) {
-    // Address: 0x0205 - Handler for command 0x5E
-    printf("Command Handler 0x5E\n");
-    return CompleteCommandProcessing(0x5E);
-}
-
-uint8_t cmd_handler_6c(void) {
-    // Address: 0x0213 - Handler for command 0x6C
-    printf("Command Handler 0x6C\n");
-    uint8_t porta_val;
-    while (true) {
-        porta_val = regs.PORTA;
-        porta_val &= 0x3F;
-        if (porta_val == 0x21) {  // Specific button combination
-            // Toggle display control flag
-            if ((ram.DAT_0014 & 0x10) == 0) {
-                ram.DAT_0014 |= 0x10;
-            } else {
-                ram.DAT_0014 &= 0xEF;
+scan_keys:                                        /* ScanKeys, 0x0142 */
+    if (R.pa_sample & 0x08) {
+        R.status_flags |= P3_STATUS_LOCKED;
+    }
+    else {
+        R.status_flags &= (uint8_t)~P3_STATUS_LOCKED;
+    }
+    port_c_clear(P3_PC1_FRAME_CLOCK);
+    a = p3_hal_read_port_a();
+    if (a != R.pa_snapshot) {
+        goto main_pa_changed;
+    }
+    if (--R.debounce_count != 0) {
+        goto main_idle_tick;
+    }
+    R.pa_changed = (uint8_t)(p3_hal_read_port_a() ^ R.pa_previous);
+    if (R.pa_changed & 0x40) {                    /* the Telefix line changed */
+        if (R.pa_snapshot & 0x40) {
+            if (p3_hal_read_tdr() == 0) {
+                R.status_flags |= P3_STATUS_LOCAL;
             }
-            break;
+            else {
+                R.status_flags &= (uint8_t)~P3_STATUS_LOCAL;
+            }
         }
-        if (porta_val == 0) break;
+        else {
+            R.status_flags |= P3_STATUS_LOCAL | P3_STATUS_LISTEN_OFF;
+        }
     }
-    return CompleteCommandProcessing(0x6C);
-}
-
-uint8_t cmd_handler_a4(void) {
-    // Address: 0x024B - Handler for command 0xA4  
-    printf("Command Handler 0xA4: Display Driver Output\n");
-    // This appears to be a display driver initialization/control function
-    SendDisplayCommand(LCD_FUNCTION_SET);
-    SendDisplayCommand(LCD_DISPLAY_ON);
-    SendDisplayCommand(LCD_ENTRY_MODE);
-    return CompleteCommandProcessing(0xA4);
-}
-
-void UpdateTimersAndWait(void) {
-    ram.DAT_0012 &= 0xC0;
-    ram.DAT_0013 = 5;
-    ram.DAT_0010--;
-    ram.DAT_0015 = ram.DAT_0012;
-    
-    if ((ram.DAT_0010 == 0) && (ram.DAT_0011-- == 0) &&
-        ((ram.DAT_0014 &= 0xEF), (ram.DAT_0019 & 0x20) == 0)) {
-        InitDisplayClearPulse();
-        ram.DAT_0011 = 0x06;
+    else {
+        a = (uint8_t)(R.pa_snapshot & 0x3F);
+        if (a != 0) {
+            R.key_code = a;
+            dispatch_key();
+            goto main_loop;
+        }
     }
-    
-    WaitForData();
-}
-
-/*
- * Main firmware entry point and simulation functions
- */
-int main(void) {
-    printf("MC68705P3 ND-120 Operator Panel Controller Emulator\n");
-    printf("Hardware: 28-pin DIP, 2MHz Crystal, CY7C401 FIFO Interface\n");
-    printf("Initializing hardware...\n");
-    
-    // Initialize all registers and RAM to default state
-    memset(&regs, 0xFF, sizeof(regs));
-    memset(&ram, 0xFF, sizeof(ram));
-    
-    current_state = STATE_INIT;
-    
-    // Start firmware execution
-    RESET();
-    
-    // Simulation loop for testing
-    printf("\nStarting simulation...\n");
-    
-    // Test basic command processing
-    simulate_cpu_command(0x10);  // Button poll command
-    print_system_state();
-    
-    // Test serial data reception
-    uint8_t test_time_data[8] = {0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0};
-    uint8_t test_display_data[8] = {0x20, 0x31, 0x32, 0x3A, 0x33, 0x34, 0x20, 0x20};
-    uint8_t test_status_data[8] = {0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01};
-    
-    simulate_serial_data(test_time_data, test_display_data, test_status_data);
-    print_buffer_contents();
-    
-    // Test button press simulation
-    simulate_button_press(0x21);  // Test button combination
-    print_system_state();
-    
-    print_statistics();
-    
-    printf("Emulation complete.\n");
-    return 0;
-}
-
-// Simulation helper functions for testing
-void simulate_button_press(uint8_t button_mask) {
-    setExternalInput(button_mask);
-    stats.button_presses++;
-    printf("Button pressed: 0x%02X\n", button_mask);
-    
-    current_state = STATE_PROCESS_COMMAND;
-    ProcessData();
-}
-
-void simulate_cpu_command(uint8_t command) {
-    setExternalInput(command);
-    setIRQStatus(true);
-    stats.commands_processed++;
-    printf("CPU Command: 0x%02X\n", command);
-    
-    current_state = STATE_PROCESS_COMMAND;
-    ProcessData();
-}
-
-void simulate_serial_data(uint8_t *time_data, uint8_t *display_data, uint8_t *status_data) {
-    setIRQStatus(true);
-    stats.serial_packets_received++;
-    printf("Serial data reception simulation\n");
-    
-    current_state = STATE_SERIAL_RECEIVE;
-    
-    // Copy data to reception buffers
-    memcpy(ram.TimeDataBuffer, time_data, 8);
-    memcpy(ram.TimeDisplayBuffer, display_data, 8);
-    memcpy(ram.StatusDataBuffer, status_data, 8);
-    
-    // Process the received data
-    ram.DAT_001B = ram.TimeDataBuffer[0];
-    ram.DAT_001C = ram.TimeDataBuffer[1];
-    DecodeCharacterFromTable();
-    
-    current_state = STATE_DISPLAY_UPDATE;
-    DisplayTimeData(0x35);
+    R.pa_previous = R.pa_snapshot;                /* scan_accept, 0x0175 */
+    goto main_idle_tick;
 }

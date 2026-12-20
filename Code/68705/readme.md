@@ -77,14 +77,20 @@ versions and notes had wrong.
 [Annotated disassembly, PDF](P3/P3-Dissassembly.pdf) - exported from the Ghidra project: every instruction
 with names and comments.
 
-### P3 emulator
+### P3 emulator and C version
 
 `P3/p3_code/p3_sim.py` runs the ROM in an MC6805 emulator with models of the LCD, the keys and the frame
 source; `P3/p3_code/test_p3_sim.py` holds the checks behind the analysis (`python test_p3_sim.py --show`
 prints the LCD pictures).
 
-The older files in `P3/P3/` and the C draft `P3/p3_code/p3.c` (with `p3.h`, `test_p3.c`, `Makefile`) predate
-this analysis and do not match the ROM; see section 18 of the analysis.
+`P3/p3_code/p3.c` (with `p3.h`) is the firmware as C, routine by routine. `make` in `P3/p3_code` builds
+`p3_panel`, which takes text commands on standard input (`reset`, `frame`, `keys`, `set`, `lcd`, `host`,
+`ram`) so the panel can be driven from a script. `P3/p3_code/test_p3_c.py` feeds the same random inputs to
+`p3_panel` and to the ROM in the emulator and compares the LCD, the latched bytes and every variable;
+`make test` runs it.
+
+The older PDFs and the HTML mock-up in `P3/P3/` predate this analysis and do not match the ROM; see section
+18 of the analysis.
 
 
 -----

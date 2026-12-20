@@ -6,6 +6,7 @@ The file was named `ND-5000C-MC68705P3.BIN` until 2026-12-20. The dump came from
 **Board:** Norsk Data panel control board PCB 1834 (ND 324494). The board lists its MCU microprogram as 300365, and the chip on the photographed board carries the label 36500F. Which version label the dumped chip carried is not recorded.
 **Listing:** [`P3-Dissassembly.pdf`](P3-Dissassembly.pdf) - the annotated disassembly, exported from the Ghidra project. Names in this document are the names in that listing.
 **Emulator and checks:** [`p3_code/p3_sim.py`](p3_code/p3_sim.py), [`p3_code/test_p3_sim.py`](p3_code/test_p3_sim.py)
+**C version:** [`p3_code/p3.c`](p3_code/p3.c) with the scriptable host program `p3_panel` ([`p3_code/p3_host.c`](p3_code/p3_host.c)); compared with the ROM by [`p3_code/test_p3_c.py`](p3_code/test_p3_c.py)
 
 This document was rewritten on 2026-12-20. Every statement about what the firmware does was read from the
 disassembly and then checked by running the unmodified ROM in an emulator (section 15). Statements about the
@@ -533,10 +534,11 @@ line 2:   PEXM   :1.010.011.100.101.110
 
 - Blank label: nothing on line 1.
 - Label changed since the previous frame (label_changed, 0x035B): the firmware assumes the sender scrolls a
-  text through the four characters. It looks for the smallest n in 1..3 with label_char0 = label_prev[n]
-  (n = 4 if none), and for each of the n new characters it shifts the whole display one place left
-  (LCD command 0x18), adds 1 to lcd_scroll_offset (40 wraps to 0), and writes the character at the last
-  visible column of line 1. A scrolled text is thus collected into a readable line:
+  text through the four characters. If the text moved one place (label_char0 = label_prev[1]) there is
+  one new character; for any other change all four characters count as new. For each new character it
+  shifts the whole display one place left (LCD command 0x18), adds 1 to lcd_scroll_offset (40 wraps to
+  0), and writes the character at the last visible column of line 1. A text scrolled one place per frame
+  is thus collected into a readable line:
 
 ```
 line 1:                      ND-120 PANEL TEST
@@ -544,6 +546,11 @@ line 1:                      ND-120 PANEL TEST
 
 - Line 2: the date and time line if the decimal point of d5 is set; otherwise the eight digits of channel 3
   at col 0 and the eight digits of channel 2 at col 32, without headings.
+
+The search for the move is written as a loop over n = 1, 2, 3 (0x035F-0x0367), but only the first pass
+compares label_char0: the loop puts X into A (TXA at 0x0364) before it jumps back, so the later passes
+compare label_prev[n] with the number n. A move of two or three places is therefore never recognised.
+Whether that was intended is not known; the C version keeps it.
 
 ND-06.026.1 section 6.5.5 describes the sender's side: a program can put a message of up to 40 characters
 on the display, "shown four characters at a time", and have the panel processor rotate it.
@@ -656,6 +663,50 @@ cd Code/68705/P3/p3_code
 python test_p3_sim.py --show
 ```
 
+**C version.** [`p3_code/p3.c`](p3_code/p3.c) is the firmware as C: the same routines, variables and order
+of port accesses as the ROM, with the names of the listing. It reaches the hardware through six `p3_hal_*`
+functions ([`p3_code/p3.h`](p3_code/p3.h)). [`p3_code/p3_host.c`](p3_code/p3_host.c) supplies them with the
+same models as the emulator and makes the program `p3_panel`, which is driven by text commands on standard
+input:
+
+```
+cd Code/68705/P3/p3_code
+make
+./p3_panel
+reset
+ok
+frame 010fffefb188914d6b1111eb117f11be5450515050505055
+ok
+lcd
+lcd1 |##______    #######_    __2_   ON   ON  |
+lcd2 |DAY:21  TIME:12:18:15   |....|........|||
+ok
+keys 20 300 21 40
+ok
+host
+host 60 e0 70
+ok
+```
+
+| Command | Meaning |
+|---|---|
+| `reset` | power-on and RESET; must come first |
+| `set lock\|pa6\|pa7\|timer 0\|1` | the lock line, the Telefix line, PA7, pulses on the TIMER pin |
+| `frame HEX` | one frame, 48 hex digits: channel 1, 2, 3, eight bytes each, as they end up in RAM |
+| `keys MASK READS ...` | key steps: PA5..PA0 = MASK (hex) for READS reads of port A by the firmware; then all keys up |
+| `lcd`, `lcdhex` | the two LCD lines, as text (0xDB shown as `#`) or hex |
+| `host`, `host clear` | the bytes latched by PC0 |
+| `ram` | all firmware variables |
+| `quit` | |
+
+Every command is answered by its output lines and then `ok`. `CPanel` in `test_p3_c.py` is a ready-made
+Python wrapper around it.
+
+[`p3_code/test_p3_c.py`](p3_code/test_p3_c.py) gives the same random inputs to `p3_panel` and to the ROM in the
+emulator - frames of every kind including pure noise, key sequences, changes of the lock, Telefix, PA7 and
+TIMER inputs - and compares the LCD, the latched bytes and all 28 variables after every step. 300 scenarios
+with about 15000 steps (seeds 1 and 2026) show no difference. `make test` runs both test scripts.
+
 **Cross-check with the ND-120 panel processor ROM.** The test frames are built from the character table in
 [`../MC68705U3_35C.BIN`](../MC68705U3_35C.BIN) (two bytes per character code at 0x0D22, first byte = high).
 Decoding that table with the tables of this ROM:
@@ -713,6 +764,12 @@ Looked at without result:
 
 ## 18. Corrections
 
+### To the first text of 2026-12-20
+
+| Was | Is |
+|---|---|
+| The scroll search finds "the smallest n in 1..3 with label_char0 = label_prev[n]" | Only a move of one place is found (section 11). Found while translating the routine to C |
+
 ### To the previous version of this document (rewritten 2026-12-20)
 
 | Was | Is |
@@ -748,7 +805,7 @@ ascribed to this chip (they belong to the CPU board's panel processor).
 |---|---|
 | `P3/command_analysis.pdf`, `P3/ghidra_hardware_docs.pdf`, `P3/ghidra_updates.pdf`, `P3/mc68705p3_pinout.pdf` | printed copies (June 2025) of the notes described above; they contain those errors |
 | `P3/nd100_panel.html` | a mock-up of the display from the same time; not derived from the ROM |
-| `p3_code/p3.c`, `p3.h`, `test_p3.c`, `Makefile`, `p3_code/mc68705_readme.pdf` | a draft C rewrite (June 2025) built on the command-code idea; it does not behave like the ROM. Use `p3_code/p3_sim.py` |
+| `p3_code/p3.c`, `p3.h`, `Makefile` | rewritten 2026-12-20 (section 15). The June 2025 draft built on the command-code idea is gone, with its `test_p3.c` and `mc68705_readme.pdf` |
 
 ---
 
