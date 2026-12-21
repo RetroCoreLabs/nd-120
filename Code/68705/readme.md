@@ -112,6 +112,16 @@ The older PDFs and the HTML mock-up in `P3/P3/` predate this analysis and do not
 
 -----
 
+## Replica panel on a CYD (ESP32 touch display)
+
+[`CYD/`](CYD/README.md): the two panel programs above (`u3.c`, `p3.c`) compiled into one firmware for a
+"Cheap Yellow Display": the two LCD lines on top, the six keys with their lamps below, and a serial link
+to the CPU side (ODIN's panel connector or the Nexys). The panel part is built and checked on the PC
+(`make test` in `CYD`); the board file has not been compiled or run on a CYD yet, and the sender on the
+CPU side is not written.
+
+-----
+
 # 6805 CPU doc
 
 * MC68705P3, 18 page PDF - [MC68705PR 8-BIT EPROM Microcomputer Unit](6805/MC68705P3.PDF)

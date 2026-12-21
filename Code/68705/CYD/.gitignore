@@ -1,0 +1,7 @@
+# build output
+cyd_sim
+cyd_sim.exe
+*.o
+*.bmp
+__pycache__/
+.pio/
