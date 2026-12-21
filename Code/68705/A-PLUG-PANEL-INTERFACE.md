@@ -193,10 +193,41 @@ schematic or a real ND-324494 board would settle it.
 - Not the CPU: the A plug of the CPU board (sheet 2, section 1) has no LOCAL/REMOTE or LISTEN line. The
   ND-120's console UART sees one console line (RS-232 or 20 mA loop, section 1.3) and nothing else.
 - GUESS, NOT VALIDATED: they control the console line switching outside the CPU board, between the local
-  console terminal and the modem. Hint from the board pages in the local mirror of the Norsk Data hardware
-  pages: the Telefix board ND-324147 (variant B) and the system plug board ND-350309 each carry two IM6402
-  UARTs, a "Telefix Direct / Local" switch and separate baud-rate switches for modem and terminal. Which
-  wire carries bits 5 and 6 to that hardware is not known.
+  console terminal and the modem. Which wire carries bits 5 and 6 to that hardware is not known.
+
+**The Telefix hardware.** Two boards carry it, depending on the machine. From the Norsk Data hardware pages
+(board descriptions and photos only, no schematics):
+
+| | ND-324147, PCB 1844 "Telefix/Driver Comson" | ND-350309, PCB 5259 "David System plug board" |
+|---|---|---|
+| Where it sits | behind the operator panel, part of the panel assembly | on the backplane of the ND Compact (David) cabinet |
+| Used in | variant B (fully equipped): panel ND-323166, ND-5000M. Variant A (almost no parts): panel ND-323165, ND-5000C | ND Compact; the ND-323165 page says the ND-5000C panel's logic is on this plug board |
+| UARTs | 2 x IM6402 (variant B) | 2 x IM6402 |
+| Other chips | WD1943 baud-rate generator (variant B) | MAX238 RS-232 drivers/receivers |
+| Switches | Telefix Direct / Telefix Local; baud rate for the modem; baud rate for the terminal | Telefix Direct / Telefix; Telefix modem baud rate; ND-100 CPU console baud rate |
+| Connectors | ND-100 (A) console and panel, key switch, LCD, buttons and LEDs (to ND-324494), power | ND-100 CPU console, ND-5000 CPU console, Telefix modem/printer, external display, SCSI, system bus A-D |
+
+So on the ND-5000M the Telefix UARTs sit on the panel's own driver board; on the ND-5000C (Compact) the
+panel's driver board is nearly empty and the same function is on the cabinet's plug board. Both have one
+UART pair and separate speeds for modem and terminal, which fits a box that sits between the console
+terminal, the modem and the CPU's console line. How the panel's LOCAL/REMOTE and LISTEN bits reach it is
+not on either page.
+
+**Documentation:**
+
+- TELEFIX Reference Manual, ND-30.040.2 EN (Oct. 1985):
+  <http://norsk-data.com/library/libhw/ND-30040-2-EN.pdf>; also ND-830040.2 EN,
+  <http://norsk-data.com/library/libhw/ND-830040-2-EN.pdf>. Both are in the local mirror of the Norsk Data
+  library. Not read for this document.
+- SINTRAN III System Supervisor, ND-30.003.7 EN, section 2.1.2 and appendix K (Telefix switch settings):
+  in the NDInsight repository,
+  <https://github.com/RetroCoreLabs/NDInsight/blob/main/Operations/SINTRAN/ND-30.003.007%20EN%20SINTRAN%20III%20System%20Supervisor.md>.
+- Board pages: ND-324147 <http://norsk-data.com/hardware/nd-other/nd-324147.html>,
+  ND-350309 <http://norsk-data.com/hardware/nd-other/nd-350309.html>,
+  ND-323165 (ND-5000C panel) <http://norsk-data.com/hardware/nd-other/nd-323165.html>,
+  ND-323166 (ND-5000M panel) <http://norsk-data.com/hardware/nd-other/nd-323166.html>,
+  ND-324494 (PCB 1834, panel control) <http://norsk-data.com/hardware/nd-other/nd-324494.html>.
+  The same pages, with photos, are in the local mirror of these sites.
 
 For an emulator or a replica panel without a modem: the two bits do nothing; keep them at LOCAL + LISTEN OFF.
 
