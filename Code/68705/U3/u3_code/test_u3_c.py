@@ -62,10 +62,10 @@ ADDRESS_TIMER_RTI = 0x08F8
 class CPanel:
     """u3_panel as a child process."""
 
-    def __init__(self):
-        if not U3_PANEL.exists():
-            raise SystemExit(f"{U3_PANEL.name} is not built - run make in {HERE.name}")
-        self.process = subprocess.Popen([str(U3_PANEL)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    def __init__(self, program=U3_PANEL):
+        if not program.exists():
+            raise SystemExit(f"{program.name} is not built - run make in {HERE.name}")
+        self.process = subprocess.Popen([str(program)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
     def command(self, line):
         self.process.stdin.write(line + "\n")
@@ -222,8 +222,14 @@ def rtc_for(year, month, day, hour, minute, second, leap):
     return rtc
 
 
-def random_rtc(rng):
+def random_rtc(rng, before_2000=False):
+    """before_2000: only what the fixed build (test_u3_fixed.py) must do exactly as the ROM does."""
     kind = rng.random()
+    if before_2000:
+        year = rng.choice([79, 80, 84, 87, 88, 91, 96, 98])
+        month, day = rng.choice([(10, 31), (12, 31), (2, 28), (2, 29), (1, 31), (4, 30), (6, 15)])
+        hour, minute, second = rng.choice([(23, 59, 58), (23, 59, 59), (11, 59, 59), (0, 59, 59), (7, 12, 59)])
+        return rtc_for(year, month, day, hour, minute, second, rng.choice([year % 4, rng.randrange(4)]))
     if kind < 0.15:                                             # anything at all, but not year 78 (the ROM hangs)
         while True:
             rtc = [rng.randrange(16) for _ in range(16)]
@@ -240,7 +246,7 @@ def random_rtc(rng):
     return rtc_for(year, month, day, hour, minute, second, rng.choice([year % 4, rng.randrange(4)]))
 
 
-def random_command(rng):
+def random_command(rng, before_2000=False):
     kind = rng.random()
     if kind < 0.62:                                             # display command
         number = rng.choice([0, 0, 1, 2, 2, 2, 3, 4, 5, 6, 6, 7, 7])
@@ -255,8 +261,10 @@ def random_command(rng):
         return [0x08 | number | rng.choice([0x00, 0x00, 0x10, 0x80, 0xF0])] + data
     if kind < 0.74:                                             # the CPU sets the clock: four bytes
         values = [rng.randrange(256) for _ in range(4)]
+        if before_2000:
+            values[0] = rng.randrange(0x3A)                     # a date before April 1999
         if rng.random() < 0.7:
-            values[0] = rng.randrange(0x40)                     # a date before 2001
+            values[0] = rng.randrange(0x3A if before_2000 else 0x40)   # a date before 2001
             seconds = rng.randrange(43200)
             values[2], values[3] = seconds >> 8, seconds & 0xFF
         sequence = []
@@ -269,7 +277,8 @@ def random_command(rng):
             sequence += [0x24 | index, rng.randrange(256)]
         return sequence
     if kind < 0.92:                                             # one clock byte, read or written
-        return [rng.choice([0x04, 0x24]) | rng.randrange(4) | rng.choice([0x00, 0x40, 0x80]), rng.randrange(256)]
+        return [rng.choice([0x24] if before_2000 else [0x04, 0x24]) | rng.randrange(4) | rng.choice([0x00, 0x40, 0x80]),
+                rng.randrange(256)]
     return [rng.randrange(4) | rng.choice([0x00, 0x10, 0x20, 0x40, 0x80, 0xF0])]   # nothing: one byte only
 
 
@@ -279,7 +288,7 @@ def year_78(panel):
     return int(rtc[13], 16) * 10 + int(rtc[12], 16) == 78
 
 
-def scenario(number, seed, c_panel, actions):
+def scenario(number, seed, c_panel, actions, before_2000=False):
     rng = random.Random(seed * 100003 + number)
     rom_panel = RomPanel()
     history = []
@@ -313,7 +322,7 @@ def scenario(number, seed, c_panel, actions):
             raise SystemExit(1)
         frames += sum(1 for event in from_c if event[0] == "frame")
 
-    both("reset", random_rtc(rng))
+    both("reset", random_rtc(rng, before_2000))
     both("status", rng.randrange(128))
     for _ in range(actions):
         choice = rng.random()
@@ -324,10 +333,10 @@ def scenario(number, seed, c_panel, actions):
         else:
             values = []
             for _ in range(rng.choice([1, 1, 1, 2, 3])):
-                values += random_command(rng)
+                values += random_command(rng, before_2000)
             if year_78(c_panel):                                # keep clock reads away from the ROM's endless loop
                 values = [0x0A, rng.randrange(256), rng.randrange(256)]
-            if rng.random() < 0.03 and len(values) > 1:
+            if rng.random() < 0.03 and len(values) > 1 and not before_2000:
                 values = values[:-1]                            # a command cut short: the firmware reads FF
             both("send", values)
     return frames

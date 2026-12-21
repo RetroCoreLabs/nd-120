@@ -22,6 +22,23 @@ u3_ram_t u3_ram;
 #define PORT_B_PB5 0x20
 #define PORT_B_PB6 0x40
 
+/*
+ * Two faults of the ROM can be switched off when this file is compiled. Without the switches the
+ * code does what the ROM does, and that is what test_u3_c.py compares.
+ *
+ *   U3_FIX_YEAR_2000   The year is kept as years since 1900, as in the ROM, but its two digits are
+ *                      taken as year modulo 100 where the ROM looks up the whole number in a table of
+ *                      100 entries, and a year below 79 read from the clock chip is taken as 20xx.
+ *                      Dates are then right up to the end of the ND-100 clock format itself (65535
+ *                      half-days after 1 January 1979: 17 September 2068).
+ *   U3_FIX_DECEMBER    The software clock goes from 30 November to 1 December.
+ */
+#ifdef U3_FIX_YEAR_2000
+#define YEAR_TWO_DIGITS(year) ((uint8_t)((year) % 100))
+#else
+#define YEAR_TWO_DIGITS(year) (year)
+#endif
+
 #define HALF_DAYS_PER_YEAR 730        /* 0x0080: 02 DA */
 #define SECONDS_PER_HOUR   3600       /* 0x0082: 0E 10 */
 #define FIRST_YEAR         0x4F       /* 1979, as years since 1900 */
@@ -59,6 +76,11 @@ static void ReadClockChip(void)                      /* 0x0AC0 */
         R.minute = RtcReadTwoDigits(0x4);
         R.second = RtcReadTwoDigits(0x2);
     } while (RtcRead(0x0) & 0x08);                   /* the time moved while it was read: again */
+#ifdef U3_FIX_YEAR_2000
+    if (R.year < FIRST_YEAR) {
+        R.year = (uint8_t)(R.year + 100);            /* 00-78 on the chip: 2000-2078 */
+    }
+#endif
 }
 
 static void WriteClockChip(void)                     /* 0x09EE */
@@ -67,8 +89,8 @@ static void WriteClockChip(void)                     /* 0x09EE */
     RtcWrite(0xF0);
     RtcWrite(0x05);
     RtcWrite((uint8_t)(((R.leap & 0x03) << 2) | 0xF1));   /* leap year counter, 24-hour mode */
-    RtcWrite((uint8_t)(TABLE_DECIMAL(R.year << 1) | 0xD0));
-    RtcWrite((uint8_t)(TABLE_DECIMAL((R.year << 1) + 1) | 0xC0));
+    RtcWrite((uint8_t)(TABLE_DECIMAL(YEAR_TWO_DIGITS(R.year) << 1) | 0xD0));
+    RtcWrite((uint8_t)(TABLE_DECIMAL((YEAR_TWO_DIGITS(R.year) << 1) + 1) | 0xC0));
     RtcWrite((uint8_t)(TABLE_DECIMAL(R.month << 1) | 0xB0));
     RtcWrite((uint8_t)(TABLE_DECIMAL((R.month << 1) + 1) | 0xA0));
     RtcWrite((uint8_t)(TABLE_DECIMAL(R.day << 1) | 0x90));
@@ -280,9 +302,15 @@ static void ClockSecond(void)                        /* 0x08F9 */
     }
     R.day = 1;
     R.month++;
+#ifdef U3_FIX_DECEMBER
+    if (12 >= R.month) {
+        return;
+    }
+#else
     if (12 > R.month) {                              /* 0x0933, as in the ROM: after November comes */
         return;                                      /* January of the next year (see U3-COMPLETE.MD) */
     }
+#endif
     R.month = 1;
     R.year++;
     R.leap++;
@@ -580,15 +608,19 @@ static void DayAndTime(pattern_t digit)              /* 0x02E7 */
 
 static void YearAndMonth(pattern_t digit)            /* 0x0323 */
 {
+#ifdef U3_FIX_YEAR_2000
+    if (R.year >= FIRST_YEAR && R.year < 100) {
+#else
     if (R.year >= FIRST_YEAR) {
+#endif
         digit[0] = 0x11;                             /* "1" */
         digit[1] = 0x3F;                             /* "9" */
     } else {
         digit[0] = 0x6B;                             /* "2" */
         digit[1] = 0x77;                             /* "0" */
     }
-    digit[2] = Decimal((uint8_t)(R.year << 1));
-    digit[3] = Decimal((uint8_t)((R.year << 1) + 1));
+    digit[2] = Decimal((uint8_t)(YEAR_TWO_DIGITS(R.year) << 1));
+    digit[3] = Decimal((uint8_t)((YEAR_TWO_DIGITS(R.year) << 1) + 1));
     digit[4] = 0;
     digit[5] = 0x80;
     digit[6] = Decimal((uint8_t)(R.month << 1));

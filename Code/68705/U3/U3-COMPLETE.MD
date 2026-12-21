@@ -1138,6 +1138,27 @@ Each was seen by running the ROM. `u3.c` does the same, except for the endless l
 
 Whether `PANCAL_68705_CLOCK.v` has any of these was not checked.
 
+### 18.5 Two of the faults switched off (for a replica panel)
+
+`u3.c` has two compile-time switches. Without them it is the ROM; `make` also builds `u3_panel_fixed`
+with both, and that is the build meant for a replica panel (the CYD).
+
+| Switch | Change |
+|---|---|
+| `U3_FIX_YEAR_2000` | The year stays "years since 1900" in one byte, but its two digits are year modulo 100 (year picture, write to the clock chip), the year picture shows `20` from 2000 on, and a year 00-78 read from the clock chip is taken as 2000-2078. With that a chip year of 78 no longer hangs the loop at 0x081B. |
+| `U3_FIX_DECEMBER` | The software clock goes from 30 November to 1 December ("12 >= month"). |
+
+Dates are then right up to the end of the ND-100 clock format itself: 65535 half-days after
+1 January 1979, which is 17 September 2068.
+
+[`u3_code/test_u3_fixed.py`](u3_code/test_u3_fixed.py) (run by `make test`) checks the fixed build two
+ways. Against the ROM: 20 scenarios with dates before 2000 and no November ending, where it must still be
+equal in every frame, answer byte, clock chip write and variable. Against Python's calendar: eleven dates
+from 1979 to 2068 set by the CPU and read back from the chip, seven ends of month and year (30 November,
+31 December 1999, 28 and 29 February 2000, ...), and the year picture `YEAR:2026  MONTH:12`.
+
+Not changed: the seconds digit written to the clock chip (0x0AA8) is still the ROM's.
+
 ---
 
 ## Key Function Address Reference

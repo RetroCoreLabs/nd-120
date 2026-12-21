@@ -47,7 +47,8 @@ ND-100 clock bytes. `make` in `U3/u3_code` builds `u3_panel`, which takes text c
 `U3/u3_code/test_u3_c.py` gives the same inputs to `u3_panel` and to the ROM in the emulator
 (`u3_sim.py`) and compares every frame, answer byte, clock chip write and variable; `make test` runs it
 and prints the pictures. What the microprogram sends, the pictures and four faults found in the ROM are
-in section 18 of the analysis.
+in section 18 of the analysis. `u3_panel_fixed` is the same code compiled with `U3_FIX_YEAR_2000` and
+`U3_FIX_DECEMBER`: dates after 1999 work and December is not skipped (`test_u3_fixed.py`, section 18.5).
 
 `U3/u3_code/u3_display.c` (with `u3_display.h`) is a short cut: it builds the frame of the statistics
 picture directly from values (bars, ring, interrupt, paging, day and time, active levels), without

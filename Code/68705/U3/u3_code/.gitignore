@@ -3,5 +3,7 @@ u3_frame
 u3_frame.exe
 u3_panel
 u3_panel.exe
+u3_panel_fixed
+u3_panel_fixed.exe
 *.o
 __pycache__/
