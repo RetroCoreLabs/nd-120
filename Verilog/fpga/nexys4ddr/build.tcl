@@ -429,6 +429,9 @@ if {[has_flag panelu3]} {
     puts "PANEL: whole MC68705U3 firmware (ND120_PANEL_U3)"
 }
 if {[has_flag panelu3fix]} { lappend defines ND120_PANEL_U3_FIX }
+# panelu3stat3: with panelu3, also the ROM's STAT3 idle pulse (a panel request
+# about every 5.1 ms while the panel processor is idle). OFF by default.
+if {[has_flag panelu3stat3]} { lappend defines ND120_PANEL_U3_STAT3 }
 # The VGA console needs its define to reach synthesis. Its framing must match
 # what the machine is actually programmed to - the console UART is a software
 # programmed SC2661, so this is a configuration fact, not a constant (long

@@ -56,6 +56,12 @@ PANEL_U3_FIX ?= 0
 ifeq ($(PANEL_U3_FIX),1)
   SIM_DEFINES += -DND120_PANEL_U3_FIX
 endif
+# PANEL_U3_STAT3=1: with PANEL_U3, also the ROM's STAT3 idle pulse (a panel
+# request about every 5.1 ms while the panel processor is idle). Off by default.
+PANEL_U3_STAT3 ?= 0
+ifeq ($(PANEL_U3_STAT3),1)
+  SIM_DEFINES += -DND120_PANEL_U3_STAT3
+endif
 
 CPP_DEFINES =
 ifeq ($(SKIP_WCS),1)

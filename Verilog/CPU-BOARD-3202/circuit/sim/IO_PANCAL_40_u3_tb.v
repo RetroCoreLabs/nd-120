@@ -20,6 +20,11 @@
 **     (83 d5 3b 1d a8 54 3a 1d, from MC68705U3_35C.BIN at 0x0D22),      **
 **     DP~1 never pulled low by the frame                                **
 **  4. the active levels (0x0A 02 80) come out on PANEL_ACTLV as 8002    **
+**  5. STAT3: never high in the plain build; with ND120_PANEL_U3_STAT3   **
+**     (make test-pancal-u3-sheet-stat3) high for 32 sysclk, the first   **
+**     pulse at the start of the main loop, then one per period while    **
+**     the FIFO is empty (period .. period + 64: timer interrupts add),  **
+**     never one while a command runs, and more than 10 of them          **
 **                                                                       **
 ** Build (CPU-BOARD-3202/circuit/sim): make test-pancal-u3-sheet         **
 ** Self-checking: prints TB_RESULT: PASS / FAIL.                         **
@@ -108,6 +113,50 @@ module IO_PANCAL_40_u3_tb;
         word_count = 0;
         frames = frames + 1;
       end
+    end
+  end
+
+  // ---------------- STAT3 (PB4) watch ------------------------------------
+  // The period the sheet computes: PANEL_TICK_CYCLES / 1000 * 5129 / 1000.
+  localparam integer STAT3_PERIOD = (`ND120_PANEL_CLOCK_TICK_CYCLES / 1000) * 5129 / 1000;
+  wire    stat3 = stat_4_3[0];
+  reg     stat3_d = 0;
+  reg [5:0] state_d = 0;
+  integer t = 0, rise_t = -1, high_n = 0, stat3_pulses = 0, stat3_bad = 0;
+  integer max_gap = 0, gaps = 0;
+  always @(posedge sysclk) begin
+    t = t + 1;
+    stat3_d <= stat3;
+    state_d <= dut.CHIP_35C.r_state;
+    if (stat3) high_n = high_n + 1;
+    if (!fifo_empty) rise_t = -1;   // a command: the loop starts again, the next pulse comes at once
+    if (stat3 && !stat3_d) begin
+      stat3_pulses = stat3_pulses + 1;
+      if (state_d != 6'd3) begin
+        stat3_bad = stat3_bad + 1;
+        $display("FAIL STAT3 rose while the panel processor was not idle (state %0d) at %0d", state_d, t);
+      end
+      if (!fifo_empty) begin
+        stat3_bad = stat3_bad + 1;
+        $display("FAIL STAT3 rose with a byte in the FIFO at %0d", t);
+      end
+      // a pulse that follows the last one inside the idle loop must be one period on
+      if (rise_t >= 0 && (t - rise_t) < STAT3_PERIOD) begin
+        stat3_bad = stat3_bad + 1;
+        $display("FAIL STAT3 pulses %0d sysclk apart, less than the period %0d", t - rise_t, STAT3_PERIOD);
+      end
+      if (rise_t >= 0) begin
+        gaps = gaps + 1;
+        if (t - rise_t > max_gap) max_gap = t - rise_t;
+      end
+      rise_t = t;
+    end
+    if (!stat3 && stat3_d) begin
+      if (high_n != 32) begin
+        stat3_bad = stat3_bad + 1;
+        $display("FAIL STAT3 high for %0d sysclk, expected 32", high_n);
+      end
+      high_n = 0;
     end
   end
 
@@ -281,6 +330,34 @@ module IO_PANCAL_40_u3_tb;
     ldpanc_byte(8'h0A); ldpanc_byte(8'h02); ldpanc_byte(8'h80);
     wait_quiet(400000);
     check(actlv, 16'h8002, "PANEL_ACTLV after 0x0A 02 80");
+
+    // 5. STAT3, after a stretch of idle time
+    rise_t = -1;
+    repeat (20 * STAT3_PERIOD) @(posedge sysclk);
+    // ... then 12 more periods of idle, every gap between two pulses measured
+    gaps = 0; max_gap = 0;
+    repeat (12 * STAT3_PERIOD) @(posedge sysclk);
+`ifdef ND120_PANEL_U3_STAT3
+    checks = checks + 1;
+    if (gaps < 10 || max_gap > STAT3_PERIOD + 64) begin
+      errors = errors + 1;
+      $display("FAIL STAT3 in 12 idle periods: %0d gaps, the longest %0d sysclk (period %0d, at most +64)",
+               gaps, max_gap, STAT3_PERIOD);
+    end
+    $display("STAT3: %0d gaps in 12 idle periods, the longest %0d sysclk", gaps, max_gap);
+`endif
+    checks = checks + 1;
+    errors = errors + stat3_bad;
+`ifdef ND120_PANEL_U3_STAT3
+    checks = checks + 1;
+    if (stat3_pulses <= 10) begin
+      errors = errors + 1;
+      $display("FAIL only %0d STAT3 pulses with ND120_PANEL_U3_STAT3", stat3_pulses);
+    end
+    $display("STAT3: %0d pulses, period %0d sysclk", stat3_pulses, STAT3_PERIOD);
+`else
+    check(stat3_pulses, 0, "STAT3 never high without ND120_PANEL_U3_STAT3");
+`endif
 
     $display("IO_PANCAL_40 with PANCAL_68705_U3: %0d checks, %0d errors", checks, errors);
     if (errors == 0) $display("TB_RESULT: PASS");

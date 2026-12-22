@@ -370,10 +370,19 @@ C version side by side (they must agree at every step), and writes what goes in 
 `PANCAL_68705_U3_tb.v` replays them and compares every answer byte, every clock-chip write and all 64 words
 of every frame (1710 frames). `IO_PANCAL_40_u3_tb.v` checks the model on the sheet: setting and reading
 the clock through the MM58274, one frame with the character table bytes of "ABCD" on DP~4, the active
-levels. `MM58274_tb.v` checks the clock chip against the data sheet. All are in `make test`.
+levels, and STAT3 (never high without `ND120_PANEL_U3_STAT3`; with it 32 sysclk high, one period or a little more
+apart, never while a command runs). `MM58274_tb.v` checks the clock chip against the data sheet. All are in
+`make test`.
+
+Where STAT3 goes (traced in the Verilog, not on the sheet pages): PB4 of the panel processor ->
+`IO_37.v` -> the DGA input `XST_4_3` -> the edge detector in `DECODE_DGA_IDBS.v` (A282/A283/A285)
+makes PRQN -> `DECODE_DGA_POW.v` makes PANN (`XPNN`) -> `PAN_n` through `CPU_15.v` and
+`CPU_PROC_32.v` -> the interrupt controller of the CPU gate array -> the microcode at 2340 (PRQ),
+which goes to MOPC. It does not go to the A plug. The idle pulse comes about every 5.1 ms: at most
+about 195 panel requests a second, only while the panel processor has nothing to do.
 
 What it does not do like the chip: the time a frame word takes is a setting (10 us a half-clock), not
-measured; STAT3 is held low (the ROM pulses it about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt, see `Verilog/docs/panel-clock-68705.md`);
+measured; STAT3 is held low unless `ND120_PANEL_U3_STAT3` is also set (the ROM pulses it about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt, see `Verilog/docs/panel-clock-68705.md`);
 the timer is a model of TDR and the prescaler, not of the 68705 cycle by cycle. The header of
 `PANCAL_68705_U3.v` lists each difference.
 

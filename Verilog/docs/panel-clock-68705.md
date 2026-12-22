@@ -119,7 +119,7 @@ Tang and the Nexys builds read); without the define it is an unused module.
 
 This list is for `ND120_PANEL_CLOCK`. The define `ND120_PANEL_U3` puts the whole firmware on sheet 40
 instead (`PANCAL_68705_U3.v` + `MM58274.v`): the DISP1-5 frame and the port D statistics are modelled
-there, STAT3 is still held low. See `Code/68705/A-PLUG-PANEL-INTERFACE.md` section 3.1.
+there, STAT3 is held low unless `ND120_PANEL_U3_STAT3` is also set. See `Code/68705/A-PLUG-PANEL-INTERFACE.md` section 3.1.
 
 - DISP1-5 (PC3-PC7) serial output to the panel display.
 - The Port D statistics: PCR1:0 (protect ring, sampled only while PONI=1, ROM

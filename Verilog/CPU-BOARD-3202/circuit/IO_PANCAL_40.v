@@ -237,10 +237,22 @@ module IO_PANCAL_40 (
 `else
   localparam integer PANEL_U3_FIX = 0;
 `endif
+  // STAT3 idle pulse of the ROM (PANCAL_68705_U3.v header): off unless ND120_PANEL_U3_STAT3.
+  // 5129 chip cycles of 1 us apart = 5.129 ms of panel time; high 7 us, but never shorter than
+  // 32 sysclk (the DGA's edge detector samples it on CLK). Written /1000 twice: no 32-bit overflow.
+`ifdef ND120_PANEL_U3_STAT3
+  localparam integer PANEL_U3_STAT3 = 1;
+`else
+  localparam integer PANEL_U3_STAT3 = 0;
+`endif
+  localparam integer PANEL_STAT3_PERIOD = (PANEL_TICK_CYCLES / 1000) * 5129 / 1000;
+  localparam integer PANEL_STAT3_HIGH   = ((PANEL_TICK_CYCLES / 1000) * 7 / 1000) < 32 ? 32
+                                         : ((PANEL_TICK_CYCLES / 1000) * 7 / 1000);
   wire       s_pa_drive;
   wire [7:0] s_pa_out;
   wire [2:0] s_stat_2_0;
   wire       s_stat_4;
+  wire       s_stat_3;
   wire [4:0] s_disp_5_1;
   wire [3:0] s_rtc_addr, s_rtc_wdata, s_rtc_rdata;
   wire       s_rtc_wr, s_rtc_rd;
@@ -251,7 +263,10 @@ module IO_PANCAL_40 (
       .PIPE_CYCLES(PANEL_HOLD_CYCLES),
       .HALF_WORD_CYCLES(PANEL_HALF_WORD),
       .FIX_YEAR_2000(PANEL_U3_FIX),
-      .FIX_DECEMBER(PANEL_U3_FIX)
+      .FIX_DECEMBER(PANEL_U3_FIX),
+      .STAT3_PULSE(PANEL_U3_STAT3),
+      .STAT3_PERIOD_CYCLES(PANEL_STAT3_PERIOD),
+      .STAT3_HIGH_CYCLES(PANEL_STAT3_HIGH)
   ) CHIP_35C (
       .sysclk  (sysclk),
       .CLEAR_n (s_clear_n),
@@ -265,6 +280,7 @@ module IO_PANCAL_40 (
       .WMM_n   (s_wmm_n),
       .READ    (s_read),
       .STAT4   (s_stat_4),
+      .STAT3   (s_stat_3),
       .STAT_2_0(s_stat_2_0),
       .DISP_5_1(s_disp_5_1),
       .PA_OUT  (s_pa_out),
@@ -290,7 +306,7 @@ module IO_PANCAL_40 (
   assign PANEL_ACTLV = s_actlv;
   assign s_pa_bus    = s_pa_drive ? s_pa_out : s_pa_7_0;
   assign s_dp_5_1_n  = ~s_disp_5_1;                     // 7406
-  assign s_stat_4_0  = {s_stat_4, 1'b0, s_stat_2_0};   // STAT3 (PB4) held low
+  assign s_stat_4_0  = {s_stat_4, s_stat_3, s_stat_2_0};   // STAT3 (PB4): 0 unless ND120_PANEL_U3_STAT3
   assign s_pres      = 1;  // PB7=0 on MC68705U3, inverted by 74F04 (13G) -> PRES always 1
   (* keep = "true", DONT_TOUCH = "true" *) wire unused_u3_bits = s_u3_idle;
 `elsif ND120_PANEL_CLOCK

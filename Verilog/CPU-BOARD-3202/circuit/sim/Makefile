@@ -490,6 +490,13 @@ test-pancal-u3-sheet-ff: IO_PANCAL_40_u3_ff_tb_bin
 	./IO_PANCAL_40_u3_ff_tb_bin | tee pancal_u3_sheet_ff_result.tmp
 	@grep -q "TB_RESULT: PASS" pancal_u3_sheet_ff_result.tmp && rm -f pancal_u3_sheet_ff_result.tmp
 
+test-pancal-u3-sheet-stat3: IO_PANCAL_40_u3_stat3_tb_bin
+	./IO_PANCAL_40_u3_stat3_tb_bin | tee pancal_u3_sheet_stat3_result.tmp
+	@grep -q "TB_RESULT: PASS" pancal_u3_sheet_stat3_result.tmp && rm -f pancal_u3_sheet_stat3_result.tmp
+
+IO_PANCAL_40_u3_stat3_tb_bin: $(PANCAL_U3_SHEET_SRCS)
+	$(IVERILOG) -g2012 $(PANCAL_U3_SHEET_DEFS) -DND120_PANEL_U3_STAT3 -DFPGA_FF_MODE -o $@ $(PANCAL_U3_SHEET_SRCS)
+
 IO_PANCAL_40_u3_tb_bin: $(PANCAL_U3_SHEET_SRCS)
 	$(IVERILOG) -g2012 $(PANCAL_U3_SHEET_DEFS) -o $@ $(PANCAL_U3_SHEET_SRCS)
 

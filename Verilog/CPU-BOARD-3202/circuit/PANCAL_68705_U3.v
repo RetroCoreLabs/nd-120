@@ -35,10 +35,17 @@
 **    then sends the frame with interrupts off (0x0197, 0x019E). That is **
 **    modelled: the frame is built, STAT4 drops, then it waits for       **
 **    TDR == 3 (running any due ISR meanwhile) before DISP5 moves.      **
-**  - PB4 STAT3 (the panel request, PRQ) stays 0, as in the clock model: **
-**    the ROM pulses it in its idle loop; whether to model that is a     **
-**    separate decision (see IO_37.v and Code/68705/                     **
-**    A-PLUG-PANEL-INTERFACE.md section 2).                              **
+**  - PB4 STAT3 (the panel request, PRQ): with STAT3_PULSE = 0 (the      **
+**    default) it stays 0, as in the clock model. With STAT3_PULSE = 1   **
+**    it pulses as in the ROM's idle loop (0x014E-0x0161): high for      **
+**    STAT3_HIGH_CYCLES (BSET 4 .. BCLR 4, 7 chip cycles) when the main  **
+**    loop is entered with the FIFO empty, and again every               **
+**    STAT3_PERIOD_CYCLES while it stays empty (255 polls of BRSET 10 +  **
+**    DEC 6 + BNE 4 cycles, + 29 for the loop top = 5129 cycles = 5.1 ms **
+**    at 4 MHz / 4; 6805 HMOS data sheet tables 10-3, 10-4, 10-7). Time  **
+**    spent in the timer interrupt is not added (the chip adds it). The  **
+**    320-cycle wait after a frame (0x01A5) is not modelled. See IO_37.v **
+**    and Code/68705/A-PLUG-PANEL-INTERFACE.md section 2.                **
 **  - The clock chip MM58274 is outside: RTC_* is a register bus to it   **
 **    (the chip shares port A with the FIFO on the board; that sharing   **
 **    cannot be seen by the CPU).                                        **
@@ -60,7 +67,11 @@ module PANCAL_68705_U3 #(
     //   FIX_DECEMBER:  the software clock goes from 30 November to 1 December.
     // 0 = as the ROM (what the reference vectors check), 1 = as u3_panel_fixed.
     parameter integer FIX_YEAR_2000    = 0,
-    parameter integer FIX_DECEMBER     = 0
+    parameter integer FIX_DECEMBER     = 0,
+    // STAT3 idle pulse (header): 0 = STAT3 stays 0, 1 = pulsed as by the ROM's idle loop
+    parameter integer STAT3_PULSE         = 0,
+    parameter integer STAT3_PERIOD_CYCLES = 5129,  //! sysclk from one pulse to the next while idle (5129 chip cycles)
+    parameter integer STAT3_HIGH_CYCLES   = 32     //! sysclk STAT3 is high (the chip: 7 cycles; long enough for the DGA edge detector)
 ) (
     input        sysclk,
     input        CLEAR_n,   //! 68705 RESET pin: the firmware starts again (ROM 0x0110)
@@ -75,6 +86,7 @@ module PANCAL_68705_U3 #(
     output reg       WMM_n,     //! PB0: 74LS374 clock - answer byte latched on the rise
     output           READ,      //! PB6: 1 = answer byte is clock data (PANS bit 13)
     output           STAT4,     //! PB5: 1 = command answered (PANS bit 12 via DGA VAL)
+    output           STAT3,     //! PB4: panel request to the DGA (PRQ); 0 unless STAT3_PULSE = 1
     output     [2:0] STAT_2_0,  //! PC2:0 (PANS bits 10:8) - the PFUNC echo, and frame data during a frame
     output     [4:0] DISP_5_1,  //! PC7:3 = DISP5..DISP1 to the 7406 drivers (DP~5..DP~1 on the A plug)
     output reg [7:0] PA_OUT,    //! PA7:0 while the 68705 drives it (answer byte)
@@ -636,6 +648,14 @@ module PANCAL_68705_U3 #(
   wire [7:0] s_year2 = year_two_digits(year);
 
   assign STAT4 = port_b[5];
+
+  // ---- STAT3 idle pulse (0x014E-0x0161), only with STAT3_PULSE = 1 ----
+  // r_loop_top: the next S_IDLE cycle is at 0x014E (after reset or a command), or the
+  // 255 polls have run out; then the chip pulses STAT3 - if the FIFO is still empty.
+  reg        r_loop_top = 1'b1;
+  reg [31:0] r_poll     = 32'd0;     // sysclk spent polling since the last pulse
+  reg [31:0] r_high     = 32'd0;     // sysclk STAT3 has still to stay high
+  assign STAT3 = (STAT3_PULSE != 0) && (r_high != 32'd0);
   assign READ  = port_b[6];
 
   localparam [7:0] MODE_STATISTICS = 8'h02, MODE_DATE = 8'h04, MODE_WIDE = 8'h08, MODE_LABELLED = 8'h10;
@@ -948,6 +968,7 @@ module PANCAL_68705_U3 #(
     // the timer: TDR counts the prescaler steps down; reaching 0 makes an interrupt due and the
     // ISR's reload (0x08CA) makes it 3 again. Due interrupts are counted, -1 when S_TMR1 takes one.
     if (PRESCALER_TICK) r_tdr <= (r_tdr == 8'd1) ? 8'd3 : r_tdr - 8'd1;
+    if (r_high != 32'd0) r_high <= r_high - 32'd1;
     r_ticks <= r_ticks + {15'd0, PRESCALER_TICK && r_tdr == 8'd1} - {15'd0, r_state == S_TMR1};
 
     if (!CLEAR_n) begin
@@ -958,6 +979,9 @@ module PANCAL_68705_U3 #(
       r_ser    <= 1'b0;
       r_ticks  <= 16'd0;
       r_tdr    <= 8'd3;                    // the reset code loads TDR = 3
+      r_loop_top <= 1'b1;
+      r_poll   <= 32'd0;
+      r_high   <= 32'd0;
       port_b   <= 8'h2F;
       port_c   <= 8'hF8;
       ACTLV    <= 16'd0;
@@ -1019,6 +1043,14 @@ module PANCAL_68705_U3 #(
 
         // ================= main loop (0x014E) ==============================================
         S_IDLE: begin
+          if (STAT3_PULSE != 0 && !EMP_n && r_ticks == 16'd0) begin
+            if (r_loop_top || r_poll >= STAT3_PERIOD_CYCLES - 1) begin
+              r_high     <= STAT3_HIGH_CYCLES;   // BSET 4,PORTB ... BCLR 4,PORTB
+              r_poll     <= 32'd0;
+              r_loop_top <= 1'b0;
+            end else r_poll <= r_poll + 32'd1;
+          end
+          if (EMP_n) r_loop_top <= 1'b1;         // a command: the loop starts again at 0x014E after it
           if (r_ticks != 16'd0) begin
             r_ret_tmr <= S_IDLE;
             r_state   <= S_TMR1;

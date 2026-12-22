@@ -492,6 +492,8 @@ REGISTRY=(
   # IO_PANCAL_40 + ND120_PANEL_U3: the same model and the MM58274 on the sheet
   "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet    :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet-ff :: TB_RESULT: PASS"
+  # ... and with ND120_PANEL_U3_STAT3: the ROM's STAT3 idle pulse (width, gaps)
+  "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet-stat3 :: TB_RESULT: PASS"
   # MM58274 clock chip (34A) against its data sheet
   "CPU-BOARD-3202/circuit/sim :: test-mm58274         :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-mmucache  :: TB_RESULT: PASS"
