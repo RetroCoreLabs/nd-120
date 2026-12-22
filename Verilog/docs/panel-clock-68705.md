@@ -127,7 +127,7 @@ there, STAT3 is still held low. See `Code/68705/A-PLUG-PANEL-INTERFACE.md` secti
   ROM 0x0985) and LEV0 (busy bar = ticks not on level 0). No PIL ever reaches
   the panel.
 - STAT3 (PB4): the ROM pulses it high→low in its idle loop every 255 EMP~
-  polls (~3 ms, ROM 0x0153) - a periodic panel request (PRQ → MOPC). The
+  polls (ROM 0x0153; about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt) - a periodic panel request (PRQ → MOPC). The
   emulator keeps STAT3 = 0 like the stub, because the Tang analysis
   (`fpga/tang-nano-20k/ANALYSIS-cga-intr-masked-grant-root-cause.md` 3f) found
   that manufactured PRQ pulses trip the CGA_INTR/INTRQN lag bug. That analysis

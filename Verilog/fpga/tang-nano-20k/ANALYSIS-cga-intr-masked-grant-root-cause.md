@@ -170,7 +170,7 @@ mistake: the window is in the design as drawn. "RTL structural bug" above
 means that the RTL has the window, not that it differs from the drawing.
 
 **Open contradiction:** 3f says the 68705 keeps STAT3 low while idle. The ROM
-bytes say it pulses PB4 about every 3 ms (ROM 0x0153, see
+bytes say it pulses PB4 about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt (ROM 0x0153, see
 `docs/panel-clock-68705.md`). If that is right, the real machine did see
 regular panel requests, and why they did no harm there is not known.
 

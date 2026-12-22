@@ -373,7 +373,7 @@ the clock through the MM58274, one frame with the character table bytes of "ABCD
 levels. `MM58274_tb.v` checks the clock chip against the data sheet. All are in `make test`.
 
 What it does not do like the chip: the time a frame word takes is a setting (10 us a half-clock), not
-measured; STAT3 is held low (the ROM pulses it about every 3 ms, see `Verilog/docs/panel-clock-68705.md`);
+measured; STAT3 is held low (the ROM pulses it about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt, see `Verilog/docs/panel-clock-68705.md`);
 the timer is a model of TDR and the prescaler, not of the 68705 cycle by cycle. The header of
 `PANCAL_68705_U3.v` lists each difference.
 

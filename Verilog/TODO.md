@@ -184,7 +184,7 @@ The panel clock is emulated by `CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v`
   (done on the Tang, fast20).
 - Host preset of the time at power-up (TIME_HALFDAYS/TIME_SECONDS are brought
   out of the module for it) - today the clock starts at 1979-01-01 00:00.
-- STAT3 idle pulse: the ROM pulses PB4 every ~3 ms while idle (0x0153); the
+- STAT3 idle pulse: the ROM pulses PB4 about every 5.1 ms while idle (0x0153); the
   Tang analysis 3f says it does not. Decide whether to model it (it is the
   same edge the old "conkick" manufactured, and that tripped the INTRQN lag).
 - **INTRQN can outlast a short PAN pulse (as designed, no work planned).** The

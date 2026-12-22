@@ -286,7 +286,7 @@ stateDiagram-v2
 
 | Pin | Sheet 40 | When used | What it does |
 |-----|----------|-----------|-------------|
-| **PB4** | STAT3 | Main idle loop (0x0152–0x0155), once per 255-poll timeout (~3 ms) | Pulses STAT3 HIGH→LOW towards the DGA. The DGA's A282/A283 edge detector turns it into a PRQ (panel request) that vectors the microcode to MOPC (PRQ: at o2340). It has nothing to do with the FIFO. |
+| **PB4** | STAT3 | Main idle loop (0x0152–0x0155), once per 255-poll timeout (about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt; datasheet cycle counts, not measured on a board) | Pulses STAT3 HIGH→LOW towards the DGA. The DGA's A282/A283 edge detector turns it into a PRQ (panel request) that vectors the microcode to MOPC (PRQ: at o2340). It has nothing to do with the FIFO. |
 | **PB3** | RMM~ | Inside every `Strobe_WMM_Read_From_FIFO` (0x09BC) | Read strobe to the DGA FIFO; MCU reads PORTA while RMM~ is LOW |
 
 For a 5-byte command PB3 fires 5 times. PB4 fires only while the panel is idle.
