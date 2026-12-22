@@ -51,6 +51,17 @@ PANEL_CLOCK ?= 0
 ifeq ($(PANEL_CLOCK),1)
   SIM_DEFINES += -DND120_PANEL_CLOCK
 endif
+# PANEL_U3=1: the whole MC68705U3 panel firmware instead (IO_PANCAL_40.v ->
+# PANCAL_68705_U3.v + MM58274.v): clock, panel frame on DP~1..5, load lamps.
+# Off by default. PANEL_U3_FIX=1 also switches off the ROM's date faults.
+PANEL_U3 ?= 0
+ifeq ($(PANEL_U3),1)
+  SIM_DEFINES += -DND120_PANEL_U3
+endif
+PANEL_U3_FIX ?= 0
+ifeq ($(PANEL_U3_FIX),1)
+  SIM_DEFINES += -DND120_PANEL_U3_FIX
+endif
 
 
 # Packed-memory contract (default ON, matching the Tang build): parity is

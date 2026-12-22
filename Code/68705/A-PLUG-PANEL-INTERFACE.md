@@ -353,4 +353,27 @@ What the model still does differently:
 | Verilog | Sheet | Difference |
 |---|---|---|
 | `ND120_CORE.v`: SWMCL_n, LOCK_n, LOAD_n, STOP_n tied to 1 | sheet 2: inputs from the panel | no panel keys or key switch reach the model |
-| `IO_PANCAL_40.v`: DP_5_1_n = constant | sheet 40 + section 1.1 | the frame on DP~1..5 is not modelled |
+| `IO_PANCAL_40.v`: DP_5_1_n = constant | sheet 40 + section 1.1 | the frame on DP~1..5 is modelled only with `ND120_PANEL_U3` (below); the default builds keep the constant |
+
+### 3.1 The whole panel processor in Verilog (`ND120_PANEL_U3`)
+
+`Verilog/CPU-BOARD-3202/circuit/PANCAL_68705_U3.v` is a state machine that does what the U3 ROM does: the
+clock commands, the 64-word frame on DISP1-5 (DP~1..5 through the 7406), the load statistics from port D,
+the calendar in the panel's RAM. The clock chip 34A is its own model, `MM58274.v`, written from the data
+sheet. Sheet 40 picks it with the define `ND120_PANEL_U3`; without it the sheet is as before
+(`ND120_PANEL_CLOCK` = clock path only, or the stub). `ND120_PANEL_U3_FIX` also switches off the ROM's
+year-2000 and December faults, as `U3_FIX_YEAR_2000` / `U3_FIX_DECEMBER` in the C version.
+
+How it is checked: `Code/68705/U3/u3_code/gen_u3_vectors.py` runs the ROM on the 68705 emulator and the
+C version side by side (they must agree at every step), and writes what goes in and what comes out to
+`Verilog/CPU-BOARD-3202/circuit/sim/PANCAL_68705_U3_vectors.txt`. The testbench
+`PANCAL_68705_U3_tb.v` replays them and compares every answer byte, every clock-chip write and all 64 words
+of every frame (1710 frames). `IO_PANCAL_40_u3_tb.v` checks the model on the sheet: setting and reading
+the clock through the MM58274, one frame with the character table bytes of "ABCD" on DP~4, the active
+levels. `MM58274_tb.v` checks the clock chip against the data sheet. All are in `make test`.
+
+What it does not do like the chip: the time a frame word takes is a setting (10 us a half-clock), not
+measured; STAT3 is held low (the ROM pulses it about every 3 ms, see `Verilog/docs/panel-clock-68705.md`);
+the timer is a model of TDR and the prescaler, not of the 68705 cycle by cycle. The header of
+`PANCAL_68705_U3.v` lists each difference.
+

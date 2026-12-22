@@ -459,6 +459,59 @@ IO_PANCAL_40_clock_tb_bin: $(PANCAL_CLOCK_SRCS)
 IO_PANCAL_40_clock_ff_tb_bin: $(PANCAL_CLOCK_SRCS)
 	$(IVERILOG) -g2012 $(PANCAL_CLOCK_DEFS) -DFPGA_FF_MODE -o $@ $(PANCAL_CLOCK_SRCS)
 
+# PANCAL_68705_U3: the whole panel processor firmware as logic, against the ROM's
+# reference vectors (Code/68705/U3/u3_code/gen_u3_vectors.py -> PANCAL_68705_U3_vectors.txt)
+PANCAL_U3_SRCS = PANCAL_68705_U3_tb.v $(CIRCUIT)/PANCAL_68705_U3.v
+
+test-pancal-u3: PANCAL_68705_U3_tb_bin
+	./PANCAL_68705_U3_tb_bin | tee pancal_u3_result.tmp
+	@grep -q "TB_RESULT: PASS" pancal_u3_result.tmp && rm -f pancal_u3_result.tmp
+
+test-pancal-u3-ff: PANCAL_68705_U3_ff_tb_bin
+	./PANCAL_68705_U3_ff_tb_bin | tee pancal_u3_ff_result.tmp
+	@grep -q "TB_RESULT: PASS" pancal_u3_ff_result.tmp && rm -f pancal_u3_ff_result.tmp
+
+PANCAL_68705_U3_tb_bin: $(PANCAL_U3_SRCS)
+	$(IVERILOG) -g2012 -o $@ $(PANCAL_U3_SRCS)
+
+PANCAL_68705_U3_ff_tb_bin: $(PANCAL_U3_SRCS)
+	$(IVERILOG) -g2012 -DFPGA_FF_MODE -o $@ $(PANCAL_U3_SRCS)
+
+# IO_PANCAL_40 with ND120_PANEL_U3: the whole panel processor + clock chip on the sheet
+PANCAL_U3_SHEET_SRCS = IO_PANCAL_40_u3_tb.v $(CIRCUIT)/IO_PANCAL_40.v $(CIRCUIT)/PANCAL_68705_U3.v \
+	$(CIRCUIT)/MM58274.v $(SUPPORT)/TTL_74374.v $(SUPPORT)/TTL_74244.v $(SUPPORT)/FIFO_8BIT.v
+PANCAL_U3_SHEET_DEFS = -DND120_PANEL_U3 -DBOARD_CLK_FREQ=2048000 -DND120_PANEL_CLOCK_TICK_CYCLES=200000
+
+test-pancal-u3-sheet: IO_PANCAL_40_u3_tb_bin
+	./IO_PANCAL_40_u3_tb_bin | tee pancal_u3_sheet_result.tmp
+	@grep -q "TB_RESULT: PASS" pancal_u3_sheet_result.tmp && rm -f pancal_u3_sheet_result.tmp
+
+test-pancal-u3-sheet-ff: IO_PANCAL_40_u3_ff_tb_bin
+	./IO_PANCAL_40_u3_ff_tb_bin | tee pancal_u3_sheet_ff_result.tmp
+	@grep -q "TB_RESULT: PASS" pancal_u3_sheet_ff_result.tmp && rm -f pancal_u3_sheet_ff_result.tmp
+
+IO_PANCAL_40_u3_tb_bin: $(PANCAL_U3_SHEET_SRCS)
+	$(IVERILOG) -g2012 $(PANCAL_U3_SHEET_DEFS) -o $@ $(PANCAL_U3_SHEET_SRCS)
+
+IO_PANCAL_40_u3_ff_tb_bin: $(PANCAL_U3_SHEET_SRCS)
+	$(IVERILOG) -g2012 $(PANCAL_U3_SHEET_DEFS) -DFPGA_FF_MODE -o $@ $(PANCAL_U3_SHEET_SRCS)
+
+# MM58274 clock chip (34A) against its data sheet
+test-mm58274: MM58274_tb_bin
+	./MM58274_tb_bin | tee mm58274_result.tmp
+	@grep -q "TB_RESULT: PASS" mm58274_result.tmp && rm -f mm58274_result.tmp
+
+MM58274_tb_bin: MM58274_tb.v $(CIRCUIT)/MM58274.v
+	$(IVERILOG) -g2012 -o $@ MM58274_tb.v $(CIRCUIT)/MM58274.v
+
+# the same with the two ROM faults switched off, against the fixed C build's vectors
+test-pancal-u3-fixed: PANCAL_68705_U3_fixed_tb_bin
+	./PANCAL_68705_U3_fixed_tb_bin | tee pancal_u3_fixed_result.tmp
+	@grep -q "TB_RESULT: PASS" pancal_u3_fixed_result.tmp && rm -f pancal_u3_fixed_result.tmp
+
+PANCAL_68705_U3_fixed_tb_bin: $(PANCAL_U3_SRCS)
+	$(IVERILOG) -g2012 -DU3_FIXED -DFPGA_FF_MODE -o $@ $(PANCAL_U3_SRCS)
+
 # CPU_MMU_CACHE_25: cache sheet incl. the 26-JUL HIT-gate on CD_15_0_OUT
 # (banner word-2 stale-line fix). Three builds: gated (default), the
 # -DND120_CACHE_DRIVE_UNGATED escape hatch (raw schematic drive), and

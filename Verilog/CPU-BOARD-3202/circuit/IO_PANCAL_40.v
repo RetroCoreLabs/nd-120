@@ -8,6 +8,15 @@
 ** Ronny Hansen                                                          **
 ***************************************************************************/
 
+// Two models of the MC68705 panel processor (35C) can sit on this sheet:
+//  - ND120_PANEL_U3: PANCAL_68705_U3 + MM58274, the whole firmware - clock
+//    commands, the operator panel frame on DISP1-5 / DP~1..5, the load
+//    statistics; checked against the ROM (sim/PANCAL_68705_U3_tb.v).
+//    ND120_PANEL_U3_FIX also switches off the ROM's year-2000 and December
+//    faults (as u3.c's U3_FIX_YEAR_2000 / U3_FIX_DECEMBER).
+//  - ND120_PANEL_CLOCK (below): the clock path only.
+// ND120_PANEL_U3 wins when both are defined.
+//
 // Status (28-AUG-2026): the CLOCK path of the MC68705 + MM58274 is emulated by
 // PANCAL_68705_CLOCK when the build defines ND120_PANEL_CLOCK (opt-in: the
 // Tang Nano 20K is nearly full, so synth builds must ask for it). Without the
@@ -106,8 +115,8 @@ module IO_PANCAL_40 (
   // Ground
   assign s_ground_bus  = 5'b00000;
 
-  // NOT Gate
-  assign s_dp_5_1_n    = ~s_ground_bus;  // Not modelled: the 68705 clocks a 64-word frame out here after every panel command (Code/68705/P3/P3-COMPLETE.MD section 9)
+  // NOT Gate (7406): DP~5..1 = inverted DISP5..1 - driven by the panel processor model with
+  // ND120_PANEL_U3, a constant otherwise (see the branches below)
 
   // Code to make LINTER not complaing about bits _not_ read because we have not yet implemented MC68705 CPU
   (* keep = "true", DONT_TOUCH = "true" *) wire [8:0] unused_cpu_bits = {s_pcr_1_0, s_poni, s_ioni, s_lhit, s_lev0, s_emp_n, s_panos,s_clear_n};
@@ -165,13 +174,13 @@ module IO_PANCAL_40 (
 
 
 
-`ifdef ND120_PANEL_CLOCK
-  // ---------------------------------------------------------------------------
-  // MC68705U3 + MM58274, clock path (TRR PANC PFUNC 4-7 / TRA PANS).
-  // Everything the CPU can observe on this sheet comes out of the emulator:
-  // PB0 WMM~, PB3 RMM~, PB5 STAT4, PB6 READ, PC2:0 STAT2:0 and the PA byte.
-  // PB4 STAT3 and PB7 (PRES) keep their stub values, see the module header.
-  // ---------------------------------------------------------------------------
+`ifdef ND120_PANEL_U3
+  `define ND120_PANEL_TIMING
+`elsif ND120_PANEL_CLOCK
+  `define ND120_PANEL_TIMING
+`endif
+`ifdef ND120_PANEL_TIMING
+  // Panel timing, shared by both panel processor models.
 `ifndef BOARD_CLK_FREQ
   // Same fallback as DECODE_DGA_POW.v: every FPGA build defines the real value.
   `define BOARD_CLK_FREQ 100_000_000
@@ -197,6 +206,100 @@ module IO_PANCAL_40 (
 `endif
   // STAT4 hold / missing-byte limit: about 2 ms of sysclk, never below 4096.
   localparam integer PANEL_HOLD_CYCLES = (`BOARD_CLK_FREQ / 500) < 4096 ? 4096 : (`BOARD_CLK_FREQ / 500);
+`endif
+
+`ifdef ND120_PANEL_U3
+  // ---------------------------------------------------------------------------
+  // MC68705U3 + MM58274, the WHOLE firmware (PANCAL_68705_U3): clock commands,
+  // the operator panel frame on DISP1-5 -> DP~1..5 (A plug C25..C29), the load
+  // statistics from port D, the panel's software calendar. The clock chip 34A
+  // is its own model (MM58274). Chosen over ND120_PANEL_CLOCK when both are set.
+  // ---------------------------------------------------------------------------
+  // Timer prescaler steps: PANOSC / 32 = 1200 a second on the board (38.4 kHz,
+  // Code/68705/U3/U3-COMPLETE.MD section 3), here 1200 per PANEL_TICK_CYCLES,
+  // as a fraction so the average rate is exact for any clock.
+  reg [31:0] r_presc_acc  = 32'd0;
+  reg        r_presc_tick = 1'b0;
+  always @(posedge sysclk) begin
+    if (r_presc_acc + 32'd1200 >= PANEL_TICK_CYCLES) begin
+      r_presc_acc  <= r_presc_acc + 32'd1200 - PANEL_TICK_CYCLES;
+      r_presc_tick <= 1'b1;
+    end else begin
+      r_presc_acc  <= r_presc_acc + 32'd1200;
+      r_presc_tick <= 1'b0;
+    end
+  end
+  // One DISP5 half-clock: 10 us - a setting, the chip's own rate has not been
+  // measured (PANCAL_68705_U3.v header). Year-2000 / December fixes: ND120_PANEL_U3_FIX.
+  localparam integer PANEL_HALF_WORD = (`BOARD_CLK_FREQ / 100_000) < 1 ? 1 : (`BOARD_CLK_FREQ / 100_000);
+`ifdef ND120_PANEL_U3_FIX
+  localparam integer PANEL_U3_FIX = 1;
+`else
+  localparam integer PANEL_U3_FIX = 0;
+`endif
+  wire       s_pa_drive;
+  wire [7:0] s_pa_out;
+  wire [2:0] s_stat_2_0;
+  wire       s_stat_4;
+  wire [4:0] s_disp_5_1;
+  wire [3:0] s_rtc_addr, s_rtc_wdata, s_rtc_rdata;
+  wire       s_rtc_wr, s_rtc_rd;
+  wire [15:0] s_actlv;
+  wire       s_u3_idle;
+  PANCAL_68705_U3 #(
+      .HOLD_CYCLES(PANEL_HOLD_CYCLES),
+      .PIPE_CYCLES(PANEL_HOLD_CYCLES),
+      .HALF_WORD_CYCLES(PANEL_HALF_WORD),
+      .FIX_YEAR_2000(PANEL_U3_FIX),
+      .FIX_DECEMBER(PANEL_U3_FIX)
+  ) CHIP_35C (
+      .sysclk  (sysclk),
+      .CLEAR_n (s_clear_n),
+      .CLK     (CLK),
+      .CLK_EN  (CLK_EN),
+      .EMP_n   (s_emp_n),
+      .PORT_D  ({1'b0, s_lev0, s_lhit, s_ioni, s_poni, s_pcr_1_0}),   // PD6 = ground
+      .PA_IN   (s_pa_7_0),
+      .PRESCALER_TICK(r_presc_tick),
+      .RMM_n   (s_rmm_n),
+      .WMM_n   (s_wmm_n),
+      .READ    (s_read),
+      .STAT4   (s_stat_4),
+      .STAT_2_0(s_stat_2_0),
+      .DISP_5_1(s_disp_5_1),
+      .PA_OUT  (s_pa_out),
+      .PA_DRIVE(s_pa_drive),
+      .RTC_ADDR (s_rtc_addr),
+      .RTC_WDATA(s_rtc_wdata),
+      .RTC_WR   (s_rtc_wr),
+      .RTC_RD   (s_rtc_rd),
+      .RTC_RDATA(s_rtc_rdata),
+      .ACTLV   (s_actlv),
+      .IDLE    (s_u3_idle)
+  );
+  MM58274 #(
+      .TENTH_CYCLES(PANEL_TICK_CYCLES / 10)
+  ) CHIP_34A (
+      .sysclk(sysclk),
+      .ADDR  (s_rtc_addr),
+      .WDATA (s_rtc_wdata),
+      .WR    (s_rtc_wr),
+      .RD    (s_rtc_rd),
+      .RDATA (s_rtc_rdata)
+  );
+  assign PANEL_ACTLV = s_actlv;
+  assign s_pa_bus    = s_pa_drive ? s_pa_out : s_pa_7_0;
+  assign s_dp_5_1_n  = ~s_disp_5_1;                     // 7406
+  assign s_stat_4_0  = {s_stat_4, 1'b0, s_stat_2_0};   // STAT3 (PB4) held low
+  assign s_pres      = 1;  // PB7=0 on MC68705U3, inverted by 74F04 (13G) -> PRES always 1
+  (* keep = "true", DONT_TOUCH = "true" *) wire unused_u3_bits = s_u3_idle;
+`elsif ND120_PANEL_CLOCK
+  // ---------------------------------------------------------------------------
+  // MC68705U3 + MM58274, clock path (TRR PANC PFUNC 4-7 / TRA PANS).
+  // Everything the CPU can observe on this sheet comes out of the emulator:
+  // PB0 WMM~, PB3 RMM~, PB5 STAT4, PB6 READ, PC2:0 STAT2:0 and the PA byte.
+  // PB4 STAT3 and PB7 (PRES) keep their stub values, see the module header.
+  // ---------------------------------------------------------------------------
 
   wire       s_pa_drive;
   wire [7:0] s_pa_out;
@@ -246,6 +349,7 @@ module IO_PANCAL_40 (
 `endif
   assign s_stat_4_0 = {s_stat_4, 1'b0, s_stat_2_0};   // STAT3 (PB4) held low
   assign s_pres     = 1;  // PB7=0 on MC68705U3, inverted by 74F04 (13G) -> PRES always 1
+  assign s_dp_5_1_n = ~s_ground_bus;  // display lines not modelled in this branch
 `else
   // ---------------------------------------------------------------------------
   // STUB (no ND120_PANEL_CLOCK): the 68705 is absent. Constant port values.
@@ -270,6 +374,7 @@ module IO_PANCAL_40 (
   // pb2 = roclk_n (RD~ to the MM58274, via PA7:4 = address, PA3:0 = data)
   // pb1 = wrclk_n (WR~ to the MM58274)
   assign s_wmm_n = 1;  // WMM signal pb0 (not active)
+  assign s_dp_5_1_n = ~s_ground_bus;  // display lines not modelled in the stub
 
   (* keep = "true", DONT_TOUCH = "true" *) wire [1:0] unused_clk_bits = {CLK, CLK_EN};
 `endif

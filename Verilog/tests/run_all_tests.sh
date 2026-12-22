@@ -483,6 +483,17 @@ REGISTRY=(
   # through a real FIFO_8BIT + the DGA VAL/RIWR handshake, latch and FF builds
   "CPU-BOARD-3202/circuit/sim :: test-pancal-clock    :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-pancal-clock-ff :: TB_RESULT: PASS"
+  # PANCAL_68705_U3: the whole panel processor firmware, replayed against
+  # vectors from the ROM emulator and the C version (Code/68705/U3/u3_code/
+  # gen_u3_vectors.py), latch, FF, and with the year-2000/December fixes on
+  "CPU-BOARD-3202/circuit/sim :: test-pancal-u3       :: TB_RESULT: PASS"
+  "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-ff    :: TB_RESULT: PASS"
+  "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-fixed :: TB_RESULT: PASS"
+  # IO_PANCAL_40 + ND120_PANEL_U3: the same model and the MM58274 on the sheet
+  "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet    :: TB_RESULT: PASS"
+  "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet-ff :: TB_RESULT: PASS"
+  # MM58274 clock chip (34A) against its data sheet
+  "CPU-BOARD-3202/circuit/sim :: test-mm58274         :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-mmucache  :: TB_RESULT: PASS"
   # Cache subsystem coherence (CACHE_25+HIT_27+glue, 2 modes): real-tag
   # hit/refill/write paths PLUS the two demonstrated defects (DMA write

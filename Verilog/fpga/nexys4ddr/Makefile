@@ -56,6 +56,11 @@ endif
 ifeq ($(PANELCLOCK),0)
 ARGS   += -NoPanelClock
 endif
+# PANELU3=1: the whole MC68705U3 panel firmware (build.tcl panelu3), OFF by default
+PANELU3 ?= 0
+ifeq ($(PANELU3),1)
+ARGS   += panelu3
+endif
 
 all:
 	@$(call nd120_require,$(ND120_VIVADO_NEEDS),make all)

@@ -14,7 +14,7 @@ One row per RTL module in the three main areas. Coverage is measured, not assume
 
 ## CPU board 3202D
 
-51 modules - **36 DIRECT** (36 linked into `make test`), 11 indirect, **4 with no testbench**.
+53 modules - **38 DIRECT** (38 linked into `make test`), 11 indirect, **4 with no testbench**.
 
 | Module | Coverage | Testbench | in `make test` |
 |---|---|---|---|
@@ -65,10 +65,12 @@ One row per RTL module in the three main areas. Coverage is measured, not assume
 | `CPU-BOARD-3202/circuit/MEM_RAM_49.v` | COMPILED | compiled by a registered target | yes |
 | `CPU-BOARD-3202/circuit/MEM_RAM_49_BLOCKRAM.v` | **DIRECT** | `MEM_RAM_49_BLOCKRAM_tb.v` | yes |
 | `CPU-BOARD-3202/circuit/MEM_RAM_49_SIM.v` | COMPILED | compiled by a registered target | yes |
+| `CPU-BOARD-3202/circuit/MM58274.v` | **DIRECT** | `MM58274_tb.v` | yes |
 | `CPU-BOARD-3202/circuit/ND3202D.v` | COMPILED | compiled by a registered target | yes |
 | `CPU-BOARD-3202/circuit/PAL_44445B_D.v` | **DIRECT** | `PAL_44445B_D_tb.v` | yes |
 | `CPU-BOARD-3202/circuit/PAL_44446B_D.v` | **DIRECT** | `PAL_44446B_D_tb.v` | yes |
 | `CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v` | COMPILED | compiled by a registered target | yes |
+| `CPU-BOARD-3202/circuit/PANCAL_68705_U3.v` | **DIRECT** | `PANCAL_68705_U3_tb.v` | yes |
 
 ## Decoder gate array (DGA)
 
@@ -214,7 +216,7 @@ Modules marked **NONE** have no testbench at all. This is a backlog, not a failu
 
 | Area | Modules | DIRECT | linked | INDIRECT | NONE |
 |---|---|---|---|---|---|
-| CPU board 3202D | 51 | 36 | 36 | 11 | 4 |
+| CPU board 3202D | 53 | 38 | 38 | 11 | 4 |
 | Decoder gate array (DGA) | 11 | 8 | 7 | 3 | 0 |
 | DELILAH CPU gate array (CGA) | 92 | 88 | 88 | 4 | 0 |
 

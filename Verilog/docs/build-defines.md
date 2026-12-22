@@ -89,6 +89,7 @@ Status and open faults: `docs/CACHE-STATUS.md`.
 
 | Define | What it does | Who sets it | Default per target |
 |---|---|---|---|
+| `ND120_PANEL_U3` | The whole MC68705U3 panel firmware on sheet 40 (`IO_PANCAL_40.v` -> `PANCAL_68705_U3.v` + `MM58274.v`): clock commands through a model of the clock chip, the operator panel frame on DP~1..5 (A plug), the load statistics. Wins over `ND120_PANEL_CLOCK` when both are set. `ND120_PANEL_U3_FIX` also switches off the ROM's year-2000 and December faults. Details: `Code/68705/A-PLUG-PANEL-INTERFACE.md` section 3.1 | `PANEL_U3=1` / `PANEL_U3_FIX=1` (both sim Makefiles); Nexys `build.tcl` tclargs `panelu3` / `panelu3fix` (`make PANELU3=1`) | OFF everywhere; `ND120_PANEL_CLOCK` stays the default. Not on the Tang (no room) |
 | `ND120_PANEL_CLOCK` | Emulate the MC68705/MM58274 hardware clock (`IO_PANCAL_40.v` -> `PANCAL_68705_CLOCK.v`) so SINTRAN can set/read the time via `TRR PANC` / `TRA PANS`. Without it the panel is a stub and SINTRAN prints "ND-100 PANEL CLOCK INCORRECT" at every boot. Details: `docs/panel-clock-68705.md` | `PANEL_CLOCK=1` (both sim Makefiles); Nexys `build.tcl:351`; Tang `gowin_build.ps1:228` | Sims: OFF (keeps the golden traces unchanged). Nexys/Tang: ON; disable with `nopanelclock` (Nexys tclarg) / `-NoPanelClock` (Tang) |
 
 ### Clock and console
