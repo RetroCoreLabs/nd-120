@@ -231,7 +231,13 @@ module IO_PANCAL_40 (
   end
   // One DISP5 half-clock: 10 us - a setting, the chip's own rate has not been
   // measured (PANCAL_68705_U3.v header). Year-2000 / December fixes: ND120_PANEL_U3_FIX.
-  localparam integer PANEL_HALF_WORD = (`BOARD_CLK_FREQ / 100_000) < 1 ? 1 : (`BOARD_CLK_FREQ / 100_000);
+  // Both are in PANEL time (PANEL_TICK_CYCLES a second), like the timer and the clock chip:
+  // in the Verilator sims panel time runs faster than the board clock, and a command that took
+  // board-clock time there would last ~100 panel ticks, so the panel would never get back to its
+  // idle loop. On the boards PANEL_TICK_CYCLES = BOARD_CLK_FREQ and nothing changes.
+  localparam integer PANEL_HALF_WORD = (PANEL_TICK_CYCLES / 100_000) < 1 ? 1 : (PANEL_TICK_CYCLES / 100_000);
+  // Display pipeline before STAT4 drops: 2 ms of panel time (a setting, not measured), at least 64.
+  localparam integer PANEL_PIPE = (PANEL_TICK_CYCLES / 500) < 64 ? 64 : (PANEL_TICK_CYCLES / 500);
 `ifdef ND120_PANEL_U3_FIX
   localparam integer PANEL_U3_FIX = 1;
 `else
@@ -260,7 +266,7 @@ module IO_PANCAL_40 (
   wire       s_u3_idle;
   PANCAL_68705_U3 #(
       .HOLD_CYCLES(PANEL_HOLD_CYCLES),
-      .PIPE_CYCLES(PANEL_HOLD_CYCLES),
+      .PIPE_CYCLES(PANEL_PIPE),
       .HALF_WORD_CYCLES(PANEL_HALF_WORD),
       .FIX_YEAR_2000(PANEL_U3_FIX),
       .FIX_DECEMBER(PANEL_U3_FIX),
