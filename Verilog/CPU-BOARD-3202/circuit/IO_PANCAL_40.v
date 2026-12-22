@@ -39,7 +39,7 @@ module IO_PANCAL_40 (
     output [15:0] IDB_15_0_OUT,
 
     // Output signals
-    output [4:0] DP_5_1_n,  //! Output signal to "A PLUG", signal DP~5_1 "Display signals" (C25,C26, C27, C28, C29) (to ND3202D.DP_5_1_n)
+    output [4:0] DP_5_1_n,  //! Output signal to "A PLUG", signal DP~5_1 "Display signals" (C25..C29): the operator panel frame, DP~5 clock, DP~4/3/2 channels 1/2/3, DP~1 unused (Code/68705/A-PLUG-PANEL-INTERFACE.md) (to ND3202D.DP_5_1_n)
     output       RMM_n,
     output [1:0] STAT_4_3,
     output [15:0] PANEL_ACTLV  //! the microcode's ACTIVE LEVEL word (0 without ND120_PANEL_CLOCK)
@@ -107,7 +107,7 @@ module IO_PANCAL_40 (
   assign s_ground_bus  = 5'b00000;
 
   // NOT Gate
-  assign s_dp_5_1_n    = ~s_ground_bus;  // Signals coming from 68705 - add in logic later
+  assign s_dp_5_1_n    = ~s_ground_bus;  // Not modelled: the 68705 clocks a 64-word frame out here after every panel command (Code/68705/P3/P3-COMPLETE.MD section 9)
 
   // Code to make LINTER not complaing about bits _not_ read because we have not yet implemented MC68705 CPU
   (* keep = "true", DONT_TOUCH = "true" *) wire [8:0] unused_cpu_bits = {s_pcr_1_0, s_poni, s_ioni, s_lhit, s_lev0, s_emp_n, s_panos,s_clear_n};
@@ -279,11 +279,11 @@ module IO_PANCAL_40 (
   // PC0 = STAT0
   // PC1 = STAT1
   // PC2 = STAT2
-  // PC3 = DISP1 (to DISPLAY?) goes negated to bus DP_5_1_n)
-  // PC4 = DISP2 (to DISPLAY?) goes negated to bus DP_5_1_n)
-  // PC5 = DISP3 (to DISPLAY?) goes negated to bus DP_5_1_n)
-  // PC6 = DISP4 (to DISPLAY?) goes negated to bus DP_5_1_n)
-  // PC7 = DISP5 (to DISPLAY?) goes negated to bus DP_5_1_n)
+  // PC3 = DISP1 -> DP~1 (A PLUG C25), 0 in every frame
+  // PC4 = DISP2 -> DP~2 (A PLUG C26), operator panel frame channel 3
+  // PC5 = DISP3 -> DP~3 (A PLUG C27), operator panel frame channel 2
+  // PC6 = DISP4 -> DP~4 (A PLUG C28), operator panel frame channel 1
+  // PC7 = DISP5 -> DP~5 (A PLUG C29), operator panel frame clock (64 rising edges per frame)
 
   // *** PORT D *** (input)
   // PD0 = PCR0

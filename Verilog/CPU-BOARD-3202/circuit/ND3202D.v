@@ -31,11 +31,11 @@ module ND3202D (
     ***************************************************/
 
     /* FROM C-PLUG */
-    input LOAD_n,      //! Input signal from "C PLUG", signal B12 - LOAD_n
+    input LOAD_n,      //! Input signal from "C PLUG", signal B12 - LOAD_n (also A PLUG C15, the panel LOAD key, 3202D sheet 2)
     input BREQ_n,      //! Input signal from "C PLUG", signal C12 - BREQ_n (DMA BUS Request)
     // C-PLUG B13 - /RESTART: pulled high on the panel side, NOT CONNECTED to any logic on this board
     input CONTINUE_n,  //! Input signal from "C PLUG", signal B15 - CONTINUE_n
-    input STOP_n,      //! Input signal from "C PLUG", signal B16 - STOP_n
+    input STOP_n,      //! Input signal from "C PLUG", signal B16 - STOP_n (also A PLUG C17, the panel STOP key, sheet 2)
 
     input BINT10_n,  //! Input signal from "C PLUG", signal A15 - BINT10_n
     input BINT11_n,  //! Input signal from "C PLUG", signal C15 - BINT11_n
@@ -71,7 +71,7 @@ module ND3202D (
 
 
     /* TO C-PLUG */
-    output RUN_n,       //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running)
+    output RUN_n,       //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running) (also A PLUG C18, sheet 2)
     output BREF_n,      //! Output-signal to "C PLUG", signal A12 BREF~
     output BERROR_n,    //! Output-signal to "C PLIG", signal B21 BERROR~ - driven value (74F241 3A 2Y3), see BERROR_OE
     output BERROR_OE,   //! BERROR~ output enable (TOUT); 0 = let go to the backplane terminator
@@ -117,9 +117,9 @@ module ND3202D (
     input OSCCL_n,       // Input signal from "A PLUG", signal B3 - OSCCL_n                => (TO IO OSCCL_n)
     input [1:0] OC_1_0,  // Input signal from "A PLUG", signal C6 (OC0) and A6 (OC1)       => (TO IO OC_1_0)
     input XTR,  // Input signal from "A PLUG", signal B4/C23 - XTR                => (TO IO XTR)
-    input LOCK_n,  // Input signal from "A PLUG", signal B12 - LOCK_n
+    input LOCK_n,  // Input signal from "A PLUG", signal C20 - LOCK_n (sheet 2, RN1 pull-up)
     input CONSOLE_n,  // Input signal from "A PLUG", signal C21/C30 - CONSOLE_n
-    input SWMCL_n,       // Input signal from "A PLUG", signal C16 - SWMCL_n (Switch SW3 on the PCB 3202D might lock this to GND?)
+    input SWMCL_n,       // Input signal from "A PLUG", signal C16 - SWMCL_n (sheet 2: RN1 pull-up; the on-board switch SW3 pulls the same net to ground)
     input EAUTO_n,  // Input signal from "A PLUG", signal C19 - EAUTO_n
     input RXD,  // Input signal from "A PLUG", signal C8 - RXD (to the UART RXD)
 

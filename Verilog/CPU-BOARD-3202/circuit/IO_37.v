@@ -32,13 +32,13 @@ module IO_37(
    input       EORF_n,      //! Enable output register file (same net as CPU_15.EORF_n)
    input       HIT,         //! Cache hit (from CPU_15.HIT)
    input       ICONTIN_n,   //! Input signal from "C PLUG", signal B15 - CONTINUE_n (from ND3202D.CONTINUE_n)
-   input       ILOAD_n,     //! Input signal from "C PLUG", signal B12 - LOAD_n (from ND3202D.LOAD_n)
+   input       ILOAD_n,     //! Input signal from "C PLUG", signal B12 - LOAD_n, also A PLUG C15 (sheet 2) (from ND3202D.LOAD_n)
    input [7:0] INR_7_0,     //! INR 7:0 (from ND3202D.INR_7_0)
    input       IONI,        //! Interrupt System ON (from CPU_15.IONI)
-   input       ISTOP_n,     //! Input signal from "C PLUG", signal B16 - STOP_n (from ND3202D.STOP_n)
+   input       ISTOP_n,     //! Input signal from "C PLUG", signal B16 - STOP_n, also A PLUG C17 (sheet 2) (from ND3202D.STOP_n)
    input       LCS_n,       //! Load control store (same net as CPU_15.LCS_n)
    input       LEV0,        //! Level 0 active (from CPU_15.LEV0)
-   input       LOCK_n,      //! Input signal from "A PLUG", signal B12 - LOCK_n (from ND3202D.LOCK_n)
+   input       LOCK_n,      //! Input signal from "A PLUG", signal C20 - LOCK_n (from ND3202D.LOCK_n)
    input       LSHADOW,     //! Latch Shadow signal (from CPU_15.LSHADOW)
    input [1:0] OC_1_0,      //! Input signal from "A PLUG", signal C6 (OC0) and A6 (OC1)       => (TO IO OC_1_0) (from ND3202D.OC_1_0)
    input       OPCLCS,      //! COMMAND 36.2 LCS - Load control store from PROM and perform a Master Clear (from CPU_15.OPCLCS)
@@ -49,7 +49,7 @@ module IO_37(
    input       REF_n,
    input       RXD,         //! Input signal from "A PLUG", signal C8 - RXD (to the UART RXD) (from ND3202D.RXD)
    input       SEL5MS_n,    //! SEL5MS if active will trigger RTC after 5 ms, not 20ms) (from ND3202D.SEL5MS_n)
-   input       SWMCL_n,     //! tied to 1 (in ND3202D)
+   input       SWMCL_n,     //! A PLUG C16 SWMCL~ with RN1 pull-up and on-board switch SW3 (sheet 2); tied to 1 in ND120_CORE.v
    input       UCLK,        //! Microcode clock (same net as CPU_15.UCLK)
    input       XTAL1,       //! XTAL1 = 39.3216MHZ (from ND3202D.CLOCK_1)
    input       XTAL2,       //! CPU + bus + device domain (ND3202D sysclk/CLOCK_1/CLOCK_2) (from ND120_CORE.clk_cpu)
@@ -98,7 +98,7 @@ module IO_37(
    output       SLOW_n,
    output       SSEMA_n,
    output       STOC_n,     //! Store overflow check (to CPU_15.STOC_n)
-   output       STP,        //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running) (to ND3202D.RUN_n)
+   output       STP,        //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running), also A PLUG C18 (sheet 2) (to ND3202D.RUN_n)
    output       TOUT,
    output       TXD,        //! Output signal to "A PLUG", signal A10 (D2N) and C7 (TXD) (from the UART TXD) (to ND3202D.TXD)
    output       WCHIM_n,    //! Write cache hit memory (to CPU_15.WCHIM_n)

@@ -25,8 +25,8 @@ module IO_DCD_38 (
     input       HIT,  //! Cache hit (from CPU_15.HIT)
     input       ICONTIN_n,  //! Input signal from "C PLUG", signal B15 - CONTINUE_n (from ND3202D.CONTINUE_n)
 
-    input       ILOAD_n,  //! Input signal from "C PLUG", signal B12 - LOAD_n (from ND3202D.LOAD_n)
-    input       ISTOP_n,  //! Input signal from "C PLUG", signal B16 - STOP_n (from ND3202D.STOP_n)
+    input       ILOAD_n,  //! Input signal from "C PLUG", signal B12 - LOAD_n, also A PLUG C15 (sheet 2) (from ND3202D.LOAD_n)
+    input       ISTOP_n,  //! Input signal from "C PLUG", signal B16 - STOP_n, also A PLUG C17 (sheet 2) (from ND3202D.STOP_n)
     input       LCS_n,  //! Load control store (same net as CPU_15.LCS_n)
     input       LSHADOW,  //! Latch Shadow signal (from CPU_15.LSHADOW)
     input [1:0] OC_1_0,  //! Input signal from "A PLUG", signal C6 (OC0) and A6 (OC1)       => (TO IO OC_1_0) (from ND3202D.OC_1_0)
@@ -38,7 +38,7 @@ module IO_DCD_38 (
     input       RMM_n,
     input       SEL5MS_n,  //! SEL5MS if active will trigger RTC after 5 ms, not 20ms) (from ND3202D.SEL5MS_n)
     input [1:0] STAT_4_3,  //! Status bits 4 and 3 from PANEL/CALENDAR CPU 68705
-    input       SWMCL_n,  //! tied to 1 (in IO_37)
+    input       SWMCL_n,  //! A PLUG C16 SWMCL~ with RN1 pull-up and on-board switch SW3 (sheet 2); tied to 1 in ND120_CORE.v
     input       UCLK,  //! Microcode clock (same net as CPU_15.UCLK)
     input       XTAL1,  //! XTAL1 = 39.3216MHZ (from ND3202D.CLOCK_1)
     input       XTAL2,  //! CPU + bus + device domain (ND3202D sysclk/CLOCK_1/CLOCK_2) (from ND120_CORE.clk_cpu)
@@ -87,7 +87,7 @@ module IO_DCD_38 (
     output SLOW_n,
     output SSEMA_n,
     output STOC_n,   //! Store overflow check (to CPU_15.STOC_n)
-    output STP,      //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running) (to ND3202D.RUN_n)
+    output STP,      //! Output-signal to "C PLUG", signal B14 RUN~ (driven by Stop flip-flop: low while CPU is running), also A PLUG C18 (sheet 2) (to ND3202D.RUN_n)
     output TOUT,
     output TRAALD_n,
     output VAL,

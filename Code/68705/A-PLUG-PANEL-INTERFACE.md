@@ -139,8 +139,9 @@ Two MC68705s share the panel work: the MC68705U3 on the CPU board (sheet 40, ROM
 
 The flow:
 
-1. Every 20 ms the microcode sends commands to the U3 (TRR PANC into the DGA FIFO); programs may send
-   more, such as display text.
+1. The U3 asks for work by pulsing STAT3 (panel request, PRQ); the microcode's operator-communication
+   code (MOPC) answers by sending panel commands into the DGA FIFO (section 2). Programs may send more with
+   TRR PANC, such as display text.
 2. The U3 updates its RAM, builds a 32-byte picture of 7-segment patterns and clocks it out as 64 words on
    DP~5 (clock) and DP~4/3/2 (channels 1/2/3), section 1.1.
 3. The lines reach the panel board on the A plug. GUESS, NOT VALIDATED: the CY7C401 FIFO on PCB 1834
@@ -218,7 +219,13 @@ not on either page.
 - TELEFIX Reference Manual, ND-30.040.2 EN (Oct. 1985):
   <http://norsk-data.com/library/libhw/ND-30040-2-EN.pdf>; also ND-830040.2 EN,
   <http://norsk-data.com/library/libhw/ND-830040-2-EN.pdf>. Both are in the local mirror of the Norsk Data
-  library. Not read for this document.
+  library. Read (OCR text) for this document. What it gives: section 3.3.1 "Remote site installation"
+  puts the ND 103750 Telefix Adaptor between the CPU's terminal no. 1 (J1), the modem (J2) and the console
+  terminal (J3), and points to the Service Handbook volume II page II-1-S1-1 for the adaptor; Telefix
+  should use terminal line 1 (the console) so that OPCOM and PLACE-BINARY work; the program watches the
+  modem's carrier and DTR. It says nothing about the operator panel, the LOCAL/REMOTE and LISTEN keys, or
+  the CPU board's 20 mA loop (current loop is only mentioned as a wrong setting for the Telefix centre's
+  own line, which must be V24).
 - SINTRAN III System Supervisor, ND-30.003.7 EN, section 2.1.2 and appendix K (Telefix switch settings):
   in the NDInsight repository,
   <https://github.com/RetroCoreLabs/NDInsight/blob/main/Operations/SINTRAN/ND-30.003.007%20EN%20SINTRAN%20III%20System%20Supervisor.md>.
@@ -251,10 +258,37 @@ crystal." On the ND-120 board the timebase is the 39.3216 MHz crystal; the DGA c
 real-time clock (`Verilog/docs/nd120-facts.md`, "Interrupt sources (RTC and MOR)"). No A-plug pin takes
 part.
 
-**The microprogram talks to the panel processor on that tick.** Same manual, 6.5.5: "The microprogram sends
-commands and data to the panel processor every 20 ms during normal operation of the CPU. The FIFO buffer
-absorbs the commands." On the ND-120 that is the 20 ms handler `MS20` in the microcode, which reads PANS
-(`IDBS,MIPANS`) and tests bit 15 (`COND,F15`) (`Verilog/docs/panel-clock-68705.md`).
+**What the 20 ms handler does - read from the microcode listing** (`Code/Microcode/ND-120-DELILAH-L.LISTING.txt`,
+`MS20` at 2333-2337 octal, "ENTERED FROM INTERRUPT VECTOR EVERY 20 MS"):
+
+```
+2333  MS20:  B,10 ... COMM,CLRTC                     clear the real-time clock (next tick in 20 ms)
+2334         AB,STATUS ... JMP PUSH WSIOC            set the IOC status bit
+2335         IDBS,MIPANS  ALUF,PASSD                 read PANS
+             COND,F15     T,NEXT / F,JMP -> MOPC     bit 15 = 1: go on at 2336; bit 15 = 0: jump to MOPC
+2336-2337    COMM,CONTINUE ...                       "MOPC SHOULD BE DRIVEN BY PANEL REQUEST FROM MEMORY
+                                                      MANAGEMENT MODULE"
+2340  PRQ:   IDBS,MIPANS                             "PANEL REQUEST, ENTERED FROM INTERRUPT VECTOR"
+2341  MOPC:                                          "MAIN ENTRY POINT OF MOPC"
+```
+
+(The reading of the condition fields - T = condition true, F = condition false - is the listing's usual
+pattern, for example `COND,IRQ ... F,JMP` at 000035; it was not checked against the sequencer RTL here.)
+
+So:
+
+- **Panel processor present (PANS bit 15 = 1, always on the ND-120):** the 20 ms tick does NOT run MOPC,
+  the microprogram's operator-communication code. MOPC is entered from PRQ, the panel request interrupt.
+  The U3 makes that request itself: in its idle loop it pulses STAT3 (PB4) once every 255 polls of EMP~,
+  and the DGA turns the edge into PRQ (`U3/U3-COMPLETE.MD` section 2, PB4). MOPC then sends the panel
+  commands through `DSPLY` (2502), for example the active levels at `VC417` (2540, "ACTIVITY EXAMINE
+  (ACTIVE LEVELS)"). So on the ND-120 the U3 sets the pace of the panel traffic, not the 20 ms clock.
+- **No panel processor (PANS bit 15 = 0):** the 20 ms tick jumps to MOPC itself, so the operator
+  communication still runs, once every 20 ms.
+
+The ND-110 Functional Description (6.5.5) says "The microprogram sends commands and data to the panel
+processor every 20 ms during normal operation of the CPU." The ND-120 listing shows the requests come from
+the panel processor; how often the U3's idle loop gets round to 255 polls has not been measured.
 
 **PANS bit 15 says "panel installed", and on the ND-120 it is fixed at 1.** Manual: "Panel is installed.
 This bit will be zero on machines that do not have the panel option." On the 3202D board (sheet 40) the bit
@@ -269,15 +303,12 @@ the bus LOAD~ has one (RN3). The DP~ outputs just drive their pull-ups. RUN~ dri
 ### Answer, as far as the sources go
 
 - The CPU does not need the external panel: the 20 ms tick comes from the board's own crystal through the
-  DGA, the panel processor that the microcode talks to every 20 ms sits on the CPU board, and every A-plug
-  input reads "not pressed" when nothing is connected.
+  DGA, the panel processor that asks for and gets the panel traffic (PRQ, MOPC) sits on the CPU board, and
+  every A-plug input reads "not pressed" when nothing is connected.
 - Without a panel the U3 still gets its commands, still answers through PANS, and still clocks frames out on
   DP~1..5; they simply go nowhere.
 - The machine can then only be started, stopped and loaded through the bus lines (LOAD~, STOP~ on the C
   plug), the board's master-clear switch SW3, the console (OPCOM), or power-on.
-
-GUESS, NOT VALIDATED: what `MS20` does when PANS bit 15 is 0 (on a machine with no panel processor at all)
-is a skip of the panel traffic. The microcode path after `COND,F15` was not read here.
 
 ### Do the panel commands also go out on the A plug? Who answers?
 
@@ -310,13 +341,16 @@ ND-110 board schematic was read.
 
 ---
 
-## 3. Known differences in the Verilog
+## 3. The Verilog against the sheets
 
-Found while reading the sheets; not changed here.
+The port comments in `ND3202D.v`, `IO_37.v`, `IO_DCD_38.v` and `IO_PANCAL_40.v` now give the A-plug pins
+of sheet 2 (LOCK~ C20; LOAD~, STOP~, RUN~ also on A C15 / C17 / C18; SWMCL~ C16 with RN1 and SW3; DP~1..5
+and what each carries). The generated module pages (`<folder>/doc/*.md`) take the `//!` port comments and
+have not been made again.
+
+What the model still does differently:
 
 | Verilog | Sheet | Difference |
 |---|---|---|
-| `ND3202D.v`, `IO_37.v`: LOCK_n "A PLUG ... B12" | sheet 2: LOCK~ on A C20 | pin number in the comment |
-| `IO_DCD_38.v`, `IO_37.v`: SWMCL_n "tied to 1" | sheet 2: SWMCL~ comes from A C16 with RN1 and SW3 | the panel master-clear key is not modelled |
-| `IO_DCD_38.v`, `IO_37.v`: LOAD_n / STOP_n / RUN "C PLUG B12 / B16 / B14" | sheets 2 and 4: also on A C15 / C17 / C18 | the comments name only the bus pins |
-| `IO_PANCAL_40.v`: DP_5_1_n = constant | sheet 40 + this document | the frame on DP~1..5 is not modelled |
+| `ND120_CORE.v`: SWMCL_n, LOCK_n, LOAD_n, STOP_n tied to 1 | sheet 2: inputs from the panel | no panel keys or key switch reach the model |
+| `IO_PANCAL_40.v`: DP_5_1_n = constant | sheet 40 + section 1.1 | the frame on DP~1..5 is not modelled |
