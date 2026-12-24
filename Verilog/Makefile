@@ -593,7 +593,10 @@ test-dma-rtl:
 	@echo "==== system gate: DMA master vs the real arbiter + RAM ===="
 	$(MAKE) -C runSim clean >/dev/null
 	$(MAKE) -C runSim compile USE_LATCHES=0 VERILOG_TAPE=1 EXTRA_CFLAGS="-DSCRIPT_INPUT" >/dev/null
-	cd runSim && ND120_DMA_TEST=010000:32 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_dma_rtl.log 2>&1
+	# The runner does not stop after the DMA verdict and its output only
+	# reaches the log when it exits, so give it a step limit: 50 M cycles
+	# after boot (the DMA test starts 3 M cycles after boot).
+	cd runSim && ND120_SCRIPT_BUDGET=50000000 ND120_DMA_TEST=010000:32 ./obj_dir/VND120_TOP </dev/null > /tmp/nd120_dma_rtl.log 2>&1
 	grep -a "dmatest" /tmp/nd120_dma_rtl.log
 	grep -qa "\[dmatest\] RESULT: PASS" /tmp/nd120_dma_rtl.log
 	@echo ""
