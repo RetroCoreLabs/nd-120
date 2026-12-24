@@ -2650,8 +2650,19 @@ int main(int argc, char **argv)
 				n = 1;
 				// '&' hands the console to the booted program: hold the
 				// rest of the script until it has printed a line and gone
-				// quiet (a human waits for the greeting before typing)
-				g_lf_at_mark = (ch == '&' || ch == '$') ? g_rx_lf_total : -1;
+				// quiet (a human waits for the greeting before typing).
+				// '!' (OPCOM: start at an address): wait until the console
+				// output has been quiet for g_amp_settle, but do NOT ask for
+				// a new line - a '!' typed into a running program (the "20!"
+				// of SCRIPT_CMD_GOLDEN goes to INSTRUCTION-B) only echoes.
+				// Without it a key typed while the started program still
+				// prints its banner is lost or read at a moment that depends
+				// on how fast the machine is (measured: with the panel
+				// processor's STAT3 idle pulse on, the last Enter came
+				// before INSTRUCTION-B's '>' and was lost).
+				g_lf_at_mark = (ch == '&' || ch == '$') ? g_rx_lf_total
+				             : (ch == '!') ? g_rx_lf_total - 1   // line test passes at once
+				             : -1;
 				if (getenv("ND120_SCRIPT_DEBUG"))
 					printf("[script] sent %02x '%c' at cnt %d\r\n",
 					       ch, (ch >= ' ' ? ch : '.'), cnt);

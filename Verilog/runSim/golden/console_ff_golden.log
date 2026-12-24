@@ -52,5 +52,9 @@ The command HELP gives you a list of the commands.
 >
 Ambiguous command !
 
+>20!
+
+No such command !
+
 >
 [instrumented] cycle budget reached, stopping
