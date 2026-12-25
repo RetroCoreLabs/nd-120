@@ -132,7 +132,7 @@ there, STAT3 is held low unless `ND120_PANEL_U3_STAT3` is also set. See `Code/68
   (`fpga/tang-nano-20k/ANALYSIS-cga-intr-masked-grant-root-cause.md` 3f) found
   that manufactured PRQ pulses trip the CGA_INTR/INTRQN lag bug. That analysis
   states the real chip "keeps PB4 low in the idle loop"; the ROM bytes say
-  otherwise. Whether to add the idle pulse is a separate decision.
+  otherwise. The idle pulse exists only in the full firmware model, behind `ND120_PANEL_U3_STAT3` (off by default).
 
 ## Two DGA bugs that hid every panel command (measured)
 
