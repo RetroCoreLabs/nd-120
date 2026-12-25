@@ -20,6 +20,8 @@
 #   make test-tdv-spec-host  every host-sequence case of the shared spec through the
 #                            TDV controller: cells, cursor, replies - see BUGS.md
 #   make test-tx-merge       the keyboard and the terminal's replies on one transmit line
+#   make test-tdv-measured-host  the cases measured on the 9 S firmware for BUGS.md T1.13,
+#                            through the same bench (tdv_measured/)
 #   make tdv-spec-vectors    write tdv_spec/*.vec again from the spec JSON
 #                            (TDV_SPEC=<spec folder>, default ~/repos/RetroTermWeb/spec/tdv2200)
 #   make lint       Verilator lint over the whole terminal core
@@ -40,9 +42,9 @@ RTL       = ../rtl
 # elsewhere in this repo; -Wall to catch width mistakes early.
 IVFLAGS = -g2012 -Wall -I$(RTL)
 
-.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tx-merge tdv-spec-vectors lint clean
+.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tdv-measured-host test-tx-merge tdv-spec-vectors tdv-measured-vectors lint clean
 
-all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tx-merge
+all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tdv-measured-host test-tx-merge
 	@echo "terminal core: all testbenches passed"
 
 test-vga-timing: vga_timing_tb.vvp
@@ -168,6 +170,18 @@ test-tdv-spec-host: tdv_spec_host_tb.vvp tdv_spec/tdv_spec_host.vec
 
 tdv_spec_host_tb.vvp: tdv_spec_host_tb.v $(RTL)/terminal_ctrl_tdv.v $(RTL)/char_ram.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
+# The cases measured on the 9 S firmware for BUGS.md T1.13 (set-up switches
+# changed by CSI h / l, Underline mode, CSI n U, double-width lines, the
+# privacy message). tdv_measured/measured.json is the raw output of that
+# measurement; tdv_measured_vectors.py turns it into the .vec file, and the
+# spec's own bench runs it.
+tdv-measured-vectors:
+	python3 tdv_measured_vectors.py tdv_measured
+
+test-tdv-measured-host: tdv_spec_host_tb.vvp tdv_measured/tdv_measured_host.vec
+	@$(VVP) $< +VEC=tdv_measured/tdv_measured_host.vec | tee tdv_measured_host_tb.log
+	@grep -q "TB_RESULT: PASS" tdv_measured_host_tb.log || { echo "tdv_measured_host FAILED"; exit 1; }
 
 test-terminal-ctrl-tdv: terminal_ctrl_tdv_tb.vvp
 	@$(VVP) $< | tee terminal_ctrl_tdv_tb.log

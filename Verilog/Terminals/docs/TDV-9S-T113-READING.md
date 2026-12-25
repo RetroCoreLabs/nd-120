@@ -1,0 +1,198 @@
+# TDV 2200/9 S firmware: the routines behind BUGS.md T1.13
+
+What was read in the 9 S program ROMs (U93 965090-24 at 0000-3FFF, U32
+965094-24 at 8000-9FFF) for the points BUGS.md T1.13 lists. Every line here
+was read from the bytes (disassembled with z80dasm from the exact address;
+the 8085 code reads as Z80). Where a line says MEASURED it was also run on
+the real firmware in RetroCore; the raw output is `sim/tdv_measured/measured.txt`.
+Addresses and bytes are hexadecimal, as in the ROM listing.
+
+## Firmware calls used below
+
+| Call | Goes to | What it does (as used here) |
+|---|---|---|
+| 0094 | 124B | set the cursor to row H, column L (both from 1) |
+| 0097 | 124F | read the cursor into H (row), L (column) |
+| 00A0 | 13B7 | read the attribute of the cursor cell |
+| 00A3 | 1383 | set the attribute for the characters that follow |
+| 00A6 | 139D | read back that attribute |
+| 009D | 13D4 | set the attribute for one write |
+| 00A9 | 148E | write a character at the cursor |
+| 21F1 | - | wait for the next host byte |
+
+## RAM
+
+| Address | Use |
+|---|---|
+| 5810, 5811, 5812 | the attribute walk's start: column, row, attribute (9594 sets 01, 01, 00) |
+| 581B | line width of the cursor line: 48 = normal, 41 = double width |
+| 581D | Underline mode: the attribute SO gives (from 5F2C, see 25DB) |
+| 5821 | the national set in use (column of the table at U93 2A2C) |
+| 5823 | Underline mode: the attribute in force (SO sets it, SI clears it) |
+| 5F22 | Extended Control: 0 Off, 1 On |
+| 5F24 | Graphic Rendition: 0 Attr., 1 Underline, 2 SGR |
+| 5F36 | Nationality as set up |
+
+## The set-up switches: CSI n h / CSI n l (U93 3AC3 / 3B30, table U32 91BA)
+
+`CSI n h` enters at 3AC3 with C = 0, `CSI n l` at 3B30 with C = 1. For each
+parameter (39F7) the table at 91BA is searched; a number that is not in it is
+skipped. Each entry is three bytes: the number, the offset of the set-up byte
+in 5F00, and how many choices it has. With `h` the byte goes up by one unless
+it is already at its last choice (3AF3-3AF9); with `l` it is set to 0 (3B35).
+
+| CSI | Byte | Choices | Set-up line |
+|---|---|---|---|
+| 7 | 5F2E | 2 | Vertical Editing |
+| 31 | 5F1F | 2 | Begin of Line Wrap |
+| 32 | 5F21 | 2 | Carriage Return |
+| 36 | 5F23 | 2 | End of Line Wrap |
+| 40 | 5F2D | 5 | Printer code format |
+| 42 | 5F0B | 12 | Printer speed |
+| 43 | 5F09 | 2 | Printer handshake |
+| 47 | 5F29 | 2 | Roll / Page |
+| 53 | 5F14 | 2 | Key click |
+| 54 | 5F25 | 2 | Margin bell |
+| 55 | 5F15 | 2 | Auto repeat |
+| 56 | 5F2C | 14 | Underline representation |
+| 60 | 5F2A | 2 | Roll type |
+| 61 | 5F20 | 3 | Clear lamps |
+| 62 | 5F24 | 3 | Graphic Rendition |
+| 66 | 5F22 | 2 | Extended Control |
+| 67 | 5F30 | 3 | Communication handshake |
+| 68 | 5F0C | 2 | Cursor type |
+| 69 | 5F28 | 3 | Printer mode |
+| 72 | 5F2F | 4 | Printer form-feed |
+| 79 | 5F32 | 4 | Transmission delay |
+| 80 | 5F34 | 2 | Numeric pad |
+| 86 | 5F1B | 2 | Display type |
+
+(The set-up line names are from the RetroTerm firmware findings; the numbers,
+bytes and choice counts are the ROM table.)
+
+After the last parameter (3AFD): 9E16 works out the printer format bytes
+5F0A / 5F08 from 5F2D; if Extended Control is now Off and Graphic Rendition
+is SGR, Graphic Rendition becomes Attr. (3B03-3B13); and only if Graphic
+Rendition is not what it was before the command (5946), the screen is
+cleared (0109), 581B is set to 48 (23F1) and the attribute walk is reset
+(9594).
+
+## CSI n U, the national set (U93 34F0)
+
+One parameter (39EF). 20 copies the set-up Nationality 5F36 into 5821. A
+value of 17 or more is ignored. Any other value n stores n - 1 in 5821 -
+so `CSI 0 U` stores FF (34FD has no check for 0).
+
+## Underline mode (Graphic Rendition = 1)
+
+- SO (25B4): 25DB turns the Underline representation 5F2C into an attribute:
+  0 gives 04, 1-4 give 00-03, 5-13 give 05-0D, 14 or more gives nothing (SO
+  is ignored). That attribute becomes the one in force (00A3) and is kept in
+  581D and 5823.
+- SI (265D): the attribute in force becomes 00, 5823 = 00. 581D is kept.
+- A byte of 80 or more (2343): the 7-bit value below 20 is handled as that
+  C0 byte; 7F is dropped; 20-7E is written with the attribute in 581D for
+  that one write (009D), whatever SO / SI state the line is in.
+- With SGR (2367): 7F is dropped, any other value is handled as its 7-bit
+  byte. With Attr. (235A): the value is an attribute mark (25F2).
+
+## The line-width check (U32 959F)
+
+Acts only with Graphic Rendition SGR. It reads the cursor and the attribute
+of the cursor cell (bits 5-0).
+
+- The cell holds 0E (a double-width line):
+  - 581B was 48: the attribute in force becomes 0E; the column c becomes
+    2c - 1, at most 4F (column 1 stays 1); 581B = 41.
+  - 581B was 41 already: a column of 50 becomes 4F.
+- The cell does not hold 0E: the attribute in force is put back (by 581C);
+  if 581B was 41 the column c becomes (c + 1) / 2, and 581B = 48.
+
+Callers: the cursor move 2442 (246F); 2523, 253D (BS); 2588, 2597 (LF, VT);
+26A4 (ETB); 26CC; 26F1, 26F7 (cursor up, home); 3874, 3883 and 39C4 (CSI
+editing); U32 94FE and 9583 (after a character at the line end).
+
+## The cursor move (U93 2442)
+
+Row 1-25 and column 1-80, else nothing. The cursor is set. If 581B is 41
+(the line the cursor LEFT was double width), the column c becomes
+2 * min(c, 40) - 1. Then 959F runs on the new cell.
+
+## HT on a double-width line (U93 2556)
+
+With 581B = 41: the column c becomes c / 2 + 1, the normal tab (9ECD) runs
+from there, and the column it reaches, t, becomes 2 * min(t, 40) - 1.
+
+## ESC # (U93 279A)
+
+Only with Graphic Rendition SGR; the next byte is read at once.
+
+- `5` (27AF): nothing when 581B is 48. Else the characters in cells 1, 3,
+  5 ... 79 are moved to cells 1 ... 40 with their U63 block bits, cells
+  41-80 are cleared, and 95C3 halves the cursor column and sets 581B = 48.
+- `6` (27FE): nothing when 581B is 41. Else, from cell 40 down to 1, each
+  character moves to cell 2n - 1 with a space in the cell after it; the row
+  gets attribute 0E (014E); 95DB doubles the cursor column and sets 581B = 41.
+- Any other byte: nothing.
+
+## The privacy message (U93 2746, loop 28F5)
+
+The cursor is saved (58A0), row 25 is saved (01B7 to 58A3) and cleared, the
+message position 589E is row 25 column 1, Roll/Page 5F29 is saved (58A2) and
+set to 1 (Page), 581B = 48, attribute 00.
+
+Loop: ESC goes to 2936, which reads the next byte: `\` ends the message; any
+other byte goes back into the loop AS THE BYTE JUST READ (28F8) - so a second
+ESC is an ESC again, and a printing byte after ESC is written as text. A byte
+below 20 or of 7F and more is dropped. A byte of 20-7E is written at 589E
+through the national table (2B2C).
+
+After `ESC \` (293E): keyboard bytes are read and dropped until FB. Then row
+25 and the cursor are put back, the attribute in force is set again from
+Graphic Rendition (with SGR, a cursor cell of 0E sets 581B = 41), and 5F29
+is put back.
+
+## How the board draws a double-width cell
+
+Read from the KiCad redraw of the TDV 2200 mainboard schematic (the
+`tandberg-tdv2200-series` repository, sheets 3 and 4, nets built from the
+wires and the symbol library) and its `notes/mainboard.md`. That drawing is
+of the TDV 2215 board; a 9 S board drawing was not found.
+
+- A cell is nine periods of the 20.2608 MHz clock CRTCLK. The cell counter
+  U73 (74S163) gives one load pulse per cell (-CHRLD, SRLD = its inverse).
+- The dots are shifted out of U77 (74LS299): load when SRLD is high on a
+  rising DOTCLK edge, else shift. Eight dots come from the character PROM;
+  the serial input (the ninth dot) is a registered copy of the eighth.
+- DOTCLK comes from the multiplexer U87 (74S157): CRTCLK normally, and with
+  -ELG low the output of a divide-by-two (U79, 74S74, second half). While
+  ELG is off the divider is held set, so it always starts the same way.
+- Nothing changes the load pulse in double width. The halved clock rises on
+  every second CRTCLK edge and a cell is nine edges, so the load edge is hit
+  in every second cell only: the character loaded is shifted out over two
+  cells, each dot twice, and the cell between is never loaded.
+- ELONG is output O1 of the attribute PROM U55, latched in U65 (74S374) with
+  the other three outputs. In the PROM dump (961127) ELONG is set for
+  attribute E only and never while the picture is blanked (VON = 0), so the
+  divider starts again on every scan line.
+- The stages after the dot latch are clocked by CRTCLK, not DOTCLK.
+
+NOT ESTABLISHED from the drawing:
+
+- U79 pin 2, the D input of the flip-flop whose output is -ELG, has no wire
+  in the redraw, and the label ELONG ends on a stub. That ELONG goes there
+  is the only loose output and input in the block - GUESS, NOT VALIDATED.
+- Which cell of each pair is the one loaded. It follows from how many clock
+  edges lie between the attribute latch and the first load, and from when
+  the display controller changes its address; neither is in the drawing.
+  The firmware stores the characters in cells 1, 3, 5 ... of the line with a
+  space after each (27FE). RetroCore's TdvDisplay.cs says the firmware's
+  own set-up headings put a double-width space before the first letter;
+  that was not checked here.
+
+## As booted (MEASURED)
+
+In both spec states (A: Extended Control Off, Attr.; B: On, SGR) the set-up
+bytes are: 5F1F = 0, 5F21 = 0, 5F23 = 0, 5F28 = 0 (Printer mode Local/Rem.),
+5F29 = 0 (Roll), 5F2B = 0, 5F2C = 2, 5F2E = 0 (Vertical Editing off),
+5F2F = 0 (no form-feed), 5F36 = 0 (Norwegian), 5821 = 0, 581B = 48.

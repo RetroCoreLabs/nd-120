@@ -201,7 +201,17 @@ board (`make test-tx-merge`). Case: B-csi-6n-r3c7
 
 ### T1.13 - still open after the spec went green
 
-Not modelled, each a real gap (no spec case covers them):
+Each point below was measured on the 9 S firmware: 203 cases, raw output in
+`sim/tdv_measured/` (`measured.txt`, `measured.json`, the measurement
+program `Meas.cs.txt`), the firmware's own code read in
+`docs/TDV-9S-T113-READING.md`. `make test-tdv-measured-host` runs every one
+of them through the spec's bench. It is RED: 110 of the 203 cases fail, in
+these groups (case ids `M-<state>-<group>-...`): double-width lines (`dw`),
+Underline mode and the Graphic Rendition switch (`gr`, `u`), CSI n U
+(`nat`), the set-up switches changed by CSI h / l (`sm`), the printer
+(`prn`), the privacy message (`pv`), attribute cases (`sgr`).
+
+Not modelled, each a real gap (no case of the shared spec covers them):
 
 - Double width is stored but NOT DRAWN: `text_screen.v` draws an attribute-E
   cell at single width. How the board stretches the pair is not known.

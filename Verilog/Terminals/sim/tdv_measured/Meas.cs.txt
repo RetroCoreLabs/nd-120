@@ -1,0 +1,485 @@
+// Throwaway measurement on the real TDV 2200/9 S firmware in RetroCore, the way
+// Tdv2200SpecGenerator.MeasureHost does it: a fresh boot per case from the 11 set-up bytes, EM,
+// the host bytes 50000 instructions apart, the line left until quiet.
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using NUnit.Framework;
+
+namespace RetroCore.Machines.TDV2200.Tests
+{
+    public class Meas
+    {
+        private const string E = "\u001B";
+        private const string C = "\u001B[";
+        private const string SO = "\u000E";
+        private const string SI = "\u000F";
+
+        private static readonly byte[] s_a = { 0x00, 0x8B, 0x10, 0x21, 0x80, 0x00, 0x00, 0x20, 0x10, 0x00, 0x00 };
+        private static readonly byte[] s_b = { 0x00, 0x8B, 0x10, 0x21, 0x80, 0x00, 0x0A, 0x20, 0x10, 0x00, 0x00 };
+
+        private sealed class Case
+        {
+            public string Id = "";
+            public string State = "B";
+            public string Group = "";
+            public string Name = "";
+            public byte[] Host = Array.Empty<byte>();
+            public byte[] Keys = Array.Empty<byte>();      // keyboard-line bytes sent after the host bytes
+            public byte[] HostAfter = Array.Empty<byte>();  // host bytes after the keyboard bytes
+            public bool CountPrinter;
+            public Tdv2200ScreenState? Before;
+            public Tdv2200ScreenState? After;
+            public byte[] Sent = Array.Empty<byte>();
+            public string Log = "";
+        }
+
+        private sealed class Visits : HackerCorpLabs.Emulation.CPU.Base.IDebuggerHost
+        {
+            public readonly int[] Count = new int[0x10000];
+            public uint LastPc;
+
+            public bool ShouldBreak(uint pc)
+            {
+                Count[pc & 0xFFFF]++;
+                LastPc = pc & 0xFFFF;
+                return false;
+            }
+
+            public void OnInstructionExecuted(uint pc, HackerCorpLabs.Emulation.Debugger.Abstractions.InstructionFlags flags)
+            {
+            }
+        }
+
+        private static byte[] L(string s)
+        {
+            return Encoding.Latin1.GetBytes(s);
+        }
+
+        private static string Rep(string s, int n)
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < n; i++)
+            {
+                sb.Append(s);
+            }
+            return sb.ToString();
+        }
+
+        private static void Add(List<Case> cases, string group, string id, string name, string host, string state = "B")
+        {
+            cases.Add(new Case { Id = "M-" + state + "-" + id, State = state, Group = group, Name = name, Host = L(host) });
+        }
+
+        private static List<Case> Build()
+        {
+            List<Case> c = new List<Case>();
+
+            // ---- set-up fields as booted (RAM is dumped for every case; these two are the bare states)
+            Add(c, "boot", "boot", "nothing sent", "", "A");
+            Add(c, "boot", "boot", "nothing sent", "");
+
+            // ---- double width (Graphic Rendition SGR, state B)
+            string dw = "ABCD" + E + "#6";
+            Add(c, "dw", "dw-type", "ABCD, ESC # 6, Z", dw + "Z");
+            Add(c, "dw", "dw-empty", "ESC # 6 on an empty line, AB", E + "#6AB");
+            Add(c, "dw", "dw-cr", "ABCD, ESC # 6, CR, Z", dw + "\rZ");
+            Add(c, "dw", "dw-bs", "ABCD, ESC # 6, BS, Z", dw + "\bZ");
+            Add(c, "dw", "dw-can", "ABCD, ESC # 6, CAN, Z", dw + "\u0018Z");
+            Add(c, "dw", "dw-eot", "ABCD, ESC # 6, EOT", dw + "\u0004");
+            Add(c, "dw", "dw-eot-z", "ABCD, ESC # 6, EOT, Z", dw + "\u0004Z");
+            Add(c, "dw", "dw-ht", "ABCD, ESC # 6, HT, Z", dw + "\tZ");
+            Add(c, "dw", "dw-cr-ht", "ABCD, ESC # 6, CR, HT, Z", dw + "\r\tZ");
+            Add(c, "dw", "dw-cbt", "ABCD, ESC # 6, CSI Z, Z", dw + C + "ZZ");
+            Add(c, "dw", "dw-6n", "ABCD, ESC # 6, CSI 6 n", dw + C + "6n");
+            Add(c, "dw", "dw-cuf3", "ABCD, ESC # 6, CSI 3 C, Z", dw + C + "3CZ");
+            Add(c, "dw", "dw-cub1", "ABCD, ESC # 6, CSI 1 D, Z", dw + C + "1DZ");
+            Add(c, "dw", "dw-cub2", "ABCD, ESC # 6, CSI 2 D, Z", dw + C + "2DZ");
+            Add(c, "dw", "dw-cuf40", "ABCD, ESC # 6, CSI 40 C, Z", dw + C + "40CZ");
+            Add(c, "dw", "dw-cup-3", "ABCD, ESC # 6, CSI 1;3 H, Z", dw + C + "1;3HZ");
+            Add(c, "dw", "dw-cup-1", "ABCD, ESC # 6, CSI 1;1 H, Z", dw + C + "1;1HZ");
+            Add(c, "dw", "dw-cup-40", "ABCD, ESC # 6, CSI 1;40 H, Z", dw + C + "1;40HZ");
+            Add(c, "dw", "dw-cup-41", "ABCD, ESC # 6, CSI 1;41 H, Z", dw + C + "1;41HZ");
+            Add(c, "dw", "dw-cup-80", "ABCD, ESC # 6, CSI 1;80 H, Z", dw + C + "1;80HZ");
+            Add(c, "dw", "dw-dle", "ABCD, ESC # 6, DLE row 0 col 5, Z", dw + "\u0010\u0020\u0025Z");
+            Add(c, "dw", "dw-leave-vt", "ABCD, ESC # 6, VT, Z", dw + "\u000BZ");
+            Add(c, "dw", "dw-leave-lf", "ABCD, ESC # 6, LF, Z", dw + "\nZ");
+            Add(c, "dw", "dw-leave-cud", "ABCD, ESC # 6, CSI B, Z", dw + C + "BZ");
+            Add(c, "dw", "dw-leave-cup", "ABCD, ESC # 6, CSI 3;7 H, Z", dw + C + "3;7HZ");
+            Add(c, "dw", "dw-leave-back", "ABCD, ESC # 6, CSI 3;7 H, CSI 1;7 H, Z", dw + C + "3;7H" + C + "1;7HZ");
+            Add(c, "dw", "dw-enter-cuu", "ABCD, ESC # 6, CSI 2;9 H, X, CSI A, Z", dw + C + "2;9HX" + C + "AZ");
+            Add(c, "dw", "dw-enter-cuu-60", "ABCD, ESC # 6, CSI 2;60 H, X, CSI A, Z", dw + C + "2;60HX" + C + "AZ");
+            Add(c, "dw", "dw-enter-fs", "ABCD, ESC # 6, CSI 2;9 H, 1C (cursor up), Z", dw + C + "2;9H\u001CZ");
+            Add(c, "dw", "dw-enter-home", "ABCD, ESC # 6, CSI 2;9 H, 1D (home), Z", dw + C + "2;9H\u001DZ");
+            Add(c, "dw", "dw-enter-bs-wrap", "ABCD, ESC # 6, CSI 31 h, CSI 2;1 H, BS, Z", dw + C + "31h" + C + "2;1H\bZ");
+            Add(c, "dw", "dw-esc5", "ABCD, ESC # 6, ESC # 5, Z", dw + E + "#5Z");
+            Add(c, "dw", "dw-esc5-cr", "ABCD, ESC # 6, CR, ESC # 5, Z", dw + "\r" + E + "#5Z");
+            Add(c, "dw", "dw-esc5-plain", "ABCD, ESC # 5, Z (line was never double)", "ABCD" + E + "#5Z");
+            Add(c, "dw", "dw-twice", "ABCD, ESC # 6, ESC # 6, Z", dw + E + "#6Z");
+            Add(c, "dw", "dw-full", "ESC # 6, 42 letters", E + "#6" + "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnop");
+            Add(c, "dw", "dw-long", "50 letters, ESC # 6", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwx" + E + "#6");
+            Add(c, "dw", "dw-sgr", "ABCD, ESC # 6, CSI 7 m, Z, CSI 0 m, Y", dw + C + "7mZ" + C + "0mY");
+            Add(c, "dw", "dw-sgr-first", "CSI 7 m, AB, ESC # 6, Z", C + "7mAB" + E + "#6Z");
+            Add(c, "dw", "dw-nat", "A[B, ESC # 6, ]", "A[B" + E + "#6]");
+            Add(c, "dw", "dw-el0", "ABCD, ESC # 6, CSI 1;3 H, CSI K", dw + C + "1;3H" + C + "K");
+            Add(c, "dw", "dw-el1", "ABCD, ESC # 6, CSI 1;3 H, CSI 1 K", dw + C + "1;3H" + C + "1K");
+            Add(c, "dw", "dw-el2", "ABCD, ESC # 6, CSI 2 K, Z", dw + C + "2KZ");
+            Add(c, "dw", "dw-ed2", "ABCD, ESC # 6, CSI 2 J, Z", dw + C + "2JZ");
+            Add(c, "dw", "dw-ich", "ABCD, ESC # 6, CSI 1;2 H, CSI @", dw + C + "1;2H" + C + "@");
+            Add(c, "dw", "dw-dch", "ABCD, ESC # 6, CSI 1;2 H, CSI P", dw + C + "1;2H" + C + "P");
+            Add(c, "dw", "dw-ech", "ABCD, ESC # 6, CSI 1;2 H, CSI 2 X", dw + C + "1;2H" + C + "2X");
+            Add(c, "dw", "dw-il", "ABCD, ESC # 6, CR, VT, EFG, CSI 1;2 H, CSI L, Z", dw + "\r\u000BEFG" + C + "1;2H" + C + "LZ");
+            Add(c, "dw", "dw-dl", "ABCD, ESC # 6, CR, VT, EFGHIJ, CSI 1;2 H, CSI M, Z", dw + "\r\u000BEFGHIJ" + C + "1;2H" + C + "MZ");
+            Add(c, "dw", "dw-em", "ABCD, ESC # 6, EM, Z", dw + "\u0019Z");
+            Add(c, "dw", "dw-two-rows", "AB, ESC # 6, CR, VT, CD, ESC # 6, CSI A, Z", "AB" + E + "#6\r\u000BCD" + E + "#6" + C + "AZ");
+            Add(c, "dw", "dw-esc-n", "ABCD, ESC # 6, ESC N a, Z", dw + E + "NaZ");
+            Add(c, "dw", "dw-esc-a", "ABCD, ESC # 6, ESC A a, Z", dw + E + "AaZ");
+            Add(c, "dw", "dw-hash-other", "ABCD, ESC # 3, Z", "ABCD" + E + "#3Z");
+
+            // ---- Graphic Rendition Underline (5F24 = 1): from state B, CSI 62 l then CSI 62 h
+            string u = C + "62l" + C + "62h";
+            Add(c, "gr1", "gr-l", "HELLO, CSI 62 l, X", "HELLO" + C + "62lX");
+            Add(c, "gr1", "gr-lh", "HELLO, CSI 62 l, CSI 62 h, X", "HELLO" + u + "X");
+            Add(c, "gr1", "gr-lhh", "HELLO, CSI 62 l, CSI 62 h, CSI 62 h, X", "HELLO" + u + C + "62hX");
+            Add(c, "gr1", "gr-lhhh", "CSI 62 l, three CSI 62 h, X", u + C + "62h" + C + "62hX");
+            Add(c, "gr1", "gr-h-at-max", "HELLO, CSI 62 h (already SGR), X", "HELLO" + C + "62hX");
+            Add(c, "gr1", "u-so-si", "Underline: A SO B SI C", u + "A" + SO + "B" + SI + "C");
+            Add(c, "gr1", "u-so-run", "Underline: A SO BCD CR VT EF SI G", u + "A" + SO + "BCD\r\u000BEF" + SI + "G");
+            Add(c, "gr1", "u-so-so", "Underline: SO A SO B SI C SI D", u + SO + "A" + SO + "B" + SI + "C" + SI + "D");
+            Add(c, "gr1", "u-si-alone", "Underline: A SI B", u + "A" + SI + "B");
+            Add(c, "gr1", "u-so-em", "Underline: SO A EM B", u + SO + "A\u0019B");
+            Add(c, "gr1", "u-so-nat", "Underline: SO [ SI [", u + SO + "[" + SI + "[");
+            Add(c, "gr1", "u-high-c1", "Underline: byte C1", u + "\u00C1");
+            Add(c, "gr1", "u-high-a0", "Underline: byte A0, Z", u + "\u00A0Z");
+            Add(c, "gr1", "u-high-db", "Underline: byte DB", u + "\u00DB");
+            Add(c, "gr1", "u-high-fe", "Underline: byte FE, Z", u + "\u00FEZ");
+            Add(c, "gr1", "u-high-ff", "Underline: byte FF, Z", u + "\u00FFZ");
+            Add(c, "gr1", "u-high-7f", "Underline: byte 7F, Z", u + "\u007FZ");
+            Add(c, "gr1", "u-high-8e", "Underline: A, 8E, B, 8F, C", u + "A\u008EB\u008FC");
+            Add(c, "gr1", "u-high-8d", "Underline: AB, 8D, C", u + "AB\u008DC");
+            Add(c, "gr1", "u-high-9b", "Underline: AB, 9B [ D, Z", u + "AB\u009B[DZ");
+            Add(c, "gr1", "u-high-99", "Underline: AB, 99 (EM with bit 7), Z", u + "AB\u0099Z");
+            Add(c, "gr1", "u-sgr", "Underline: CSI 7 m, A", u + C + "7mA");
+            Add(c, "gr1", "u-hash6", "Underline: AB, ESC # 6, C", u + "AB" + E + "#6C");
+            Add(c, "gr1", "u-esc-n", "Underline: ESC N a, b", u + E + "Nab");
+            Add(c, "gr1", "u-esc-a", "Underline: ESC A a, b", u + E + "Aab");
+            Add(c, "gr1", "u-esc-o", "Underline: ESC O 1, b", u + E + "O1b");
+            Add(c, "gr1", "u-ech", "Underline: SO ABCD SI, CR, CSI 2 X", u + SO + "ABCD" + SI + "\r" + C + "2X");
+            for (int n = 1; n <= 14; n++)
+            {
+                Add(c, "gr1", "u-rep-" + n, "Underline: CSI 56 h x" + n + ", A SO B SI C", u + Rep(C + "56h", n) + "A" + SO + "B" + SI + "C");
+            }
+            Add(c, "gr1", "u-rep-late", "Underline: SO A, CSI 56 h, B SI C", u + SO + "A" + C + "56hB" + SI + "C");
+            Add(c, "gr1", "sgr-rep-1", "SGR: CSI 56 h, CSI 4 m, A", C + "56h" + C + "4mA");
+            // Underline with Extended Control Off
+            Add(c, "gr1", "u-ext-off", "Underline, CSI 66 l: A SO B SI C", u + C + "66l" + "A" + SO + "B" + SI + "C");
+            Add(c, "gr1", "u-ext-off-esc", "Underline, CSI 66 l: A ESC [ B", u + C + "66l" + "A" + E + "[B");
+            Add(c, "gr1", "u-ext-off-high", "Underline, CSI 66 l: bytes C1 8D DB", u + C + "66l" + "\u00C1\u008D\u00DB");
+            // Attr. reached at run time, and back
+            Add(c, "gr1", "attr-so", "CSI 62 l (Attr.): A SO Y SI B", C + "62l" + "A" + SO + "Y" + SI + "B");
+            Add(c, "gr1", "attr-sgr", "CSI 62 l (Attr.): CSI 7 m A", C + "62l" + C + "7mA");
+
+            // ---- CSI n U, the national set
+            string nat = "#$%&'@[\\]^_`{|}~";
+            for (int n = 0; n <= 17; n++)
+            {
+                Add(c, "nat", "nat-u" + n, "CSI " + n + " U, the national bytes", C + n + "U" + nat);
+            }
+            Add(c, "nat", "nat-u20", "CSI 5 U, CSI 20 U, the national bytes", C + "5U" + C + "20U" + nat);
+            Add(c, "nat", "nat-none", "the national bytes (set-up Norwegian)", nat);
+            Add(c, "nat", "nat-u-none", "CSI U (no number), the national bytes", C + "U" + nat);
+            Add(c, "nat", "nat-u5-esc-n", "CSI 5 U, ESC N [, ESC O 1", C + "5U" + E + "N[" + E + "O1");
+            Add(c, "nat", "nat-u5-em", "CSI 5 U, EM, [", C + "5U\u0019[");
+            Add(c, "nat", "nat-u5-gr", "CSI 5 U, CSI 62 l, [", C + "5U" + C + "62l[");
+
+            // ---- the set-up switches CSI n h / l (table U32 91BA)
+            string rows3 = "ABCDEFGHIJ\r\u000BKLMNOPQRST\r\u000BUVWXYZ0123";
+            Add(c, "sm", "sm-7h-il", "CSI 7 h, 3 lines, CSI 2;4 H, CSI L", C + "7h" + rows3 + C + "2;4H" + C + "L");
+            Add(c, "sm", "sm-7h-dl", "CSI 7 h, 3 lines, CSI 2;4 H, CSI M", C + "7h" + rows3 + C + "2;4H" + C + "M");
+            Add(c, "sm", "sm-7h-il2", "CSI 7 h, 3 lines, CSI 3;4 H, CSI 2 L", C + "7h" + rows3 + C + "3;4H" + C + "2L");
+            Add(c, "sm", "sm-7hl-il", "CSI 7 h, CSI 7 l, 3 lines, CSI 2;4 H, CSI L", C + "7h" + C + "7l" + rows3 + C + "2;4H" + C + "L");
+            Add(c, "sm", "sm-31h-bs", "CSI 31 h, VT, BS, Z", C + "31h\u000B\bZ");
+            Add(c, "sm", "sm-31l-bs", "CSI 31 l, VT, BS, Z", C + "31l\u000B\bZ");
+            Add(c, "sm", "sm-31h-bs-top", "CSI 31 h, BS at home, Z", C + "31h\bZ");
+            Add(c, "sm", "sm-31h-cub", "CSI 31 h, VT, CSI D, Z", C + "31h\u000B" + C + "DZ");
+            Add(c, "sm", "sm-32h-cr", "CSI 32 h, AB, CR, C", C + "32h" + "AB\rC");
+            Add(c, "sm", "sm-32l-cr", "CSI 32 l, AB, CR, C", C + "32l" + "AB\rC");
+            Add(c, "sm", "sm-36h-wrap", "CSI 36 h, CSI 1;79 H, ABCD", C + "36h" + C + "1;79HABCD");
+            Add(c, "sm", "sm-36l-wrap", "CSI 36 l, CSI 1;79 H, ABCD", C + "36l" + C + "1;79HABCD");
+            Add(c, "sm", "sm-wrap-asis", "CSI 1;79 H, ABCD (as booted)", C + "1;79HABCD");
+            Add(c, "sm", "sm-36h-wrap25", "CSI 36 h, CSI 25;79 H, ABCD", C + "36h" + C + "25;79HABCD");
+            Add(c, "sm", "sm-47h-lf", "TOP, CSI 47 h, CSI 25;1 H, AB, LF, C", "TOP" + C + "47h" + C + "25;1HAB\nC");
+            Add(c, "sm", "sm-47l-lf", "TOP, CSI 47 l, CSI 25;1 H, AB, LF, C", "TOP" + C + "47l" + C + "25;1HAB\nC");
+            Add(c, "sm", "sm-47h-wrap25", "TOP, CSI 47 h, CSI 36 h, CSI 25;79 H, ABCD", "TOP" + C + "47h" + C + "36h" + C + "25;79HABCD");
+            Add(c, "sm", "sm-47h-ff", "TOP, CSI 47 h, CSI 25;1 H, AB, FF, C", "TOP" + C + "47h" + C + "25;1HAB\u000CC");
+            Add(c, "sm", "sm-ff", "TOP, CSI 3;1 H, AB, FF, C", "TOP" + C + "3;1HAB\u000CC");
+            Add(c, "sm", "sm-47h-etb", "TOP, CSI 47 h, ETB, C", "TOP" + C + "47h\u0017C");
+            Add(c, "sm", "sm-etb", "TOP, VT, MID, ETB, C", "TOP\r\u000BMID\u0017C");
+            Add(c, "sm", "sm-60h-lf", "TOP, CSI 60 h, CSI 25;1 H, AB, LF, C", "TOP" + C + "60h" + C + "25;1HAB\nC");
+            Add(c, "sm", "sm-multi", "CSI 47;7;31 h, X", C + "47;7;31hX");
+            Add(c, "sm", "sm-max", "CSI 47 h, CSI 47 h, X", C + "47h" + C + "47hX");
+            Add(c, "sm", "sm-unknown", "CSI 99 h, CSI 7 h, X", C + "99h" + C + "7hX");
+            Add(c, "sm", "sm-66l", "CSI 66 l, A, ESC [ B", C + "66lA" + E + "[B");
+            Add(c, "sm", "sm-66l-62", "AB, CSI 66 l, C (Graphic Rendition goes to Attr.)", "AB" + C + "66lC");
+            Add(c, "sm", "sm-68h", "CSI 68 h, A", C + "68hA");
+            Add(c, "sm", "sm-86h", "CSI 86 h, A", C + "86hA");
+            Add(c, "sm", "sm-80h", "CSI 80 h, A", C + "80hA");
+            Add(c, "sm", "sm-54h", "CSI 54 h, A", C + "54hA");
+            Add(c, "sm", "sm-61h", "CSI 61 h, A", C + "61hA");
+            Add(c, "sm", "sm-all-h", "every number h once, X", C + "7;31;32;36;40;42;43;47;53;54;55;56;60;61;67;68;69;72;79;80;86hX");
+
+            // ---- the printer (CSI i), with a count of visits to the queue wait U32 99C4
+            string three = rows3 + C + "2;4H";
+            Case p;
+            p = new Case { Id = "M-B-prn-screen", Group = "prn", Name = "3 lines, CSI 2;4 H, CSI i, *", Host = L(three + C + "i*"), CountPrinter = true }; c.Add(p);
+            p = new Case { Id = "M-B-prn-relay", Group = "prn", Name = "CSI 5 i, AB, CSI 4 i, C", Host = L(C + "5iAB" + C + "4iC"), CountPrinter = true }; c.Add(p);
+            p = new Case { Id = "M-B-prn-69h", Group = "prn", Name = "CSI 69 h, 3 lines, CSI 2;4 H, CSI i, *", Host = L(C + "69h" + three + C + "i*"), CountPrinter = true }; c.Add(p);
+            p = new Case { Id = "M-B-prn-69hh", Group = "prn", Name = "CSI 69 h twice (Log), 3 lines, CSI 2;4 H, CSI i, *", Host = L(C + "69h" + C + "69h" + three + C + "i*"), CountPrinter = true }; c.Add(p);
+            p = new Case { Id = "M-B-prn-log-lf", Group = "prn", Name = "CSI 69 h twice (Log), AB, LF, C", Host = L(C + "69h" + C + "69h" + "AB\nC"), CountPrinter = true }; c.Add(p);
+            p = new Case { Id = "M-B-prn-72h", Group = "prn", Name = "CSI 72 h, 3 lines, CSI 2;4 H, CSI i, *", Host = L(C + "72h" + three + C + "i*"), CountPrinter = true }; c.Add(p);
+            p = new Case { Id = "M-A-prn-relay", State = "A", Group = "prn", Name = "state A: ESC Q, CSI 5 i, AB, CSI 4 i, C", Host = L(E + "Q" + C + "5iAB" + C + "4iC"), CountPrinter = true }; c.Add(p);
+
+            // ---- the privacy message
+            Add(c, "priv", "pv-esc-c", "TOP, ESC ^ AB ESC C D", "TOP" + E + "^AB" + E + "CD");
+            Add(c, "priv", "pv-esc-esc", "ESC ^ AB ESC ESC \\ Z", E + "^AB" + E + E + "\\Z");
+            Add(c, "priv", "pv-esc-csi", "ESC ^ AB ESC [ 2 J C", E + "^AB" + E + "[2JC");
+            Add(c, "priv", "pv-esc-hat", "ESC ^ AB ESC ^ CD", E + "^AB" + E + "^CD");
+            Add(c, "priv", "pv-cr", "ESC ^ AB CR CD", E + "^AB\rCD");
+            Add(c, "priv", "pv-em", "ESC ^ AB EM CD", E + "^AB\u0019CD");
+            Add(c, "priv", "pv-high", "ESC ^ A, byte C1, byte 9B, \\, Z", E + "^A\u00C1\u009B\\Z");
+            Add(c, "priv", "pv-long", "ESC ^ and 82 letters", E + "^" + Rep("ABCDEFGHIJ", 8) + "KL");
+            Add(c, "priv", "pv-end", "ROW at row 25, CSI 3;5 H, ESC ^ AB ESC \\, Z (no key)", C + "25;1HROW" + C + "3;5H" + E + "^AB" + E + "\\Z");
+            p = new Case { Id = "M-B-pv-end-key", Group = "priv", Name = "ROW at row 25, CSI 3;5 H, ESC ^ AB ESC \\, keyboard FB, Z", Host = L(C + "25;1HROW" + C + "3;5H" + E + "^AB" + E + "\\"), Keys = new byte[] { 0xFB }, HostAfter = L("Z") }; c.Add(p);
+            p = new Case { Id = "M-B-pv-key-early", Group = "priv", Name = "ESC ^ AB, keyboard FB, CD", Host = L(E + "^AB"), Keys = new byte[] { 0xFB }, HostAfter = L("CD") }; c.Add(p);
+            p = new Case { Id = "M-B-pv-47h", Group = "priv", Name = "CSI 47 h, ESC ^ AB ESC \\, keyboard FB, CSI 25;1 H, X, LF, Y", Host = L(C + "47h" + E + "^AB" + E + "\\"), Keys = new byte[] { 0xFB }, HostAfter = L(C + "25;1HX\nY") }; c.Add(p);
+            p = new Case { Id = "M-B-pv-roll", Group = "priv", Name = "ESC ^ AB ESC \\, keyboard FB, CSI 25;1 H, X, LF, Y", Host = L(E + "^AB" + E + "\\"), Keys = new byte[] { 0xFB }, HostAfter = L(C + "25;1HX\nY") }; c.Add(p);
+
+            // ---- SGR 22 / 24 / 25 / 27 and the rest of the guesses
+            foreach (string n in new[] { "22", "24", "25", "27", "0", "50", "1", "3", "6", "8", "21", "23", "28" })
+            {
+                Add(c, "sgr", "sgr-all-" + n, "CSI 2;4;5;7 m, A, CSI " + n + " m, B", C + "2;4;5;7mA" + C + n + "mB");
+            }
+            Add(c, "sgr", "sgr-7-27", "CSI 7 m, A, CSI 27 m, B", C + "7mA" + C + "27mB");
+            Add(c, "sgr", "sgr-4-24", "CSI 4 m, A, CSI 24 m, B", C + "4mA" + C + "24mB");
+            Add(c, "sgr", "sgr-22-alone", "CSI 22 m, A", C + "22mA");
+            Add(c, "sgr", "sgr-7-22-4", "CSI 7 m, A, CSI 22;4 m, B", C + "7mA" + C + "22;4mB");
+            Add(c, "sgr", "sgr-2-4-8", "CSI 2;4;8 m, A (0E refused?)", C + "2;4;8mA");
+            Add(c, "sgr", "ech-attr", "CSI 7 m, ABCD, CR, CSI 2 X", C + "7mABCD\r" + C + "2X");
+            Add(c, "sgr", "el-attr", "CSI 7 m, ABCD, CR, CSI K", C + "7mABCD\r" + C + "K");
+            Add(c, "sgr", "ich-attr", "CSI 7 m, ABCD, CR, CSI 2 @", C + "7mABCD\r" + C + "2@");
+            Add(c, "sgr", "dch-attr", "CSI 7 m, ABCD, CR, CSI 2 P", C + "7mABCD\r" + C + "2P");
+
+            return c;
+        }
+
+        private static string Hex(byte[] b)
+        {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < b.Length; i++)
+            {
+                if (i > 0)
+                {
+                    sb.Append(' ');
+                }
+                sb.Append(b[i].ToString("X2"));
+            }
+            return sb.ToString();
+        }
+
+        private static void Run(Case c, string scratch)
+        {
+            StringBuilder log = new StringBuilder();
+            byte[] setup = c.State == "A" ? s_a : s_b;
+            Tdv2200SpecRig rig = Tdv2200SpecRig.Boot(setup, scratch);
+            rig.SendFromHost(new byte[] { 0x19 });
+            rig.RunUntilQuiet();
+            rig.TakeHostBytes();
+            c.Before = rig.Snapshot();
+            Visits? visits = null;
+            if (c.CountPrinter)
+            {
+                visits = new Visits();
+                rig.Machine.Intel8085.Debugger = visits;
+            }
+            rig.SendFromHost(c.Host);
+            rig.RunUntilQuiet();
+            if (c.Keys.Length > 0)
+            {
+                rig.SendFromKeyboard(c.Keys);
+                rig.RunUntilQuiet();
+                rig.SendFromHost(c.HostAfter);
+                rig.RunUntilQuiet();
+            }
+            c.Sent = rig.TakeHostBytes();
+            c.After = rig.Snapshot();
+
+            log.Append("== ").Append(c.Id).Append(" : ").Append(c.Name).Append('\n');
+            log.Append("   set-up ").Append(Hex(setup)).Append('\n');
+            log.Append("   host -> ").Append(Hex(c.Host)).Append('\n');
+            if (c.Keys.Length > 0)
+            {
+                log.Append("   keyboard -> ").Append(Hex(c.Keys)).Append(" ; then host -> ").Append(Hex(c.HostAfter)).Append('\n');
+            }
+            log.Append("   terminal sent [").Append(Hex(c.Sent)).Append("]\n");
+            log.Append("   cursor row ").Append(c.After.CursorRow).Append(" col ").Append(c.After.CursorColumn)
+                .Append(" (from 0) shown=").Append(c.After.CursorShown).Append('\n');
+            for (int row = 0; row < Tdv2200SpecRig.Rows; row++)
+            {
+                bool any = false;
+                for (int col = 0; col < Tdv2200SpecRig.Columns; col++)
+                {
+                    int i = (row * Tdv2200SpecRig.Columns) + col;
+                    if (c.After.Characters[i] != 0 || c.After.Attributes[i] != 0)
+                    {
+                        any = true;
+                    }
+                }
+                if (!any)
+                {
+                    continue;
+                }
+                int last = Tdv2200SpecRig.Columns - 1;
+                while (last > 0 && c.After.Characters[(row * Tdv2200SpecRig.Columns) + last] == 0 && c.After.Attributes[(row * Tdv2200SpecRig.Columns) + last] == 0)
+                {
+                    last--;
+                }
+                log.Append("   row ").Append(row.ToString("D2")).Append(" char/attr from col 0:");
+                for (int col = 0; col <= last; col++)
+                {
+                    int i = (row * Tdv2200SpecRig.Columns) + col;
+                    log.Append(' ').Append(c.After.Characters[i].ToString("X2")).Append('/').Append(c.After.Attributes[i].ToString("X2"));
+                }
+                if (last < Tdv2200SpecRig.Columns - 1)
+                {
+                    log.Append(" (rest 00/00)");
+                }
+                log.Append('\n');
+            }
+            log.Append("   RAM 5F00-5F36:");
+            for (uint a = 0x5F00; a <= 0x5F36; a++)
+            {
+                log.Append(' ').Append(rig.Machine.MemoryMap.PeekByte(a).ToString("X2"));
+            }
+            log.Append('\n');
+            log.Append("   RAM 5810-5823:");
+            for (uint a = 0x5810; a <= 0x5823; a++)
+            {
+                log.Append(' ').Append(rig.Machine.MemoryMap.PeekByte(a).ToString("X2"));
+            }
+            log.Append(" ; 5953=").Append(rig.Machine.MemoryMap.PeekByte(0x5953).ToString("X2"));
+            log.Append(" ; control port 2 Cen=").Append(rig.Machine.Ports.Cen).Append('\n');
+            if (visits != null)
+            {
+                log.Append("   visits: 3BAC=").Append(visits.Count[0x3BAC]).Append(" 9923=").Append(visits.Count[0x9923])
+                    .Append(" 99C4=").Append(visits.Count[0x99C4]).Append(" ; last PC ").Append(visits.LastPc.ToString("X4")).Append('\n');
+                // Where the firmware is now: the PCs of the next 200000 instructions, the 12 most visited.
+                Visits now = new Visits();
+                rig.Machine.Intel8085.Debugger = now;
+                rig.Machine.Run(200_000);
+                log.Append("   the next 200000 instructions run at:");
+                for (int k = 0; k < 12; k++)
+                {
+                    int best = -1;
+                    for (int a = 0; a < 0x10000; a++)
+                    {
+                        if (now.Count[a] > 0 && (best < 0 || now.Count[a] > now.Count[best]))
+                        {
+                            best = a;
+                        }
+                    }
+                    if (best < 0)
+                    {
+                        break;
+                    }
+                    log.Append(' ').Append(best.ToString("X4")).Append('x').Append(now.Count[best]);
+                    now.Count[best] = 0;
+                }
+                log.Append('\n');
+            }
+            c.Log = log.ToString();
+            Tdv2200SpecRig.RemoveFolder(scratch);
+        }
+
+        [Test]
+        public void Measure()
+        {
+            string outDir = Environment.GetEnvironmentVariable("MEAS_OUT") ?? TestContext.CurrentContext.WorkDirectory;
+            string only = Environment.GetEnvironmentVariable("MEAS_ONLY") ?? string.Empty;
+            string scratch = Path.Combine(outDir, "nv");
+            List<Case> all = Build();
+            List<Case> cases = new List<Case>();
+            HashSet<string> ids = new HashSet<string>();
+            for (int i = 0; i < all.Count; i++)
+            {
+                Assert.That(ids.Add(all[i].Id), Is.True, "case id used twice: " + all[i].Id);
+                if (only.Length == 0 || all[i].Group == only || all[i].Id == only)
+                {
+                    cases.Add(all[i]);
+                }
+            }
+            ParallelOptions options = new ParallelOptions { MaxDegreeOfParallelism = 4 };
+            Parallel.For(0, cases.Count, options, i => Run(cases[i], Path.Combine(scratch, "m" + i)));
+
+            using (StreamWriter w = new StreamWriter(Path.Combine(outDir, "measured.txt"), false, new UTF8Encoding(false)))
+            {
+                w.NewLine = "\n";
+                for (int i = 0; i < cases.Count; i++)
+                {
+                    w.Write(cases[i].Log);
+                }
+            }
+            using (FileStream fs = File.Create(Path.Combine(outDir, "measured.json")))
+            using (Utf8JsonWriter j = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = false }))
+            {
+                j.WriteStartObject();
+                j.WriteStartArray("cases");
+                for (int i = 0; i < cases.Count; i++)
+                {
+                    Case c = cases[i];
+                    j.WriteStartObject();
+                    j.WriteString("id", c.Id);
+                    j.WriteString("state", c.State);
+                    j.WriteString("group", c.Group);
+                    j.WriteString("name", c.Name);
+                    j.WriteString("hostBytes", Hex(c.Host));
+                    if (c.Keys.Length > 0)
+                    {
+                        j.WriteString("keyboardBytes", Hex(c.Keys));
+                        j.WriteString("hostBytesAfter", Hex(c.HostAfter));
+                    }
+                    j.WriteString("source", "firmware");
+                    j.WriteStartObject("expected");
+                    j.WriteStartArray("cells");
+                    for (int k = 0; k < c.Before!.Characters.Length; k++)
+                    {
+                        if (c.Before.Characters[k] == c.After!.Characters[k] && c.Before.Attributes[k] == c.After.Attributes[k])
+                        {
+                            continue;
+                        }
+                        j.WriteStartObject();
+                        j.WriteNumber("row", k / Tdv2200SpecRig.Columns);
+                        j.WriteNumber("col", k % Tdv2200SpecRig.Columns);
+                        j.WriteString("char", c.After.Characters[k].ToString("X2"));
+                        j.WriteString("attr", c.After.Attributes[k].ToString("X2"));
+                        j.WriteEndObject();
+                    }
+                    j.WriteEndArray();
+                    j.WriteStartObject("cursor");
+                    j.WriteNumber("row", c.After!.CursorRow);
+                    j.WriteNumber("col", c.After.CursorColumn);
+                    j.WriteBoolean("shown", c.After.CursorShown);
+                    j.WriteEndObject();
+                    j.WriteString("terminalSent", Hex(c.Sent));
+                    j.WriteEndObject();
+                    j.WriteEndObject();
+                }
+                j.WriteEndArray();
+                j.WriteEndObject();
+            }
+            TestContext.Out.WriteLine(cases.Count + " cases measured");
+        }
+    }
+}

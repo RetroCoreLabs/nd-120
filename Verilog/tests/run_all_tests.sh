@@ -125,6 +125,10 @@ REGISTRY=(
   # cases through the controller (cells, cursor, replies). No skip list.
   "Terminals/sim :: test-tdv-spec-keys :: TB_RESULT: PASS"
   "Terminals/sim :: test-tdv-spec-host :: TB_RESULT: PASS"
+  # The cases measured on the 9 S firmware for Terminals/BUGS.md T1.13
+  # (set-up switches, Underline mode, CSI n U, double-width lines, privacy
+  # message), through the same bench. No skip list.
+  "Terminals/sim :: test-tdv-measured-host :: TB_RESULT: PASS"
   # The keyboard and the terminal's own replies (CSI 6 n) on one transmit
   # line: every byte of both, in order, never two in one clock
   "Terminals/sim :: test-tx-merge :: TB_RESULT: PASS"

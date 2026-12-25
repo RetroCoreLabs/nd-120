@@ -37,6 +37,14 @@
 //! of Graphic Rendition Attr. (terminal_ctrl_tdv.v s_wk_row) has gone over
 //! the whole screen at least twice.
 //!
+//! The same bench runs a second vector file: the cases measured on the 9 S
+//! firmware for BUGS.md T1.13 (tdv_measured/tdv_measured_host.vec, written by
+//! tdv_measured_vectors.py from tdv_measured/measured.json). The file is
+//! chosen with +VEC=<file>. Those cases add one line form,
+//!   P <id> <ext_ctrl> <n bytes> <byte>... <n bytes after> <byte>... <cells as H>
+//! which sends the first bytes, gives one Ctrl + CLEAR (keyboard code FB,
+//! privacy_clear) and then sends the bytes after it.
+//!
 //! Every case is checked. Each failure is printed by case id. There is no
 //! tolerance count and no skip list: one failing case = TB_RESULT: FAIL.
 //! Cases the core cannot do yet are listed by id in Verilog/Terminals/BUGS.md.
@@ -61,6 +69,7 @@ module tdv_spec_host_tb;
   reg  [7:0] byte_data = 8'h00;
   wire       ready;
   reg        ext_ctrl = 1'b1;
+  reg        privacy_clear = 1'b0;
   wire       ext_ctrl_now;
   wire       reply_valid, prn_valid, gfx_valid;
   wire [7:0] reply_data, prn_data, gfx_data;
@@ -113,7 +122,7 @@ module tdv_spec_host_tb;
       .gfx_valid    (gfx_valid),
       .gfx_data     (gfx_data),
       .gfx_ready    (1'b1),
-      .privacy_clear(1'b0),
+      .privacy_clear(privacy_clear),
       .ram_we       (we),
       .ram_waddr    (waddr),
       .ram_wdata    (wdata),
@@ -196,7 +205,9 @@ module tdv_spec_host_tb;
     end
   endtask
 
-  integer fd, r, i, n_tx, n_cells, n_sent, ext_i, row, col, crow, ccol, cshow;
+  integer fd, r, i, n_tx, n_after, n_cells, n_sent, ext_i, row, col, crow, ccol, cshow;
+  reg [8*256-1:0]  vec_file;
+  reg [7:0]  tx_after[0:255];
   integer cases = 0, fails = 0, shown_errs, case_bad;
   reg [8*16-1:0]   tag;
   reg [8*64-1:0]   id;
@@ -211,9 +222,10 @@ module tdv_spec_host_tb;
   reg [15:0] now;
 
   initial begin
-    fd = $fopen("tdv_spec/tdv_spec_host.vec", "r");
+    if (!$value$plusargs("VEC=%s", vec_file)) vec_file = "tdv_spec/tdv_spec_host.vec";
+    fd = $fopen(vec_file, "r");
     if (fd == 0) begin
-      $display("FAIL: cannot open tdv_spec/tdv_spec_host.vec (run make tdv-spec-vectors)");
+      $display("FAIL: cannot open %0s (run make tdv-spec-vectors or make tdv-measured-vectors)", vec_file);
       $display("TB_RESULT: FAIL");
       $finish;
     end
@@ -223,11 +235,19 @@ module tdv_spec_host_tb;
         // end of file
       end else if (tag == "#") begin
         r = $fgets(line, fd);
-      end else if (tag == "H") begin
+      end else if (tag == "H" || tag == "P") begin
         r = $fscanf(fd, "%s %d %d", id, ext_i, n_tx);
         for (i = 0; i < n_tx; i = i + 1) begin
           r = $fscanf(fd, "%h", b_tmp);
           tx[i] = b_tmp;
+        end
+        n_after = 0;
+        if (tag == "P") begin
+          r = $fscanf(fd, "%d", n_after);
+          for (i = 0; i < n_after; i = i + 1) begin
+            r = $fscanf(fd, "%h", b_tmp);
+            tx_after[i] = b_tmp;
+          end
         end
         for (i = 0; i < CELLS; i = i + 1) exp_set[i] = 1'b0;
         r = $fscanf(fd, "%d", n_cells);
@@ -255,6 +275,17 @@ module tdv_spec_host_tb;
         n_got = 0;
 
         for (i = 0; i < n_tx; i = i + 1) if (!stuck) send(tx[i]);
+        if (tag == "P") begin
+          // Ctrl + CLEAR: one clock of privacy_clear, whatever the terminal
+          // is doing; a terminal that was waiting for it takes bytes again.
+          @(negedge clk);
+          privacy_clear = 1'b1;
+          @(negedge clk);
+          privacy_clear = 1'b0;
+          stuck = 1'b0;
+          settle;
+          for (i = 0; i < n_after; i = i + 1) if (!stuck) send(tx_after[i]);
+        end
         repeat (WALK_WAIT) @(posedge clk);
 
         cases    = cases + 1;
@@ -297,7 +328,7 @@ module tdv_spec_host_tb;
         end
         if (case_bad) fails = fails + 1;
       end else begin
-        $display("FAIL: unknown line tag %0s in tdv_spec_host.vec", tag);
+        $display("FAIL: unknown line tag %0s in %0s", tag, vec_file);
         fails = fails + 1;
       end
     end
