@@ -183,38 +183,42 @@ module terminal_ctrl_tdv #(
   // Engine states - identical shape to terminal_ctrl.v (terminal-type-
   // agnostic screen mechanics).
   //--------------------------------------------------------------------------
-  localparam [3:0] ST_RUN     = 4'd0;
-  localparam [3:0] ST_CLEAR   = 4'd1;
-  localparam [3:0] ST_COPY_RD = 4'd2;
-  localparam [3:0] ST_COPY_WR = 4'd3;
-  localparam [3:0] ST_APPLY   = 4'd4;
+  localparam [4:0] ST_RUN     = 5'd0;
+  localparam [4:0] ST_CLEAR   = 5'd1;
+  localparam [4:0] ST_COPY_RD = 5'd2;
+  localparam [4:0] ST_COPY_WR = 5'd3;
+  localparam [4:0] ST_APPLY   = 5'd4;
   //! The cell mover for the CSI editing functions @ P L M (insert/delete
   //! characters and lines): read one cell, then write it to its new place.
   //! When the move is done the cells left behind are erased (ST_CLEAR).
-  localparam [3:0] ST_MV_RD   = 4'd5;
-  localparam [3:0] ST_MV_WR   = 4'd6;
+  localparam [4:0] ST_MV_RD   = 5'd5;
+  localparam [4:0] ST_MV_WR   = 5'd6;
   //! Bytes out (reply, printer, graphics board), from s_oq. See ST_OUTQ.
-  localparam [3:0] ST_OUTQ    = 4'd7;
+  localparam [4:0] ST_OUTQ    = 5'd7;
   //! The line-width check after a move (U32 959F), see ST_CHK.
-  localparam [3:0] ST_CHK     = 4'd8;
+  localparam [4:0] ST_CHK     = 5'd8;
   //! ESC # 6: the cursor line made double width (U93 27FE), see ST_DW.
-  localparam [3:0] ST_DW      = 4'd9;
+  localparam [4:0] ST_DW      = 5'd9;
   //! ESC ^: row 25 saved and erased for the privacy message (U93 2746).
-  localparam [3:0] ST_PVS     = 4'd10;
+  localparam [4:0] ST_PVS     = 5'd10;
   //! ESC \ after the message: waiting for Ctrl+CLEAR (U93 293E).
-  localparam [3:0] ST_PVW     = 4'd11;
+  localparam [4:0] ST_PVW     = 5'd11;
   //! Row 25 put back after the privacy message (U93 2949).
-  localparam [3:0] ST_PVR     = 4'd12;
+  localparam [4:0] ST_PVR     = 5'd12;
   //! CSI i: the screen copied to the printer (U32 9923), see ST_PS.
-  localparam [3:0] ST_PS      = 4'd13;
+  localparam [4:0] ST_PS      = 5'd13;
   //! A character written while the attribute latch keeps (s_lat_keep): the
   //! cell is read, then written with its own low six attribute bits.
-  localparam [3:0] ST_KEEP    = 4'd14;
+  localparam [4:0] ST_KEEP    = 5'd14;
   //! One row's attribute low bits set to the latch attribute, bits 7-6 and
   //! the characters kept (9 S 014E, U93 140E).
-  localparam [3:0] ST_AFILL   = 4'd15;
+  localparam [4:0] ST_AFILL   = 5'd15;
+  //! CSI X with Graphic Rendition SGR (U93 3652), see ST_ECH.
+  localparam [4:0] ST_ECH     = 5'd16;
+  //! ESC # 5: the cursor line made normal width again (U93 27AF).
+  localparam [4:0] ST_DW5     = 5'd17;
 
-  reg [3:0] s_state;
+  reg [4:0] s_state;
 
   //--------------------------------------------------------------------------
   // Parser states. P_DLE1/P_DLE2 (binary cursor addressing) and P_DCS/
@@ -407,18 +411,42 @@ module terminal_ctrl_tdv #(
   reg       s_nat_in_q;
 
   //! The cursor line is double width (9 S RAM 581B = 41; 48 = normal). Set
-  //! by ESC # 6 and by the check after a move (ST_CHK), cleared by that
-  //! check. While set, characters are stored with attribute 0E and the
-  //! cursor steps two cells (U32 94CB-94DF), and every absolute move takes
-  //! column 2 x (column, at most 40) - 1 (U93 2459-246C).
+  //! by ESC # 6 and by the line-width check (ST_CHK), cleared by that check
+  //! and by ESC # 5. While set the attribute latch holds 0E, the cursor
+  //! steps two cells (U32 94CB-94DF), and every move through U93 2442
+  //! takes column 2 x (column, at most 40) - 1 (2459-246C, dbl_col).
   reg       s_dbl;
-  //! The row the line width was last checked on. The 9 S makes the line
-  //! width follow the attribute of the cursor cell after a move (U32 959F,
-  //! 0E = double width); the core does that check whenever the cursor
-  //! reaches another row (ST_CHK), before it takes the next byte. Which
-  //! moves call 959F, and how it maps the column when the width changes,
-  //! is not modelled (BUGS.md T1.13).
-  reg [7:0] s_chk_row;
+  //! The line-width check is owed (U32 959F): set by each function that
+  //! calls 959F in the firmware, done in ST_CHK before the next byte is
+  //! taken. The callers: every move through 2442 (CSI A B C D H, DLE), BS
+  //! that wraps to the line above, LF, VT, FS, GS, ETB, EM, CSI 2 J,
+  //! CSI 2 K, CSI L / M, the wrap at the end of a line and the roll.
+  reg       s_chk_req;
+  //! The check comes from BS on a double-width line that wrapped to the
+  //! line above: if that line is normal width the cursor goes to column
+  //! 80 (U93 2540).
+  reg       s_chk_bs;
+  //! The check comes from the end of the privacy message (U93 2960): the
+  //! width and the latch follow the cursor cell, the column is not changed.
+  reg       s_chk_pv;
+  //! The erase keeps each cell's attribute bits 5-0 and writes character
+  //! 00 (the firmware's erase with mode 1, U93 153E: the cell is read and
+  //! its attribute written back). Used on a double-width line.
+  reg       s_cl_keep;
+  //! The erase writes s_cl_data into every second cell (EOT on a
+  //! double-width line, U93 24D9).
+  reg       s_cl_two;
+  reg [15:0] s_cl_data;
+  //! A second erase of whole rows after the first (CSI J on a double-width
+  //! line: the line itself with mode 1, the other rows as usual).
+  reg       s_cl2_pend;
+  reg [7:0] s_cl2_r1, s_cl2_r2;
+  //! The erase after a move keeps the attributes (s_cl_keep).
+  reg       s_mv_keep;
+  //! CSI X (ST_ECH): cells left, and whether the row being erased is
+  //! double width.
+  reg [7:0] s_ech_left;
+  reg       s_ech_dbl;
   //! The privacy message is being written (attribute 0, U93 2768).
   reg       s_pv_on;
 
@@ -458,7 +486,7 @@ module terminal_ctrl_tdv #(
   reg [7:0] s_oq [0:7];
   reg [3:0] s_oq_n, s_oq_i;
   reg [1:0] s_oq_dst;
-  reg [3:0] s_oq_ret;  //! the state to go back to when the queue is out
+  reg [4:0] s_oq_ret;  //! the state to go back to when the queue is out
   reg       s_out_valid;
   reg [7:0] s_out_data;
   reg [1:0] s_out_dst;
@@ -566,7 +594,7 @@ module terminal_ctrl_tdv #(
 
   //! Not while a line-width check is due: the byte offered now would be
   //! taken by the FIFO and then not handled.
-  assign ready = (s_state == ST_RUN) && !s_wr_hold && (cursor_row == s_chk_row);
+  assign ready = (s_state == ST_RUN) && !s_wr_hold && !s_chk_req;
 
   reg       s_wr_hold;
   reg [7:0] s_wr_char;
@@ -634,6 +662,8 @@ module terminal_ctrl_tdv #(
                     ? cell_addr(stored_row(top_row, s_cp_src), s_cp_col)
                     : (s_state == ST_RUN)
                     ? cell_addr(stored_row(top_row, s_wk_row), s_wk_col)
+                    : (s_state == ST_CLEAR)
+                    ? cell_addr(stored_row(top_row, s_cl_row), s_cl_col)
                     : (s_state == ST_CHK)
                     ? cell_addr(stored_row(top_row, cursor_row), cursor_col)
                     : cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
@@ -2075,6 +2105,10 @@ module terminal_ctrl_tdv #(
       s_cl_col  <= c1;
       s_cl_erow <= r2;
       s_cl_ecol <= c2;
+      s_cl_keep <= 1'b0;
+      s_cl_two  <= 1'b0;
+      s_cl_data <= BLANK_CELL;
+      s_ph      <= 2'd0;
       s_state   <= ST_CLEAR;
     end
   endtask
@@ -2096,6 +2130,7 @@ module terminal_ctrl_tdv #(
       s_mv_back <= back;
       s_mv_cr1  <= r1; s_mv_cc1 <= c1;
       s_mv_cr2  <= r2; s_mv_cc2 <= c2;
+      s_mv_keep <= 1'b0;
       if (count == 11'd0) start_clear(r1, c1, r2, c2);
       else s_state <= ST_MV_RD;
     end
@@ -2109,6 +2144,7 @@ module terminal_ctrl_tdv #(
     begin
       top_row <= (top_row == ROWS - 1) ? 8'd0 : (top_row + 8'd1);
       walk_reset;
+      s_chk_req <= 1'b1;  // 9583, Graphic Rendition SGR
       if (s_gr == 2'd1 && s_attr != 4'h0) begin
         s_af_pend <= 1'b1;
         s_af_row  <= ROWS[7:0] - 8'd1;
@@ -2124,6 +2160,7 @@ module terminal_ctrl_tdv #(
     begin
       top_row <= (top_row == 8'd0) ? (ROWS[7:0] - 8'd1) : (top_row - 8'd1);
       walk_reset;
+      s_chk_req <= 1'b1;  // 26A4
       if (s_gr == 2'd1 && s_attr != 4'h0) begin
         s_af_pend <= 1'b1;
         s_af_row  <= 8'd0;
@@ -2137,6 +2174,7 @@ module terminal_ctrl_tdv #(
   //! MEASURED: sim/tdv_measured M-B-sm-47h-lf.
   task automatic do_index;
     begin
+      s_chk_req <= 1'b1;  // 2588
       if (cursor_row != ROWS - 1) cursor_row <= cursor_row + 8'd1;
       else if (!s_sw_page) scroll_up;
     end
@@ -2148,12 +2186,14 @@ module terminal_ctrl_tdv #(
   //! 2026-12-06): VT on row 24 and FS on row 0 do nothing at all.
   task automatic do_down_stop;
     begin
+      s_chk_req <= 1'b1;  // 2597
       if (cursor_row != ROWS - 1) cursor_row <= cursor_row + 8'd1;
     end
   endtask
 
   task automatic do_up_stop;
     begin
+      s_chk_req <= 1'b1;  // 26F1
       if (cursor_row != 8'd0) cursor_row <= cursor_row - 8'd1;
     end
   endtask
@@ -2185,6 +2225,7 @@ module terminal_ctrl_tdv #(
         if (cursor_row != ROWS - 1) begin
           cursor_row <= cursor_row + 8'd1;
           cursor_col <= 8'd0;
+          s_chk_req  <= 1'b1;  // 94FE
         end else if (!s_sw_page) begin
           scroll_up;
           cursor_col <= 8'd0;
@@ -2322,7 +2363,7 @@ module terminal_ctrl_tdv #(
   task automatic out_start;
     input [1:0] dst;
     input [3:0] n;
-    input [3:0] ret;
+    input [4:0] ret;
     begin
       s_oq_ret <= ret;
       s_oq_dst <= dst;
@@ -2350,6 +2391,10 @@ module terminal_ctrl_tdv #(
       s_ss3_armed  <= 1'b0;
       s_pending    <= 1'b0;
       s_dbl        <= 1'b0;
+      s_chk_req    <= 1'b0;
+      s_chk_bs     <= 1'b0;
+      s_chk_pv     <= 1'b0;
+      s_cl2_pend   <= 1'b0;
       leds         <= 4'b0000;
       p_state      <= P_GROUND;
     end
@@ -2384,9 +2429,14 @@ module terminal_ctrl_tdv #(
     reg [1:0] pm, ff;  // CSI h / l: Printer mode and Printer form-feed
     reg [7:0] r1;    // CSI L / M with Vertical Editing: rows down to the cursor row
     reg [7:0] rr, cc;  // CSI 6 n: the cursor, counted from 1
+    reg       dk;    // the cursor line is double width (Graphic Rendition SGR)
+    reg [7:0] nc;    // CSI @ / P: the cells to insert or delete
     integer   i;
     begin
       n = par_or(s_par[0], 8'd1);
+      dk = (s_gr == 2'd2) && s_dbl;
+      // U93 38CA: on a double-width line the count is doubled (RLCA).
+      nc = dk ? {n[6:0], n[7]} : n;
       m = COLS[7:0] - cursor_col;
       k = ROWS[7:0] - cursor_row;
       r1 = cursor_row + 8'd1;
@@ -2412,16 +2462,29 @@ module terminal_ctrl_tdv #(
         // moves right and what passes column 80 is lost (the region ends at
         // the start of the next row, 38B7). P (389A) deletes n cells; the
         // rest of the line moves left and blanks come in at the end.
-        "@": if (n >= m) start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
-             else start_move(cursor_row, COLS[7:0] - 8'd1 - n,
-                             cursor_row, COLS[7:0] - 8'd1,
-                             {3'd0, m - n}, 1'b1,
-                             cursor_row, cursor_col, cursor_row, cursor_col + n - 8'd1);
-        "P": if (n >= m) start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
-             else start_move(cursor_row, cursor_col + n,
-                             cursor_row, cursor_col,
-                             {3'd0, m - n}, 1'b0,
-                             cursor_row, COLS[7:0] - n, cursor_row, COLS[7:0] - 8'd1);
+        "@": begin
+          if (nc >= m) start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
+          else start_move(cursor_row, COLS[7:0] - 8'd1 - nc,
+                          cursor_row, COLS[7:0] - 8'd1,
+                          {3'd0, m - nc}, 1'b1,
+                          cursor_row, cursor_col, cursor_row, cursor_col + nc - 8'd1);
+          if (dk) begin s_mv_keep <= 1'b1; s_cl_keep <= 1'b1; end
+        end
+        "P": begin
+          if (nc >= m) start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
+          else start_move(cursor_row, cursor_col + nc,
+                          cursor_row, cursor_col,
+                          {3'd0, m - nc}, 1'b0,
+                          cursor_row, COLS[7:0] - nc, cursor_row, COLS[7:0] - 8'd1);
+          if (dk) begin s_mv_keep <= 1'b1; s_cl_keep <= 1'b1; end
+        end
+        // On a double-width line (38C2) the count is doubled and the
+        // firmware's mode is 1: the cells that come in blank keep their
+        // attribute (MEASURED: M-B-dw-ich, M-B-dw-dch). The cells that
+        // move are moved whole here, attribute bits 7-6 with the
+        // character; whether the firmware moves those bits on a
+        // double-width line was not read out and is NOT MEASURED (BUGS.md
+        // T1.13).
         // L (3901) inserts n blank lines at the cursor row, the lines below
         // move down and those that pass row 25 are lost; M (3906) deletes n
         // lines and blank lines come in at the bottom. The count is limited
@@ -2432,6 +2495,10 @@ module terminal_ctrl_tdv #(
         // L moves them UP, the top ones are lost and blank lines come in at
         // the cursor row; M moves them DOWN and blank lines come in at the
         // top. MEASURED: sim/tdv_measured M-B-sm-7h-*.
+        "L", "M": s_chk_req <= 1'b1;  // 39C4
+        default: ;
+      endcase
+      case (fin)
         "L": if (s_sw_vedit) begin
                if (n >= r1) start_clear(8'd0, 8'd0, cursor_row, COLS[7:0] - 8'd1);
                else start_move(n, 8'd0, 8'd0, 8'd0,
@@ -2459,10 +2526,24 @@ module terminal_ctrl_tdv #(
         // The attribute is written 00 too. MEASURED: after CSI 7 m ABCD CR,
         // CSI 2 X leaves 00/00 in the first two cells (sim/tdv_measured
         // M-B-ech-attr).
-        "X": start_clear(cursor_row, cursor_col, erow, ecol);
+        // With Graphic Rendition SGR (3652) the erase goes cell by cell
+        // and looks at each new row's first cell: on a double-width row it
+        // writes every second cell and keeps the attribute (ST_ECH).
+        // MEASURED: M-B-dw-ech.
+        "X": if (s_gr == 2'd2) begin
+          s_rd_row   <= cursor_row;
+          s_rd_col   <= cursor_col;
+          s_ech_left <= n;
+          s_ech_dbl  <= s_dbl;
+          s_ph       <= 2'd0;
+          s_state    <= ST_ECH;
+        end else start_clear(cursor_row, cursor_col, erow, ecol);
         // Z (3A11) goes back to the tab stop before the cursor, else column
         // 1 (9EB7); it takes no count (CSI 2 Z = CSI Z, spec B-csi-2-5A).
-        "Z": cursor_col <= tab_prev(s_tabs, cursor_col);
+        // On a double-width line (3A1F) the column is halved first and
+        // doubled after. MEASURED: M-B-dw-cbt.
+        "Z": if (s_dbl) cursor_col <= {tab_prev(s_tabs, {1'b0, cursor_col[7:1]}), 1'b0};
+             else cursor_col <= tab_prev(s_tabs, cursor_col);
         // g (3A3C): no parameter or 0 clears the stop at the cursor (9EFE),
         // 3 clears every stop (9F08), any other value does nothing.
         "g": begin
@@ -2497,23 +2578,54 @@ module terminal_ctrl_tdv #(
           s_state   <= ST_APPLY;
         end
 
+        // J (3735) and K (372F) act on parameter 0, 1 and 2 only (373E).
+        // On a double-width line (376F, 37EB) the part on the cursor line is
+        // erased with mode 1 - character 00, the attribute kept - and for J
+        // the other rows as usual. With 2 the line or the screen is erased
+        // whole and the line-width check follows (3874, 3883).
+        // MEASURED: M-B-dw-el0, -el1, -el2, -ed2.
         "J": begin
           s_pending <= 1'b0;
           case (s_par[0])
-            8'd1: start_clear(8'd0, 8'd0, cursor_row, cursor_col);
-            8'd2: start_clear(8'd0, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
-            default: start_clear(cursor_row, cursor_col,
+            8'd1: if (dk) begin
+              start_clear(cursor_row, 8'd0, cursor_row, cursor_col);
+              s_cl_keep <= 1'b1;
+              if (cursor_row != 8'd0) begin
+                s_cl2_pend <= 1'b1; s_cl2_r1 <= 8'd0; s_cl2_r2 <= cursor_row - 8'd1;
+              end
+            end else start_clear(8'd0, 8'd0, cursor_row, cursor_col);
+            8'd2: begin
+              start_clear(8'd0, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+              s_chk_req <= 1'b1;
+            end
+            8'd0: if (dk) begin
+              start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
+              s_cl_keep <= 1'b1;
+              if (cursor_row != ROWS - 1) begin
+                s_cl2_pend <= 1'b1; s_cl2_r1 <= cursor_row + 8'd1; s_cl2_r2 <= ROWS[7:0] - 8'd1;
+              end
+            end else start_clear(cursor_row, cursor_col,
                                  ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+            default: ;
           endcase
         end
 
         "K": begin
           s_pending <= 1'b0;
           case (s_par[0])
-            8'd1: start_clear(cursor_row, 8'd0, cursor_row, cursor_col);
-            8'd2: start_clear(cursor_row, 8'd0, cursor_row, COLS[7:0] - 8'd1);
-            default: start_clear(cursor_row, cursor_col,
-                                 cursor_row, COLS[7:0] - 8'd1);
+            8'd1: begin
+              start_clear(cursor_row, 8'd0, cursor_row, cursor_col);
+              if (dk) s_cl_keep <= 1'b1;
+            end
+            8'd2: begin
+              start_clear(cursor_row, 8'd0, cursor_row, COLS[7:0] - 8'd1);
+              s_chk_req <= 1'b1;
+            end
+            8'd0: begin
+              start_clear(cursor_row, cursor_col, cursor_row, COLS[7:0] - 8'd1);
+              if (dk) s_cl_keep <= 1'b1;
+            end
+            default: ;
           endcase
         end
 
@@ -2563,7 +2675,7 @@ module terminal_ctrl_tdv #(
             s_dbl      <= 1'b0;
             cursor_row <= 8'd0;
             cursor_col <= 8'd0;
-            s_chk_row  <= 8'd0;
+            s_chk_req  <= 1'b0;
             start_clear(8'd0, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
           end
         end
@@ -2655,7 +2767,6 @@ module terminal_ctrl_tdv #(
       s_nat      <= national ? 4'd0 : 4'd4;
       s_ext_in_q <= ext_ctrl;
       s_nat_in_q <= national;
-      s_chk_row  <= 8'd0;
       s_pv_on    <= 1'b0;
       s_sw_vedit <= 1'b0; s_sw_bolwrap <= 1'b0; s_sw_crlf <= 1'b0;
       s_sw_eolwrap <= 1'b0; s_sw_page <= 1'b0; s_sw_urep <= 4'd2;
@@ -2665,6 +2776,10 @@ module terminal_ctrl_tdv #(
       s_lat_keep <= 1'b1; s_keep_q <= 10'd0;
       s_u_so <= urep_attr(4'd2); s_u_cur <= 4'h0;
       s_af_pend <= 1'b0; s_af_row <= 8'd0;
+      s_chk_req <= 1'b0; s_chk_bs <= 1'b0; s_chk_pv <= 1'b0;
+      s_cl_keep <= 1'b0; s_cl_two <= 1'b0; s_cl_data <= BLANK_CELL;
+      s_cl2_pend <= 1'b0; s_cl2_r1 <= 8'd0; s_cl2_r2 <= 8'd0;
+      s_mv_keep <= 1'b0; s_ech_left <= 8'd0; s_ech_dbl <= 1'b0;
       s_wk_row <= 8'd0; s_wk_col <= 8'd0; s_wk_c <= 6'd0; s_wk_ph <= 1'b0;
       s_rd_row <= 8'd0; s_rd_col <= 8'd0; s_ph <= 2'd0;
       s_dw_e   <= 8'd0; s_dw_cell <= 16'd0;
@@ -2700,24 +2815,32 @@ module terminal_ctrl_tdv #(
 
         //----------------------------------------------------------------
         ST_CLEAR: begin
-          ram_we    <= 1'b1;
-          ram_waddr <= cell_addr(stored_row(top_row, s_cl_row), s_cl_col);
-          ram_wdata <= BLANK_CELL;
-
-          if (s_cl_row == s_cl_erow && s_cl_col == s_cl_ecol) begin
-            s_state <= ST_RUN;
-            if (s_af_pend) begin
-              s_af_pend <= 1'b0;
-              s_rd_row  <= s_af_row;
-              s_rd_col  <= 8'd0;
-              s_ph      <= 2'd0;
-              s_state   <= ST_AFILL;
-            end
-          end else if (s_cl_col == COLS - 1) begin
-            s_cl_col <= 8'd0;
-            s_cl_row <= s_cl_row + 8'd1;
+          if (s_cl_keep && s_ph == 2'd0) begin
+            s_ph <= 2'd1;  // the cell is read first
           end else begin
-            s_cl_col <= s_cl_col + 8'd1;
+            s_ph      <= 2'd0;
+            ram_we    <= 1'b1;
+            ram_waddr <= cell_addr(stored_row(top_row, s_cl_row), s_cl_col);
+            ram_wdata <= s_cl_keep ? {2'b00, ram_rdata2[13:8], 8'h00} : s_cl_data;
+
+            if (s_cl_row == s_cl_erow && s_cl_col == s_cl_ecol) begin
+              s_state <= ST_RUN;
+              if (s_cl2_pend) begin
+                s_cl2_pend <= 1'b0;
+                start_clear(s_cl2_r1, 8'd0, s_cl2_r2, COLS[7:0] - 8'd1);
+              end else if (s_af_pend) begin
+                s_af_pend <= 1'b0;
+                s_rd_row  <= s_af_row;
+                s_rd_col  <= 8'd0;
+                s_ph      <= 2'd0;
+                s_state   <= ST_AFILL;
+              end
+            end else if (s_cl_col == COLS - 1) begin
+              s_cl_col <= 8'd0;
+              s_cl_row <= s_cl_row + 8'd1;
+            end else begin
+              s_cl_col <= s_cl_col + (s_cl_two ? 8'd2 : 8'd1);
+            end
           end
         end
 
@@ -2764,7 +2887,10 @@ module terminal_ctrl_tdv #(
             else s_mv_dcol <= s_mv_dcol + 8'd1;
           end
           s_mv_left <= s_mv_left - 11'd1;
-          if (s_mv_left == 11'd1) start_clear(s_mv_cr1, s_mv_cc1, s_mv_cr2, s_mv_cc2);
+          if (s_mv_left == 11'd1) begin
+            start_clear(s_mv_cr1, s_mv_cc1, s_mv_cr2, s_mv_cc2);
+            if (s_mv_keep) s_cl_keep <= 1'b1;
+          end
           else s_state <= ST_MV_RD;
         end
 
@@ -2807,24 +2933,41 @@ module terminal_ctrl_tdv #(
                   if (s_ap_row_q != 8'd0 && s_ap_row_q <= ROWS &&
                       s_ap_col_q != 8'd0 && s_ap_col_q <= COLS) begin
                     cursor_row <= s_ap_row_q - 8'd1;
-                    cursor_col <= s_ap_col_q - 8'd1;
+                    cursor_col <= dbl_col(s_dbl, s_ap_col_q - 8'd1);
+                    s_chk_req  <= 1'b1;
                   end
                 end
                 // CUU/CUD (9 S U93 35D3/35E8) refuse a count of 25 or more,
                 // CUF/CUB (35FB/360E) 80 or more; a smaller count that
                 // would leave the screen is refused by 2442.
-                AP_CUU: if (s_ap_row_q < 8'd25 && s_ap_row_q <= cursor_row)
+                // Each goes through 2442 with the new place: on a
+                // double-width line the column is doubled there, also
+                // when only the row changed, and the line-width check
+                // follows. MEASURED: M-B-dw-cuf3, -cub1, -two-rows.
+                AP_CUU: if (s_ap_row_q < 8'd25 && s_ap_row_q <= cursor_row) begin
                   cursor_row <= cursor_row - s_ap_row_q;
+                  cursor_col <= dbl_col(s_dbl, cursor_col);
+                  s_chk_req  <= 1'b1;
+                end
                 AP_CUD: begin
                   ap_sum = {1'b0, cursor_row} + {1'b0, s_ap_row_q};
-                  if (s_ap_row_q < 8'd25 && ap_sum < ROWS) cursor_row <= ap_sum[7:0];
+                  if (s_ap_row_q < 8'd25 && ap_sum < ROWS) begin
+                    cursor_row <= ap_sum[7:0];
+                    cursor_col <= dbl_col(s_dbl, cursor_col);
+                    s_chk_req  <= 1'b1;
+                  end
                 end
                 AP_CUF: begin
                   ap_sum = {1'b0, cursor_col} + {1'b0, s_ap_row_q};
-                  if (s_ap_row_q < 8'd80 && ap_sum < COLS) cursor_col <= ap_sum[7:0];
+                  if (s_ap_row_q < 8'd80 && ap_sum < COLS) begin
+                    cursor_col <= dbl_col(s_dbl, ap_sum[7:0]);
+                    s_chk_req  <= 1'b1;
+                  end
                 end
-                AP_CUB: if (s_ap_row_q < 8'd80 && s_ap_row_q <= cursor_col)
-                  cursor_col <= cursor_col - s_ap_row_q;
+                AP_CUB: if (s_ap_row_q < 8'd80 && s_ap_row_q <= cursor_col) begin
+                  cursor_col <= dbl_col(s_dbl, cursor_col - s_ap_row_q);
+                  s_chk_req  <= 1'b1;
+                end
                 AP_CHA: cursor_col <=
                     (s_ap_row_q <= COLS) ? (s_ap_row_q - 8'd1) : (COLS[7:0] - 8'd1);
                 AP_VPA: cursor_row <=
@@ -2935,16 +3078,101 @@ module terminal_ctrl_tdv #(
         end
 
         //----------------------------------------------------------------
-        // The line width follows the cursor cell (U32 959F): a cell with
-        // attribute 0E is on a double-width line.
+        // The line-width check (U32 959F, Graphic Rendition SGR only).
+        // The cursor cell has attribute 0E (bits 5-0):
+        //   - the line was normal: the latch gets 0E, column c becomes
+        //     2c - 1 (column 1 stays, at most 79), the line is double;
+        //   - it was double already: column 80 becomes 79.
+        // Otherwise: the latch gets the attribute of the last CSI m back
+        // (581C; 10 = its keep state), and if the line was double the
+        // column becomes (c + 1) / 2 and the line is normal.
+        // MEASURED: M-B-dw-leave-*, M-B-dw-enter-*.
         //----------------------------------------------------------------
         ST_CHK: begin
           if (s_ph == 2'd0) s_ph <= 2'd1;
           else begin
             s_ph      <= 2'd0;
-            s_dbl     <= (ram_rdata2[11:8] == 4'hE);
-            s_chk_row <= cursor_row;
+            s_chk_req <= 1'b0;
+            s_chk_bs  <= 1'b0;
+            s_chk_pv  <= 1'b0;
             s_state   <= ST_RUN;
+            if (ram_rdata2[13:8] == 6'h0E) begin
+              if (!s_dbl) begin
+                if (!s_chk_pv)
+                  cursor_col <= (cursor_col >= 8'd39) ? 8'd78 : {cursor_col[6:0], 1'b0};
+                s_dbl <= 1'b1;
+              end else if (cursor_col == 8'd79) cursor_col <= 8'd78;
+            end else begin
+              if (s_attr_sv[4]) s_lat_keep <= 1'b1;
+              else begin s_attr <= s_attr_sv[3:0]; s_lat_keep <= 1'b0; end
+              if (s_dbl) begin
+                cursor_col <= s_chk_bs ? 8'd79 : {1'b0, cursor_col[7:1]};
+                s_dbl      <= 1'b0;
+              end
+            end
+          end
+        end
+
+        //----------------------------------------------------------------
+        // CSI X, Graphic Rendition SGR (U93 3652). Cell by cell from the
+        // cursor: on a normal row character 00 and attribute 00, the next
+        // cell; on a double-width row character 00 with the attribute
+        // kept, two cells on. At the end of a row it goes on in column 1 of
+        // the next one and reads that cell: attribute 0E means the row is
+        // double width (367C). It stops after the count or after row 25.
+        //----------------------------------------------------------------
+        ST_ECH: begin
+          case (s_ph)
+            2'd0: s_ph <= 2'd1;
+            2'd1: begin
+              ram_we    <= 1'b1;
+              ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
+              ram_wdata <= s_ech_dbl ? {2'b00, ram_rdata2[13:8], 8'h00} : 16'h0000;
+              s_ech_left <= s_ech_left - 8'd1;
+              s_ph       <= 2'd0;
+              if (s_ech_left == 8'd1) s_state <= ST_RUN;
+              else if (s_rd_col >= (s_ech_dbl ? 8'd78 : 8'd79)) begin
+                if (s_rd_row == ROWS - 1) s_state <= ST_RUN;
+                else begin
+                  s_rd_row <= s_rd_row + 8'd1;
+                  s_rd_col <= 8'd0;
+                  s_ph     <= 2'd2;
+                end
+              end else s_rd_col <= s_rd_col + (s_ech_dbl ? 8'd2 : 8'd1);
+            end
+            2'd2: s_ph <= 2'd3;
+            default: begin
+              s_ech_dbl <= (ram_rdata2[13:8] == 6'h0E);
+              s_ph      <= 2'd1;
+            end
+          endcase
+        end
+
+        //----------------------------------------------------------------
+        // ESC # 5 (U93 27AF): cell e (1-40) gets the character and
+        // attribute bits 7-6 of cell 2e - 1 with attribute bits 5-0 = 00
+        // (the latch is loaded with 00 for it, 27BF), cells 41-80 get
+        // 00/00; the cursor column becomes (c + 1) / 2 and the line is
+        // normal (95C3). The latch stays 00 until the next line-width
+        // check. MEASURED: M-B-dw-esc5, M-B-dw-esc5-cr.
+        //----------------------------------------------------------------
+        ST_DW5: begin
+          if (s_ph == 2'd0) s_ph <= 2'd1;
+          else begin
+            s_ph      <= 2'd0;
+            ram_we    <= 1'b1;
+            ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_dw_e);
+            ram_wdata <= {ram_rdata2[15:14], 6'h00, ram_rdata2[7:0]};
+            if (s_dw_e == 8'd39) begin
+              cursor_col <= {1'b0, cursor_col[7:1]};
+              s_dbl      <= 1'b0;
+              s_attr     <= 4'h0;
+              s_lat_keep <= 1'b0;
+              start_clear(s_rd_row, 8'd40, s_rd_row, COLS[7:0] - 8'd1);
+            end else begin
+              s_dw_e   <= s_dw_e + 8'd1;
+              s_rd_col <= {s_dw_e[6:0] + 7'd1, 1'b0};
+            end
           end
         end
 
@@ -2952,8 +3180,8 @@ module terminal_ctrl_tdv #(
         // ESC # 6 (U93 27FE): from column 40 down to column 1 (from 1),
         // cell 2e gets a space with bits 7-6 of its attribute 0, and cell
         // 2e-1 the character and bits 7-6 of cell e; then the low bits of
-        // the whole row become 0E, bits 7-6 kept (014E; GUESS, NOT
-        // VALIDATED that 014E keeps them - the spec case has none). The firmware
+        // the whole row become 0E, bits 7-6 kept (014E keeps them
+        // when 0181 was called with B = 1, as it is at 2837; U93 1443). The firmware
         // writes each cell twice (character, then attribute); here each
         // cell is written once with the value it ends with. Then the
         // cursor column is doubled (at most column 79 from 1) and the line
@@ -3005,6 +3233,7 @@ module terminal_ctrl_tdv #(
               cursor_col <= 8'd0;
               s_pending  <= 1'b0;
               s_pv_on    <= 1'b1;
+              s_dbl      <= 1'b0;  // 276B
               p_state    <= P_PRIV;
               s_state    <= ST_RUN;
             end else begin
@@ -3034,12 +3263,11 @@ module terminal_ctrl_tdv #(
             s_sw_page  <= s_pv_page;  // 2992
             // The attribute latch again (2955-298C): Attr. - its keep
             // state (00A6); Underline - 5823; SGR - 581C, or the keep
-            // state when 581C is 10 (the double-width case, 2960, is the
-            // line-width check's).
+            // state when 581C is 10, or 0E and a double-width line when
+            // the cursor cell has attribute 0E (2960; done in ST_CHK).
             if (s_gr == 2'd0) s_lat_keep <= 1'b1;
             else if (s_gr == 2'd1) begin s_attr <= s_u_cur; s_lat_keep <= 1'b0; end
-            else if (s_attr_sv[4]) s_lat_keep <= 1'b1;
-            else begin s_attr <= s_attr_sv[3:0]; s_lat_keep <= 1'b0; end
+            else begin s_chk_req <= 1'b1; s_chk_pv <= 1'b1; end
             s_pv_on    <= 1'b0;
             s_state    <= ST_RUN;
           end else begin
@@ -3146,7 +3374,8 @@ module terminal_ctrl_tdv #(
               // It used to clamp to the last row/column instead.
               if (s_dle_row < ROWS[6:0] && byte_data[6:0] < COLS[6:0]) begin
                 cursor_row <= {1'b0, s_dle_row};
-                cursor_col <= {1'b0, byte_data[6:0]};
+                cursor_col <= dbl_col(s_dbl, {1'b0, byte_data[6:0]});  // 267E -> 2442
+                s_chk_req  <= 1'b1;
               end
             end else if (p_state == P_TAKE) begin
               p_state <= P_GROUND;
@@ -3188,6 +3417,13 @@ module terminal_ctrl_tdv #(
                 s_dw_e   <= 8'd39;
                 s_ph     <= 2'd0;
                 s_state  <= ST_DW;
+              end
+              if (byte_data == "5" && s_dbl) begin
+                s_rd_row <= cursor_row;
+                s_rd_col <= 8'd0;
+                s_dw_e   <= 8'd0;
+                s_ph     <= 2'd0;
+                s_state  <= ST_DW5;
               end
             end else if (p_state == P_PRIV) begin
               // The privacy message text (U93 28F5): ESC starts the end,
@@ -3282,6 +3518,14 @@ module terminal_ctrl_tdv #(
                   s_pending  <= 1'b0;
                   cursor_col <= 8'd0;
                   start_clear(cursor_row, 8'd0, cursor_row, COLS[7:0]-8'd1);
+                  // On a double-width line (24D1) a space goes into every
+                  // second cell from column 79 down to 1 instead, through
+                  // the latch (0E). MEASURED: M-B-dw-eot.
+                  if (s_gr == 2'd2 && s_dbl) begin
+                    s_cl_ecol <= 8'd78;
+                    s_cl_two  <= 1'b1;
+                    s_cl_data <= 16'h0E20;
+                  end
                 end
                 8'h05: leds[0] <= 1'b1;                                  // ENQ LED1 on
                 8'h06: leds[1] <= 1'b1;                                  // ACK LED2 on
@@ -3292,18 +3536,38 @@ module terminal_ctrl_tdv #(
                 // MEASURED: sim/tdv_measured M-B-sm-31h-*.
                 8'h08: begin
                   s_pending <= 1'b0;
-                  if (cursor_col != 8'd0) cursor_col <= cursor_col - 8'd1;
+                  // On a double-width line (2526): one column left (007F),
+                  // then one more with the wrap to the line above (0082).
+                  // From column 1 it wraps only with Begin of Line Wrap On,
+                  // and then the line-width check follows; a normal line
+                  // above leaves the cursor in column 80 (2540).
+                  // MEASURED: M-B-dw-bs, M-B-dw-enter-bs-wrap.
+                  if (s_dbl && cursor_col >= 8'd2) cursor_col <= cursor_col - 8'd2;
+                  else if (s_dbl && cursor_col == 8'd1) begin
+                    if (cursor_row != 8'd0) begin
+                      cursor_row <= cursor_row - 8'd1;
+                      cursor_col <= COLS[7:0] - 8'd1;
+                    end else cursor_col <= 8'd0;
+                  end
+                  else if (cursor_col != 8'd0) cursor_col <= cursor_col - 8'd1;
                   else if (s_sw_bolwrap && cursor_row != 8'd0) begin
                     cursor_row <= cursor_row - 8'd1;
                     cursor_col <= COLS[7:0] - 8'd1;
+                    s_chk_req  <= 1'b1;
+                    s_chk_bs   <= s_dbl;
                   end
                 end
                 // HT (9 S U93 2551): nothing with Extended Control Off (5F22
                 // = 0, MEASURED); with it On, the next tab stop or the last
                 // column (U32 9E99, see s_tabs). On a normal-width line (581B
-                // = 48) the column is used as it is; the double-width path
-                // (255E) is not modelled.
-                8'h09: if (s_ext) begin s_pending <= 1'b0; cursor_col <= tab_next(s_tabs, cursor_col); end
+                // = 48) the column is used as it is; on a double-width line
+                // (255E) it is halved first, and the stop found is doubled,
+                // at most column 79. MEASURED: M-B-dw-ht, M-B-dw-cr-ht.
+                8'h09: if (s_ext) begin
+                  s_pending <= 1'b0;
+                  if (s_dbl) cursor_col <= dbl_col(1'b1, tab_next(s_tabs, {1'b0, cursor_col[7:1]}));
+                  else cursor_col <= tab_next(s_tabs, cursor_col);
+                end
                 8'h0A: begin s_pending <= 1'b0; do_index; end            // LF cursor down
                 8'h0B: begin s_pending <= 1'b0; do_down_stop; end        // VT cursor down, no roll on row 24 (MEASURED)
                 // FF: the picture rolls UP one line, the cursor stays in the
@@ -3349,12 +3613,16 @@ module terminal_ctrl_tdv #(
                 // (MEASURED). It used to move the cursor down. The line rolled
                 // in at the top is cleared, as for FF.
                 8'h17: begin s_pending <= 1'b0; scroll_down; end
-                8'h18: begin s_pending <= 1'b0; if (cursor_col != COLS-1) cursor_col <= cursor_col + 8'd1; end  // CAN cursor right
+                // CAN (26BF) is the cursor step after a stored character
+                // (94C8): two cells on a double-width line, and the wrap
+                // with End of Line Wrap On. MEASURED: M-B-dw-can.
+                8'h18: begin s_pending <= 1'b0; step_cursor; end
                 8'h19: begin                                             // EM erase page + cursor home (MEASURED)
                   s_pending  <= 1'b0;
                   walk_reset;                                            // U32 9594
                   cursor_row <= 8'd0;
                   cursor_col <= 8'd0;
+                  s_chk_req  <= 1'b1;                                    // 26CC
                   start_clear(8'd0, 8'd0, ROWS[7:0]-8'd1, COLS[7:0]-8'd1);
                 end
                 8'h1B: begin                                             // ESC
@@ -3373,6 +3641,7 @@ module terminal_ctrl_tdv #(
                   s_pending  <= 1'b0;
                   cursor_row <= 8'd0;
                   cursor_col <= 8'd0;
+                  s_chk_req  <= 1'b1;                                    // 26F7
                 end
                 // US (U93 26FA): only with the TD720 graphics board (RAM
                 // 5953 = 'G'): 1F goes to the board, the cursor is hidden
@@ -3545,9 +3814,10 @@ module terminal_ctrl_tdv #(
 
               endcase
             end
-          end else if (cursor_row != s_chk_row) begin
-            // The cursor is on another row: check its width first.
-            if (!ram_we) begin
+          end else if (s_chk_req) begin
+            // The line-width check is owed: done before the next byte.
+            if (s_gr != 2'd2) s_chk_req <= 1'b0;
+            else if (!ram_we) begin
               s_ph    <= 2'd0;
               s_state <= ST_CHK;
             end
