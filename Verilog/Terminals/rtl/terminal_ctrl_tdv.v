@@ -210,6 +210,9 @@ module terminal_ctrl_tdv #(
   //! A character written while the attribute latch keeps (s_lat_keep): the
   //! cell is read, then written with its own low six attribute bits.
   localparam [3:0] ST_KEEP    = 4'd14;
+  //! One row's attribute low bits set to the latch attribute, bits 7-6 and
+  //! the characters kept (9 S 014E, U93 140E).
+  localparam [3:0] ST_AFILL   = 4'd15;
 
   reg [3:0] s_state;
 
@@ -330,11 +333,8 @@ module terminal_ctrl_tdv #(
 
   //! Extended Control Mode now (9 S RAM 5F22): 0 Off, 1 On.
   reg       s_ext;
-  //! Graphic Rendition (9 S RAM 5F24): 0 Attr., 2 SGR. 1 is a third
-  //! setting the host can reach with one CSI 62 h from Attr.; the 9 S
-  //! handles it in its own branches (2343, 25B4) and the core does NOT
-  //! model them: with 1, high bytes 20-7E are dropped and SO is ignored
-  //! (BUGS.md T1.13).
+  //! Graphic Rendition (9 S RAM 5F24): 0 Attr., 1 Underline (see s_u_so),
+  //! 2 SGR. The host reaches Underline with one CSI 62 h from Attr.
   reg [1:0] s_gr;
   //! The national set in use (9 S RAM 5821), the column of the national
   //! tables: 0 Norwegian ... 4 US (see the `national` port). CSI n U
@@ -380,6 +380,27 @@ module terminal_ctrl_tdv #(
   reg       s_lat_keep;
   //! A character waiting for its cell to be read (ST_KEEP): code and bits 7-6.
   reg [9:0] s_keep_q;
+  //! GRAPHIC RENDITION UNDERLINE (5F24 = 1), 9 S U93 25B4, 265D, 2343:
+  //!   - SO loads the attribute latch with the attribute the Underline
+  //!     representation switch gives (5F2C through 25DB, see urep_attr) and
+  //!     keeps it in 581D and 5823; SI loads the latch with 00 (5823 = 0,
+  //!     581D kept). At start-up 581D is worked out the same way and 5823
+  //!     is 0 (U32 9605).
+  //!   - a byte of A0-FE: attribute 581D is written into the cursor cell
+  //!     (009D), then the 7-bit byte is printed as usual. With the latch in
+  //!     its keep state the character keeps that attribute; with the latch
+  //!     loaded (after SO or SI) the latch's attribute replaces it.
+  //!   - after a roll with a latch attribute that is not 0, the row that
+  //!     came in gets that attribute (955B / 26A7, 014E).
+  //! MEASURED: sim/tdv_measured M-B-u-*.
+  reg [3:0] s_u_so;   //! RAM 581D
+  reg [3:0] s_u_cur;  //! RAM 5823
+  //! Set for the one put_cell of an A0-FE byte in Underline mode.
+  reg       s_u_once;
+  //! The row a roll brought in gets the latch attribute when its erase is
+  //! done (Underline mode, see ST_AFILL).
+  reg       s_af_pend;
+  reg [7:0] s_af_row;
 
   //! The board inputs as last seen, to notice the operator changing them.
   reg       s_ext_in_q;
@@ -2080,18 +2101,33 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
+  //! The roll up (U32 955B). Afterwards, by Graphic Rendition: Attr. - the
+  //! attribute walk starts again (9594); Underline - if the latch attribute
+  //! is not 0, row 25 gets it (9570-957B, 014E; read in the ROM, NOT
+  //! MEASURED); SGR - the line-width check (959F).
   task automatic scroll_up;
     begin
       top_row <= (top_row == ROWS - 1) ? 8'd0 : (top_row + 8'd1);
-      walk_reset;  // U32 955B -> 9594
+      walk_reset;
+      if (s_gr == 2'd1 && s_attr != 4'h0) begin
+        s_af_pend <= 1'b1;
+        s_af_row  <= ROWS[7:0] - 8'd1;
+      end
       start_clear(ROWS[7:0] - 8'd1, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
     end
   endtask
 
+  //! The roll down (ETB, U93 269A). Afterwards: the line-width check, then
+  //! Attr. - the walk starts again; Underline - row 1 gets the latch
+  //! attribute (26B0, 014E; read in the ROM, NOT MEASURED).
   task automatic scroll_down;
     begin
       top_row <= (top_row == 8'd0) ? (ROWS[7:0] - 8'd1) : (top_row - 8'd1);
-      walk_reset;  // U32 9594 after ETB
+      walk_reset;
+      if (s_gr == 2'd1 && s_attr != 4'h0) begin
+        s_af_pend <= 1'b1;
+        s_af_row  <= 8'd0;
+      end
       start_clear(8'd0, 8'd0, 8'd0, COLS[7:0] - 8'd1);
     end
   endtask
@@ -2208,7 +2244,12 @@ module terminal_ctrl_tdv #(
       // The latch keeps (00A6): the cell is read first and its own low six
       // attribute bits go back with the character (U93 14AC-14BD). The
       // privacy text and a double-width line load the latch themselves.
-      if (s_lat_keep && !s_pv_on && !s_dbl) begin
+      if (s_u_once && s_lat_keep && !s_pv_on) begin
+        // Underline mode, a byte of A0-FE: 009D wrote 581D into the cell
+        // just before, and the keeping latch leaves it there.
+        ram_wdata <= {attr[7:6], 2'b00, s_u_so, code};
+        step_cursor;
+      end else if (s_lat_keep && !s_pv_on && !s_dbl) begin
         ram_we   <= 1'b0;
         s_keep_q <= {attr[7:6], code};
         s_rd_row <= cursor_row;
@@ -2256,6 +2297,16 @@ module terminal_ctrl_tdv #(
       s_wk_ph  <= 1'b0;
     end
   endtask
+
+  //! U93 25DB: the attribute SO gives in Underline mode, from the Underline
+  //! representation switch 5F2C (0-13): 0 gives 04, 1-4 give 00-03, 5-13
+  //! give 05-0D.
+  function automatic [3:0] urep_attr;
+    input [3:0] r;
+    begin
+      urep_attr = (r == 4'd0) ? 4'h4 : (r < 4'd5) ? (r - 4'd1) : r;
+    end
+  endfunction
 
   //! U93 2442 on a double-width line: an absolute move takes column
   //! 2 x (column, at most 40) - 1, 1-based (2459-246C). From 0: 2 x min(c, 39).
@@ -2609,7 +2660,11 @@ module terminal_ctrl_tdv #(
       s_sw_vedit <= 1'b0; s_sw_bolwrap <= 1'b0; s_sw_crlf <= 1'b0;
       s_sw_eolwrap <= 1'b0; s_sw_page <= 1'b0; s_sw_urep <= 4'd2;
       s_sw_prn <= 2'd0; s_sw_ff <= 2'd0; s_pv_page <= 1'b0;
-      s_lat_keep <= 1'b0; s_keep_q <= 10'd0;
+      // U32 9605, called at start-up: the latch in its keep state (00A6),
+      // 581D from the Underline representation, 5823 = 0.
+      s_lat_keep <= 1'b1; s_keep_q <= 10'd0;
+      s_u_so <= urep_attr(4'd2); s_u_cur <= 4'h0;
+      s_af_pend <= 1'b0; s_af_row <= 8'd0;
       s_wk_row <= 8'd0; s_wk_col <= 8'd0; s_wk_c <= 6'd0; s_wk_ph <= 1'b0;
       s_rd_row <= 8'd0; s_rd_col <= 8'd0; s_ph <= 2'd0;
       s_dw_e   <= 8'd0; s_dw_cell <= 16'd0;
@@ -2627,6 +2682,7 @@ module terminal_ctrl_tdv #(
       // 7-bit value to 5814); what that value does depends on Graphic
       // Rendition, see P_GROUND.
       s_b = byte_data[7] ? {1'b0, byte_data[6:0]} : byte_data;
+      s_u_once = 1'b0;
 
       // The operator set the terminal up again: the run-time flags follow.
       if (ext_ctrl != s_ext_in_q) begin
@@ -2650,6 +2706,13 @@ module terminal_ctrl_tdv #(
 
           if (s_cl_row == s_cl_erow && s_cl_col == s_cl_ecol) begin
             s_state <= ST_RUN;
+            if (s_af_pend) begin
+              s_af_pend <= 1'b0;
+              s_rd_row  <= s_af_row;
+              s_rd_col  <= 8'd0;
+              s_ph      <= 2'd0;
+              s_state   <= ST_AFILL;
+            end
           end else if (s_cl_col == COLS - 1) begin
             s_cl_col <= 8'd0;
             s_cl_row <= s_cl_row + 8'd1;
@@ -2817,6 +2880,25 @@ module terminal_ctrl_tdv #(
         end
 
         //----------------------------------------------------------------
+        // 014E on one row: every cell's attribute bits 5-0 become the latch
+        // attribute, bits 7-6 and the character stay.
+        //----------------------------------------------------------------
+        ST_AFILL: begin
+          case (s_ph)
+            2'd0: s_ph <= 2'd1;   // the erase's last write lands
+            2'd1: s_ph <= 2'd2;   // the RAM takes the address
+            default: begin
+              ram_we    <= 1'b1;
+              ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
+              ram_wdata <= {ram_rdata2[15:14], 2'b00, s_attr, ram_rdata2[7:0]};
+              s_ph      <= 2'd1;
+              if (s_rd_col == COLS - 1) s_state <= ST_RUN;
+              else s_rd_col <= s_rd_col + 8'd1;
+            end
+          endcase
+        end
+
+        //----------------------------------------------------------------
         // A character written while the latch keeps: the cell's own low six
         // attribute bits, the character's bits 7-6, then the cursor step.
         //----------------------------------------------------------------
@@ -2950,6 +3032,14 @@ module terminal_ctrl_tdv #(
             cursor_row <= s_pv_crow;
             cursor_col <= s_pv_ccol;
             s_sw_page  <= s_pv_page;  // 2992
+            // The attribute latch again (2955-298C): Attr. - its keep
+            // state (00A6); Underline - 5823; SGR - 581C, or the keep
+            // state when 581C is 10 (the double-width case, 2960, is the
+            // line-width check's).
+            if (s_gr == 2'd0) s_lat_keep <= 1'b1;
+            else if (s_gr == 2'd1) begin s_attr <= s_u_cur; s_lat_keep <= 1'b0; end
+            else if (s_attr_sv[4]) s_lat_keep <= 1'b1;
+            else begin s_attr <= s_attr_sv[3:0]; s_lat_keep <= 1'b0; end
             s_pv_on    <= 1'b0;
             s_state    <= ST_RUN;
           end else begin
@@ -3232,8 +3322,26 @@ module terminal_ctrl_tdv #(
                 // SO (U93 25AB): with Graphic Rendition Attr. the marks
                 // loop (P_SO); with SGR nothing. SI (265D) does nothing
                 // with Attr. or SGR. (s_shift is not used for drawing.)
-                8'h0E: begin s_shift <= 1'b1; if (s_gr == 2'd0) p_state <= P_SO; end
-                8'h0F: s_shift <= 1'b0;
+                // With Underline: SO loads the latch from the Underline
+                // representation (25B4), SI with 00 (2662), see s_u_so.
+                8'h0E: begin
+                  s_shift <= 1'b1;
+                  if (s_gr == 2'd0) p_state <= P_SO;
+                  if (s_gr == 2'd1) begin
+                    s_attr     <= urep_attr(s_sw_urep);
+                    s_lat_keep <= 1'b0;
+                    s_u_so     <= urep_attr(s_sw_urep);
+                    s_u_cur    <= urep_attr(s_sw_urep);
+                  end
+                end
+                8'h0F: begin
+                  s_shift <= 1'b0;
+                  if (s_gr == 2'd1) begin
+                    s_attr     <= 4'h0;
+                    s_lat_keep <= 1'b0;
+                    s_u_cur    <= 4'h0;
+                  end
+                end
                 8'h10: p_state <= P_DLE1;                                // DLE - binary cursor addressing
                 8'h15: leds[2] <= 1'b1;                                  // NAK LED3 on
                 8'h16: leds <= 4'b0000;                                  // SYN all lamps off
@@ -3290,11 +3398,13 @@ module terminal_ctrl_tdv #(
                   // mark (U93 25F2); with SGR it is printed as the 7-bit
                   // byte (spec B-high-A0 / C1 / E1; DB is 5B, which the
                   // national table makes 02/40 in Norwegian, B-high-DB).
-                  // Graphic Rendition 1 (2343) is not modelled: dropped.
+                  // With Underline (2343) attribute 581D goes into the
+                  // cursor cell and the 7-bit byte is printed (s_u_so).
                   // 7F (and FF) is dropped in every case.
-                  if (byte_data[7] && s_gr != 2'd2) begin
-                    if (s_gr == 2'd0 && s_b != 8'h7F) put_mark(mark_attr(s_b));
+                  if (byte_data[7] && s_gr == 2'd0) begin
+                    if (s_b != 8'h7F) put_mark(mark_attr(s_b));
                   end else if (s_b < 8'h7F) begin
+                    s_u_once = byte_data[7] && (s_gr == 2'd1);
                     if (s_pending) begin
                       s_pending  <= 1'b0;
                       cursor_col <= 8'd0;
