@@ -186,6 +186,12 @@ module terminal_ctrl_tdv_tb;
       byte_valid = 1'b1;
       @(posedge clk);
       byte_valid = 1'b0;
+      // A character can take more than one clock now: with the attribute
+      // latch in its keep state (as the 9 S leaves it at start-up, U32
+      // 9605) the core reads the cell before it writes it, and the cursor
+      // steps when that is done. Wait until the core is ready again.
+      @(posedge clk);
+      while (!ready) @(posedge clk);
     end
   endtask
 
