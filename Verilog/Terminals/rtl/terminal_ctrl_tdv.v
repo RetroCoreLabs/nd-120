@@ -279,6 +279,12 @@ module terminal_ctrl_tdv #(
   //! sets it (see AP_SGR). It was four VT100-style flag bits until
   //! 07-DEC-2026.
   reg [3:0] s_attr;
+  //! 9 S RAM 581C: the attribute the last CSI m gave (10 after CSI 50 m). On
+  //! a double-width line the latch holds 0E and this keeps the SGR value; it
+  //! goes back into the latch when the cursor leaves the line (U32 95B2).
+  reg [4:0] s_attr_sv;
+  //! CSI m: the attribute being built from the parameters (register C, 3B42).
+  reg [3:0] s_sgr_c;
   //! ESC A .. ESC L (9 S U93 2996): the NEXT byte, any byte, is stored as
   //! ONE cell with code = byte - 20h + 00/40/80/C0 (A,E,I / B,F,J / C,G,K /
   //! D,H,L; the table at 29A8) and attribute bits 7-6 = 1 (A-D), 2 (E-H) or
@@ -2214,6 +2220,8 @@ module terminal_ctrl_tdv #(
       s_cursor_vis <= 1'b1;
       rev_screen   <= 1'b0;
       s_attr       <= 4'h0;
+      s_attr_sv    <= 5'h00;
+      s_sgr_c      <= 4'h0;
       s_lset_armed <= 1'b0;
       s_lset_code  <= 2'b00;
       s_lset_attr  <= 2'b00;
@@ -2307,9 +2315,9 @@ module terminal_ctrl_tdv #(
                              ROWS[7:0] - n, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
         // X (363E) erases n cells from the cursor on, going on into the next
         // rows and stopping at the end of the screen; the cursor stays.
-        // GUESS, NOT VALIDATED: that the attribute is written 00 too - the
-        // routine writes 0 through 0145 after selecting with 00A3, and the
-        // spec's cells had attribute 00 already.
+        // The attribute is written 00 too. MEASURED: after CSI 7 m ABCD CR,
+        // CSI 2 X leaves 00/00 in the first two cells (sim/tdv_measured
+        // M-B-ech-attr).
         "X": start_clear(cursor_row, cursor_col, erow, ecol);
         // Z (3A11) goes back to the tab stop before the cursor, else column
         // 1 (9EB7); it takes no count (CSI 2 Z = CSI Z, spec B-csi-2-5A).
@@ -2338,9 +2346,12 @@ module terminal_ctrl_tdv #(
           s_state    <= ST_APPLY;
         end
 
-        "m": begin  // SGR - walk the parameter list, one per clock
+        // m (3B3A): nothing unless Graphic Rendition is SGR. The parameter
+        // list is walked one per clock (AP_SGR).
+        "m": if (s_gr == 2'd2) begin
           s_ap_kind <= AP_SGR;
           s_ap_idx  <= 3'd0;
+          s_sgr_c   <= 4'h0;
           if (s_npar == 3'd0) s_npar <= 3'd1;  // no params = SGR 0 (reset)
           s_state   <= ST_APPLY;
         end
@@ -2629,30 +2640,47 @@ module terminal_ctrl_tdv #(
               endcase
             end
           end else if (s_ap_idx >= s_npar) begin
+            // The 9 S SGR (U93 3B3A, only with Graphic Rendition SGR): the
+            // attribute is built from 0 at EVERY CSI m - each parameter that
+            // is in the table at 3BA1 ORs its value in (0: 00, 2 low
+            // intensity: 02, 4 underline: 04, 5 blink: 08, 7 inverse: 01),
+            // a parameter that is not in it is passed over. So CSI 7 m then
+            // CSI 4 m leaves underline alone, CSI 5;0 m is blink, and CSI 22 m
+            // (not in the table) gives attribute 00. A result of 0E or 0F is
+            // thrown away and the attribute stays as it was (3B62-3B6A;
+            // CSI 2;4;5;7 m changes nothing). Otherwise the value goes to
+            // 581C and, on a normal-width line (581B = 48), to the attribute
+            // latch (00A3); on a double-width line the latch keeps 0E and
+            // 581C is put in when the cursor leaves the line (959F).
+            // MEASURED: sim/tdv_measured M-B-sgr-*.
+            if (s_sgr_c != 4'hE && s_sgr_c != 4'hF) begin
+              if (!s_dbl) s_attr <= s_sgr_c;
+              s_attr_sv <= {1'b0, s_sgr_c};
+            end
             s_state <= ST_RUN;
           end else begin
             s_ap_idx <= s_ap_idx + 3'd1;
-            // The 9 S SGR, from the spec (host-sequences.json B-sgr-*, and the
-            // facts file "CSI 2 m / 8 m ..."): each parameter ORs its U55 code
-            // into the attribute - 2 low intensity 02, 4 underline 04, 5 blink
-            // 08, 7 inverse 01, 8 invisible 0F; 1, 3, 6, 9, 10-12, 21, 28, 50
-            // store nothing. 0 resets - but only as the FIRST parameter:
-            // CSI 5;0 m leaves blink on (B-sgr-pair-5-0). That rule is read
-            // off the data; the firmware's reason is NOT known.
-            // 22/24/25/27 clear 02/04/08/01 - GUESS, NOT VALIDATED: the spec
-            // only shows that alone they store nothing, which this also does.
             case (s_par[s_ap_idx[1:0]])
-              8'd0:  if (s_ap_idx == 3'd0) s_attr <= 4'h0;
-              8'd2:  s_attr <= s_attr | 4'h2;
-              8'd4:  s_attr <= s_attr | 4'h4;
-              8'd5:  s_attr <= s_attr | 4'h8;
-              8'd7:  s_attr <= s_attr | 4'h1;
-              8'd8:  s_attr <= 4'hF;
-              8'd22: s_attr <= s_attr & ~4'h2;
-              8'd24: s_attr <= s_attr & ~4'h4;
-              8'd25: s_attr <= s_attr & ~4'h8;
-              8'd27: s_attr <= s_attr & ~4'h1;
-              default: ;
+              8'd2:  s_sgr_c <= s_sgr_c | 4'h2;
+              8'd4:  s_sgr_c <= s_sgr_c | 4'h4;
+              8'd5:  s_sgr_c <= s_sgr_c | 4'h8;
+              8'd7:  s_sgr_c <= s_sgr_c | 4'h1;
+              // 8 (3B7C): 0F at once, the parameters after it are not read.
+              8'd8: begin
+                if (!s_dbl) s_attr <= 4'hF;
+                s_attr_sv <= 5'h0F;
+                s_state   <= ST_RUN;
+              end
+              // 50 (3B81): the attribute latch is switched off (00A6) and
+              // 581C becomes 10; the parameters after it are not read. The
+              // core does NOT model the latch being off (a character written
+              // then leaves the cell's attribute as it was): its latch stays
+              // on with the value it had. BUGS.md T1.13.
+              8'd50: begin
+                s_attr_sv <= 5'h10;
+                s_state   <= ST_RUN;
+              end
+              default: ;  // 0 is in the table with value 0; the others are not in it
             endcase
           end
         end
