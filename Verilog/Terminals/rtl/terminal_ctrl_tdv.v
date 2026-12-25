@@ -483,6 +483,23 @@ module terminal_ctrl_tdv #(
   localparam [1:0] D_REPLY = 2'd0;
   localparam [1:0] D_PRN   = 2'd1;
   localparam [1:0] D_GFX   = 2'd2;
+  //! The printer queue, 32 bytes (9 S RAM 5DC0, count 5DE1; U93 0FA1 /
+  //! 0EAF: full at 20h). The firmware puts each printer byte there (U32
+  //! 99C4) and waits only while it is full; the printer line takes the
+  //! bytes out. The 2000-byte buffer the firmware uses instead when 5DFE is
+  //! not 0 is not modelled: what sets 5DFE was not read (BUGS.md T1.13).
+  reg [7:0] s_pq [0:31];
+  reg [4:0] s_pq_w, s_pq_r;
+  reg [5:0] s_pq_n;
+  wire      s_pq_full = (s_pq_n == 6'd32);
+  //! Printer mode Log (5F28 = 2, U32 9587): before LF, FF and the wrap at
+  //! the end of a line the cursor line goes to the printer (9918), then
+  //! the function itself is done. s_log_act says which one waits: 1 LF,
+  //! 2 FF, 3 the wrap. MEASURED: sim/tdv_measured M-B-prn-log-lf (four
+  //! bytes into the queue for AB LF).
+  reg [1:0] s_log_act;
+  reg       s_ps_one;  //! ST_PS prints the cursor line only
+
   reg [7:0] s_oq [0:7];
   reg [3:0] s_oq_n, s_oq_i;
   reg [1:0] s_oq_dst;
@@ -491,13 +508,28 @@ module terminal_ctrl_tdv #(
   reg [7:0] s_out_data;
   reg [1:0] s_out_dst;
   wire      s_out_ready = (s_out_dst == D_REPLY) ? reply_ready
-                        : (s_out_dst == D_PRN)   ? prn_ready : gfx_ready;
+                        : (s_out_dst == D_PRN)   ? !s_pq_full : gfx_ready;
   assign reply_valid = s_out_valid && (s_out_dst == D_REPLY);
-  assign prn_valid   = s_out_valid && (s_out_dst == D_PRN);
+  assign prn_valid   = (s_pq_n != 6'd0);
   assign gfx_valid   = s_out_valid && (s_out_dst == D_GFX);
   assign reply_data  = s_out_data;
-  assign prn_data    = s_out_data;
+  assign prn_data    = s_pq[s_pq_r];
   assign gfx_data    = s_out_data;
+
+  wire      s_pq_push = s_out_valid && (s_out_dst == D_PRN) && !s_pq_full;
+  wire      s_pq_pop  = (s_pq_n != 6'd0) && prn_ready;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      s_pq_w <= 5'd0; s_pq_r <= 5'd0; s_pq_n <= 6'd0;
+    end else begin
+      if (s_pq_push) begin
+        s_pq[s_pq_w] <= s_out_data;
+        s_pq_w       <= s_pq_w + 5'd1;
+      end
+      if (s_pq_pop) s_pq_r <= s_pq_r + 5'd1;
+      s_pq_n <= s_pq_n + {5'd0, s_pq_push} - {5'd0, s_pq_pop};
+    end
+  end
   assign ext_ctrl_now = s_ext;
 
   //! CSI 5 i: how much of ESC [ 4 i has been seen (0 none, 1 ESC, 2 ESC [,
@@ -2172,7 +2204,29 @@ module terminal_ctrl_tdv #(
   //! Cursor down (LF, U93 257F); on row 25 the screen rolls up (955B),
   //! unless Roll / Page is Page (5F29, 258B): then nothing happens.
   //! MEASURED: sim/tdv_measured M-B-sm-47h-lf.
+  //! Start the print of the cursor line (9918), `act` done after it.
+  task automatic log_line;
+    input [1:0] act;
+    begin
+      s_log_act  <= act;
+      s_ps_one   <= 1'b1;
+      s_rd_row   <= cursor_row;
+      s_rd_col   <= 8'd0;
+      s_ps_blank <= 7'd0;
+      s_ps_st    <= 3'd1;
+      s_state    <= ST_PS;
+    end
+  endtask
+
+  //! LF (U93 257F): in Log mode the cursor line is printed first.
   task automatic do_index;
+    begin
+      if (s_sw_prn == 2'd2) log_line(2'd1);
+      else do_index_now;
+    end
+  endtask
+
+  task automatic do_index_now;
     begin
       s_chk_req <= 1'b1;  // 2588
       if (cursor_row != ROWS - 1) cursor_row <= cursor_row + 8'd1;
@@ -2219,8 +2273,18 @@ module terminal_ctrl_tdv #(
   //! MEASURED: sim/tdv_measured M-B-sm-36h-*, M-B-sm-47h-wrap25.
   task automatic step_cursor;
     begin
+      step_cursor_do(1'b1);
+    end
+  endtask
+
+  task automatic step_cursor_do;
+    input log;
+    begin
       if (s_dbl ? (cursor_col <= 8'd76) : (cursor_col != COLS - 1)) begin
         cursor_col <= cursor_col + (s_dbl ? 8'd2 : 8'd1);
+      end else if (s_sw_eolwrap && log && s_sw_prn == 2'd2 &&
+                   !(cursor_row == ROWS - 1 && s_sw_page)) begin
+        log_line(2'd3);  // 94E7 / 9509: 9587 first
       end else if (s_sw_eolwrap) begin
         if (cursor_row != ROWS - 1) begin
           cursor_row <= cursor_row + 8'd1;
@@ -2703,8 +2767,11 @@ module terminal_ctrl_tdv #(
         // ESC [ 4 i (P_PRN). Any other parameter does nothing.
         // GUESS, NOT VALIDATED: that 5F28 (a set-up field; 3BAC does
         // nothing when it is 2) is not 2 here.
-        "i": begin
+        // Nothing at all in Printer mode Log (3BAC, 5F28 = 2). MEASURED:
+        // M-B-prn-69hh.
+        "i": if (s_sw_prn != 2'd2) begin
           if (s_par[0] == 8'd0) begin
+            s_ps_one <= 1'b0;
             s_ps_st <= 3'd0;
             s_state <= ST_PS;
           end else if (s_par[0] == 8'd5) begin
@@ -2777,6 +2844,7 @@ module terminal_ctrl_tdv #(
       s_u_so <= urep_attr(4'd2); s_u_cur <= 4'h0;
       s_af_pend <= 1'b0; s_af_row <= 8'd0;
       s_chk_req <= 1'b0; s_chk_bs <= 1'b0; s_chk_pv <= 1'b0;
+      s_log_act <= 2'd0; s_ps_one <= 1'b0;
       s_cl_keep <= 1'b0; s_cl_two <= 1'b0; s_cl_data <= BLANK_CELL;
       s_cl2_pend <= 1'b0; s_cl2_r1 <= 8'd0; s_cl2_r2 <= 8'd0;
       s_mv_keep <= 1'b0; s_ech_left <= 8'd0; s_ech_dbl <= 1'b0;
@@ -3284,9 +3352,11 @@ module terminal_ctrl_tdv #(
         // so blanks at the end of a row are never sent. A character with
         // attribute bits 7-6 = 1 goes back through the print table
         // (nat_back). CR LF after each row.
-        // GUESS, NOT VALIDATED: that set-up field 5F2F is 0 - with its bit 0
-        // set a form feed goes before the CR, with bit 1 one after the
-        // last row (9923, 9963).
+        // Printer form-feed (5F2F, CSI 72 h / l): with its bit 0 set a form
+        // feed goes before the CR, with bit 1 one after the last row (992C,
+        // 993E). As booted it is 0 (MEASURED, RAM dump). In Log mode the
+        // same loop prints the cursor line alone, with no CR before it
+        // (9918), and then does the function that waited (s_log_act).
         //----------------------------------------------------------------
         ST_PS: begin : ps
           reg [15:0] c;
@@ -3297,8 +3367,14 @@ module terminal_ctrl_tdv #(
               s_rd_col   <= 8'd0;
               s_ps_blank <= 7'd0;
               s_ps_st    <= 3'd1;
-              s_oq[0]    <= 8'h0D;
-              out_start(D_PRN, 4'd1, ST_PS);
+              if (s_sw_ff[0]) begin
+                s_oq[0] <= 8'h0C;
+                s_oq[1] <= 8'h0D;
+                out_start(D_PRN, 4'd2, ST_PS);
+              end else begin
+                s_oq[0] <= 8'h0D;
+                out_start(D_PRN, 4'd1, ST_PS);
+              end
             end
             3'd1: s_ps_st <= 3'd2;  // the RAM takes the address
             3'd2: begin
@@ -3326,7 +3402,7 @@ module terminal_ctrl_tdv #(
                 s_rd_col   <= 8'd0;
                 s_rd_row   <= s_rd_row + 8'd1;
                 s_ps_blank <= 7'd0;
-                s_ps_st    <= (s_rd_row == ROWS - 1) ? 3'd5 : 3'd1;
+                s_ps_st    <= (s_ps_one || s_rd_row == ROWS - 1) ? 3'd5 : 3'd1;
                 s_oq[0]    <= 8'h0D;
                 s_oq[1]    <= 8'h0A;
                 out_start(D_PRN, 4'd2, ST_PS);
@@ -3335,7 +3411,24 @@ module terminal_ctrl_tdv #(
                 s_ps_st  <= 3'd1;
               end
             end
-            default: s_state <= ST_RUN;
+            3'd5: begin
+              s_ps_st <= 3'd6;
+              if (!s_ps_one && s_sw_ff[1]) begin
+                s_oq[0] <= 8'h0C;
+                out_start(D_PRN, 4'd1, ST_PS);
+              end
+            end
+            default: begin
+              s_state  <= ST_RUN;
+              s_ps_one <= 1'b0;
+              if (s_ps_one) begin
+                case (s_log_act)
+                  2'd1: do_index_now;
+                  2'd2: scroll_up;
+                  default: step_cursor_do(1'b0);
+                endcase
+              end
+            end
           endcase
         end
 
@@ -3575,7 +3668,11 @@ module terminal_ctrl_tdv #(
                 // cursor up. The line rolled in at the bottom is cleared, as
                 // before - whether the real terminal clears it was not part
                 // of the measurement.
-                8'h0C: begin s_pending <= 1'b0; scroll_up; end
+                8'h0C: begin
+                  s_pending <= 1'b0;
+                  if (s_sw_prn == 2'd2) log_line(2'd2);  // 259A: 9587 first
+                  else scroll_up;
+                end
                 // CR (U93 25A0): column 1, and with Carriage Return set to
                 // CR + LF (5F21) the LF as well. MEASURED: M-B-sm-32h-cr.
                 8'h0D: begin
