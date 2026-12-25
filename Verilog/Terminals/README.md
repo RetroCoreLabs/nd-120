@@ -175,8 +175,12 @@ nothing, as the real key. Testbenches: `sim/tdv_keys_tb.v`
 the shared TDV 2200/9 S spec (RetroTermWeb `spec/tdv2200/`), with
 `sim/tdv_spec_host_tb.v` (`make test-tdv-spec-host`) doing the same for every
 host-sequence case. `sim/tdv_spec_vectors.py` turns the spec JSON into
-`sim/tdv_spec/*.vec`. Cases the core does not pass yet are listed in
-`BUGS.md`.
+`sim/tdv_spec/*.vec`. `make test-tdv-measured-host` runs the same bench on
+`sim/tdv_measured/tdv_measured_host.vec`: 203 more cases measured on the 9 S
+firmware (set-up switches, Underline mode, double-width lines, the printer,
+the privacy message), made from `sim/tdv_measured/measured.json` by
+`sim/tdv_measured_vectors.py`. What the core still does not do is listed in
+`BUGS.md` (T1.13).
 
 ## Layout
 

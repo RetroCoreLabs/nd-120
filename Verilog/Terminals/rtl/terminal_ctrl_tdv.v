@@ -119,8 +119,8 @@ module terminal_ctrl_tdv #(
     //! column 0 of the national table, US column 4. GUESS, NOT VALIDATED
     //! that 4 is the US set: it is the column whose U63 block-1 glyphs draw
     //! as plain ASCII (checked by drawing them; only '#' and '|' differ in
-    //! shape); no table naming the columns was read. CSI n U, which
-    //! changes the set at run time on the 9 S, is not modelled.
+    //! shape); no table naming the columns was read (BUGS.md T1.13). CSI n U
+    //! changes the set at run time (dispatch_csi "U").
     input  wire       national,
 
     //! Bytes the terminal sends to the host (U32 842A): the CSI 6 n cursor
@@ -466,9 +466,8 @@ module terminal_ctrl_tdv #(
   //! bits 7-6 set (only 0181 sets 5E02, U93 1367), so keeping them is the
   //! same in every state the terminal can be in.
   //! Runs only with Graphic Rendition Attr. (5F24 = 0) and 5F2B = 0. 5F2B
-  //! is a set-up field the core does not have. GUESS, NOT VALIDATED: that
-  //! it is 0 - it fits the spec's state A, where the walk shows in every SO
-  //! case.
+  //! is a set-up field the core does not have; as booted it is 0
+  //! (MEASURED: the RAM dump in sim/tdv_measured/measured.txt).
   reg [7:0] s_wk_row, s_wk_col;
   reg [5:0] s_wk_c;
   reg       s_wk_ph;
@@ -583,7 +582,8 @@ module terminal_ctrl_tdv #(
   //! Whether a real terminal left the factory with those bytes programmed is
   //! NOT known. Nothing sets a stop here: no host sequence that calls the
   //! 9 S's stop-set routine (9EF4) has been read. ESC c does not rebuild the
-  //! table - GUESS, NOT VALIDATED (9E6F is only known to run at power-on).
+  //! table - GUESS, NOT VALIDATED (9E6F is only known to run at power-on;
+  //! BUGS.md T1.13).
   reg [COLS-1:0] s_tabs;
 
   //! Deferred cursor-move commit - same two-phase reasoning as
@@ -2513,13 +2513,12 @@ module terminal_ctrl_tdv #(
       if (erow >= ROWS) begin erow = ROWS[7:0] - 8'd1; ecol = COLS[7:0] - 8'd1; end
       case (fin)
         // The editing functions, finals read from the table at 9 S U93 34B0.
-        // The routines' state tests were read for the state the core
-        // models: Graphic Rendition SGR (5F24 = 2), a normal-width line
-        // (581B = 48), and 5F2E = 0. GUESS, NOT VALIDATED: that 5F2E is 0 in
-        // the spec state - the spec's L and M results (lines move down / up
-        // to the bottom row) are the 5F2E = 0 branch (392F); the other
-        // branch moves the lines above the cursor. The other 5F24 values
-        // (scan for a 1x attribute cell, 38A6 / 3912) are not modelled.
+        // The routines' state tests were read for Graphic Rendition SGR
+        // (5F24 = 2) on a normal-width and on a double-width line, and
+        // for Vertical Editing (5F2E, 0 as booted - MEASURED) Off and On.
+        // With Graphic Rendition Attr. the firmware scans for a 1x
+        // attribute cell first (38A6 / 3912); that scan is not in the
+        // core (BUGS.md T1.13).
         // The cells left behind are erased to 00/00, as the spec shows.
         //
         // @ (3895) inserts n blank cells at the cursor; the rest of the line
@@ -2765,8 +2764,6 @@ module terminal_ctrl_tdv #(
         // i (3BAC): no parameter or 0 copies the screen to the printer
         // (U32 9923, ST_PS); 5 sends the host bytes to the printer until
         // ESC [ 4 i (P_PRN). Any other parameter does nothing.
-        // GUESS, NOT VALIDATED: that 5F28 (a set-up field; 3BAC does
-        // nothing when it is 2) is not 2 here.
         // Nothing at all in Printer mode Log (3BAC, 5F28 = 2). MEASURED:
         // M-B-prn-69hh.
         "i": if (s_sw_prn != 2'd2) begin
@@ -3500,9 +3497,9 @@ module terminal_ctrl_tdv #(
               s_ext   <= 1'b1;
             end else if (p_state == P_HASH) begin
               // The byte after ESC #, read raw (U93 27A4). 6 makes the line
-              // double width if it is not already (27FE). 5 (27E4, back to
-              // normal width) is NOT modelled (BUGS.md T1.13), every other
-              // byte does nothing.
+              // double width if it is not already (27FE), 5 makes a
+              // double-width line normal again (27AF), every other byte
+              // does nothing.
               p_state <= P_GROUND;
               if (byte_data == "6" && !s_dbl) begin
                 s_rd_row <= cursor_row;
@@ -3528,9 +3525,7 @@ module terminal_ctrl_tdv #(
             end else if (p_state == P_PRIV_ESC) begin
               // ESC \ ends the text (U93 2936). After an ESC any other byte
               // is handled as message text again.
-              // GUESS, NOT VALIDATED: what the 9 S does with that byte (2936
-              // jumps back into the loop with it; whether it is then stored
-              // or only tested was not followed).
+              // MEASURED: sim/tdv_measured M-B-pv-esc-c, -esc-esc, -esc-csi.
               if (byte_data == 8'h5C) begin
                 p_state <= P_GROUND;
                 s_state <= ST_PVW;

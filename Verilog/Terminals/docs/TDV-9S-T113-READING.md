@@ -210,6 +210,66 @@ After `ESC \` (293E): keyboard bytes are read and dropped until FB. Then row
 Graphic Rendition (with SGR, a cursor cell of 0E sets 581B = 41), and 5F29
 is put back.
 
+## Who calls the line-width check
+
+959F is called from: the end of 2442 (246F; CSI A B C D H and DLE all go
+through 2442), BS when it wrapped to the line above (2523, and 253D on a
+double-width line), LF (2588), VT (2597), ETB (26A4), EM (26CC), FS (26F1),
+GS (26F7), CSI 2 K and CSI 2 J (3874, 3883), CSI L / M (39C4), the wrap at
+the end of a line (94FE) and the roll with Graphic Rendition SGR (9583).
+CR does not call it.
+
+On a double-width line BS (2526) goes one column left (007F) and one more
+with the wrap (0082). From column 1 it wraps only with Begin of Line Wrap
+On; after the check a normal line above leaves the cursor in column 80
+(2540). CAN (26BF) is a jump to 94C8, the cursor step after a stored
+character. EOT (24C0) on a double-width line writes a space into every
+second cell from column 79 down to 1 (24D9). CSI Z (3A1F) halves the
+column, goes back one tab stop and doubles it.
+
+## Erasing and editing on a double-width line
+
+The erase routine 010C (153E) takes a mode in A (stored in 5E25 by 2056).
+With mode 1 and the read-modify flag 5EF8 set, each cell is read, its
+attribute bits 5-0 written back with bits 7-6 from 5E02, and the character
+written 00. With mode 2 the character and the attribute are written new.
+
+- CSI K / J (372F / 3735) act on parameter 0, 1 and 2 only (5859, 373E).
+  On a double-width line (376F, 37EB) the part on the cursor line is erased
+  with mode 1; for J the other rows with mode 2. With parameter 2 the line
+  (0106) or the screen (0109) is erased whole, then 959F.
+- CSI @ / P (3895 / 389A): on a double-width line the count is doubled
+  (RLCA, 38CD) and the mode is 1.
+- CSI X (363E) with SGR: cell by cell from the cursor. On a normal row:
+  latch 00, character 00, next cell. On a double-width row: latch in its
+  keep state, character 00, two cells on. At the end of a row it goes on in
+  column 1 of the next and reads that cell's attribute to choose between
+  the two (367C, 36A8). It stops after the count or after row 25.
+- ESC # 5 (27AF): cell e (1-40) gets the character and attribute bits 7-6
+  of cell 2e - 1, written through the latch loaded with 00; cells 41-80
+  get character 00; then 95C3 halves the cursor column and stores 48.
+  The latch stays 00 until the next 959F.
+- 014E (140E) keeps attribute bits 7-6 when 5EF8 is set, as it is at ESC # 6
+  (0181 with B = 1 at 2837).
+
+## The printer (U32 99C4, U93 0D4E / 0FA1)
+
+99C4 puts one byte into the printer queue through 00B2 and tries again
+while the queue is full; with 5818 not 0 it returns at once. 0D4E turns the
+transmit interrupt on (port 18) and calls 0FA1, which uses the 32-byte ring
+at 5DC0 (count 5DE1, full at 20h, 0EAF) or, with 5DFE not 0, a 2000-byte
+buffer. What sets 5DFE and 5818 was not read.
+
+- CSI i (3BAC): nothing at all with Printer mode Log (5F28 = 2); with no
+  parameter or 0 the screen (9923), with 5 the host bytes until ESC [ 4 i.
+- 9923: a form feed first when 5F2F bit 0 is set, CR, the 25 rows (994B),
+  a form feed after when 5F2F bit 1 is set.
+- 9587: with Printer mode Log the cursor line goes to the printer (9918,
+  the row loop of 994B for one row, no CR before it). Called first thing by
+  LF (257F), FF (259A) and the wrap at the end of a line (94E7).
+- MEASURED: with CSI 5 i AB CSI 4 i C the two bytes went into the queue and
+  C was shown; in Log mode AB LF put four bytes there (A B CR LF).
+
 ## How the board draws a double-width cell
 
 Read from the KiCad redraw of the TDV 2200 mainboard schematic (the

@@ -199,40 +199,61 @@ B-esc-23-36. Drawing is still open (T1.13).
 through `rtl/term_tx_merge.v` into the same UART as the keyboard on every
 board (`make test-tx-merge`). Case: B-csi-6n-r3c7
 
-### T1.13 - still open after the spec went green
+### T1.13 - what is still open after the spec went green
 
-Each point below was measured on the 9 S firmware: 203 cases, raw output in
-`sim/tdv_measured/` (`measured.txt`, `measured.json`, the measurement
-program `Meas.cs.txt`), the firmware's own code read in
+The points of this entry were measured on the 9 S firmware: 203 cases, raw
+output in `sim/tdv_measured/` (`measured.txt`, `measured.json`, the
+measurement program `Meas.cs.txt`), the firmware's own code read in
 `docs/TDV-9S-T113-READING.md`. `make test-tdv-measured-host` runs every one
-of them through the spec's bench. It is RED: 110 of the 203 cases fail, in
-these groups (case ids `M-<state>-<group>-...`): double-width lines (`dw`),
-Underline mode and the Graphic Rendition switch (`gr`, `u`), CSI n U
-(`nat`), the set-up switches changed by CSI h / l (`sm`), the printer
-(`prn`), the privacy message (`pv`), attribute cases (`sgr`).
+of them through the spec's bench: 203 cases, 203 pass.
 
-Not modelled, each a real gap (no case of the shared spec covers them):
+FIXED from the firmware's own routines: CSI m (3B3A), CSI n U (34F0), the
+set-up switches the host changes with CSI h / l (table U32 91BA),
+Graphic Rendition Underline (25B4, 265D, 2343), the double-width line rules
+(the line-width check 959F with its callers, the move 2442, BS, HT, CAN,
+EOT, CSI Z, CSI @ / P, CSI X, CSI J / K, ESC # 5), the 32-byte printer
+queue (99C4, 0FA1), Printer mode Log (9587, 9918) and the Printer form-feed
+switch (992C, 993E), ESC inside the privacy message.
 
-- Double width is stored but NOT DRAWN: `text_screen.v` draws an attribute-E
-  cell at single width. How the board stretches the pair is not known.
-- U32 959F, the line-width check after a move: the core sets the width from
-  the cursor cell's attribute whenever the cursor reaches another row, but
-  which moves really call 959F, and how it maps the column when the width
-  changes, are not modelled. ESC # 5 (back to normal width, 27E4), HT on a
-  double line (255E) and the 40-column limit of 2442 on a double line are
-  not modelled either.
-- Graphic Rendition 1 (reached by one CSI 62 h from Attr.): its branches
-  (2343, 25B4) are not modelled; high bytes are dropped and SO is ignored.
-- CSI n U (34F0, choose the national set at run time) is not modelled; the
-  set comes from the board's `national` input.
-- The attribute walk and the print-screen copy assume set-up fields the core
-  does not have: 5F2B = 0, 5F28 not 2, 5F2F = 0 (no form feeds). GUESS, NOT
-  VALIDATED, each marked in `rtl/terminal_ctrl_tdv.v`.
-- ESC followed by a byte other than `\` inside the privacy message: the core
-  handles that byte as text again. GUESS, NOT VALIDATED.
-- The spec bench's printer that never takes a byte (B-csi-69) is a reading
-  of the spec, not a measurement. GUESS, NOT VALIDATED.
-- 5F29, saved and set by the privacy message: its use was not read.
+Still open, each by name:
+
+- **Double width is stored but NOT DRAWN.** `text_screen.v` draws an
+  attribute-0E cell at single width. Read in the TDV 2215/2200 schematic:
+  the dot clock is halved for such a cell (U79 / U87), so each dot shows
+  twice and every second character load is missed; ELONG comes from the
+  attribute PROM U55 for attribute 0E only. NOT established: which cell of
+  each pair is the one loaded, and where U79 pin 2 goes (the wire is missing
+  in the redrawn sheet). The board's cell is 9 dots wide, the core draws 8.
+  It is not drawn from RetroCore's picture alone.
+- **Read in the ROM, NOT MEASURED** (no measurement run was possible after
+  they were read):
+  - the attribute latch's keep state after CSI 50 m and after a Graphic
+    Rendition change (00A6): a character then keeps the attribute its cell
+    already has (`ST_KEEP`);
+  - Graphic Rendition Underline: after a roll the row that came in gets the
+    latch attribute when it is not 0 (955B / 26B0, 014E; `ST_AFILL`);
+  - attribute bits 7-6 on a double-width line: CSI @ / P move them with the
+    character in the core; the erase with mode 1 (153E) writes them from
+    5E02, the core writes 0;
+  - CSI J / K with a parameter other than 0, 1, 2 do nothing (373E).
+- **Not read:** what sets 5DFE (the firmware then uses a 2000-byte printer
+  buffer in place of the 32-byte queue); 5818 (99C4 drops the printer byte
+  when it is not 0); what the keyboard side does with Printer mode (5F28 at
+  U32 83FB and 8413); the scan for a 1x attribute cell that the editing
+  functions do first with Graphic Rendition Attr. (38A6 / 3912).
+- **GUESS, NOT VALIDATED,** each marked in the source:
+  - the US national set is column 4 of the national table
+    (`rtl/terminal_ctrl_tdv.v`, port `national`);
+  - the tab table is not rebuilt by anything but power-on (9E6F);
+  - the cursor is a line at the factory set-up (`rtl/terminal_top.v`,
+    `CURSOR_BLOCK`);
+  - an inverted cell is inverted over the blank ninth column as well
+    (`rtl/text_screen.v`).
+- STX / ETX (video off / on) is not modelled.
+- The printer in the measurement sent at line speed: the print-screen cases
+  ended with 47 bytes taken and the firmware waiting in 99C4. The bench's
+  printer takes nothing, so the core waits after 32. The end state is the
+  same (the byte after CSI i is not handled); the count is not compared.
 
 ## T2 - MEGA65 keyboard testbench expected the old F-key map - FIXED 08-DEC-2026
 
