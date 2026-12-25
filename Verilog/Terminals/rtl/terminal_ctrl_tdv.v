@@ -334,7 +334,8 @@ module terminal_ctrl_tdv #(
   //! (BUGS.md T1.13).
   reg [1:0] s_gr;
   //! The national set in use (9 S RAM 5821), the column of the national
-  //! tables: 0 Norwegian ... 4 US (see the `national` port).
+  //! tables: 0 Norwegian ... 4 US (see the `national` port). CSI n U
+  //! changes it (dispatch_csi).
   reg [3:0] s_nat;
   //! The board inputs as last seen, to notice the operator changing them.
   reg       s_ext_in_q;
@@ -2435,6 +2436,17 @@ module terminal_ctrl_tdv #(
           end
         end
 
+        // U (34F0) chooses the national set, the column of the tables at
+        // 2A2C and 9A16 (RAM 5821): the first parameter n (none or 0 = 1,
+        // 39EF) gives column n - 1 for 1-16, 20 gives back the set the
+        // terminal is set up with (5F36), every other value does nothing.
+        // Columns 12-15 of the store table hold 00 for every letter.
+        // MEASURED: sim/tdv_measured M-B-nat-*.
+        "U": begin
+          if (n == 8'd20) s_nat <= national ? 4'd0 : 4'd4;
+          else if (n < 8'd17) s_nat <= n[3:0] - 4'd1;
+        end
+
         default: ;  // every ND-private final: swallowed
 
       endcase
@@ -2659,8 +2671,10 @@ module terminal_ctrl_tdv #(
             end
             s_state <= ST_RUN;
           end else begin
+            // The parameters are read from the LAST one back to the first
+            // (39F7: index 5858 counts down), which matters for 8 and 50.
             s_ap_idx <= s_ap_idx + 3'd1;
-            case (s_par[s_ap_idx[1:0]])
+            case (s_par[s_npar[1:0] - 2'd1 - s_ap_idx[1:0]])
               8'd2:  s_sgr_c <= s_sgr_c | 4'h2;
               8'd4:  s_sgr_c <= s_sgr_c | 4'h4;
               8'd5:  s_sgr_c <= s_sgr_c | 4'h8;

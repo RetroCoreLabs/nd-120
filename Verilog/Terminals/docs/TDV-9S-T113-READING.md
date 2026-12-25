@@ -14,8 +14,8 @@ Addresses and bytes are hexadecimal, as in the ROM listing.
 | 0094 | 124B | set the cursor to row H, column L (both from 1) |
 | 0097 | 124F | read the cursor into H (row), L (column) |
 | 00A0 | 13B7 | read the attribute of the cursor cell |
-| 00A3 | 1383 | set the attribute for the characters that follow |
-| 00A6 | 139D | read back that attribute |
+| 00A3 | 1383 | load the attribute latch and switch it on: the attribute of the characters that follow |
+| 00A6 | 139D | switch the attribute latch off (cells written keep their attribute), unless 5EF8 is set |
 | 009D | 13D4 | set the attribute for one write |
 | 00A9 | 148E | write a character at the cursor |
 | 21F1 | - | wait for the next host byte |
@@ -79,9 +79,33 @@ cleared (0109), 581B is set to 48 (23F1) and the attribute walk is reset
 
 ## CSI n U, the national set (U93 34F0)
 
-One parameter (39EF). 20 copies the set-up Nationality 5F36 into 5821. A
-value of 17 or more is ignored. Any other value n stores n - 1 in 5821 -
-so `CSI 0 U` stores FF (34FD has no check for 0).
+One parameter, the first (39EF, which gives 1 for none or 0). 20 copies the
+set-up Nationality 5F36 into 5821. Any other value of 17 or more is ignored.
+A value n of 1-16 stores n - 1 in 5821. MEASURED: `CSI U`, `CSI 0 U` and
+`CSI 1 U` all give Norwegian; 13-16 give character 00 for every national
+byte (those columns of the table at 2A2C hold 00); 17 changes nothing.
+
+## CSI m, the attribute (U93 3B3A)
+
+Nothing unless Graphic Rendition is SGR (5F24 = 2). Register C starts at 0.
+The parameters are read from the last one back to the first (39F7 counts the
+index 5858 down). For each:
+
+- 8: C = 0F and the routine goes straight to the end, past the check below;
+- 50: the attribute latch is switched off (00A6), 581C = 10, done;
+- a number in the table at 3BA1 (0: 00, 2: 02, 4: 04, 5: 08, 7: 01) is ORed
+  into C; any other number is passed over.
+
+At the end, C = 0E or 0F is thrown away: nothing changes. Otherwise C goes
+to 581C, and to the attribute latch (00A3) when the line is normal width
+(581B = 48). So the attribute is built from 0 at every `CSI m`; nothing is
+kept from the one before. MEASURED: `CSI 2;4;5;7 m` changes nothing, `CSI 7 m`
+then `CSI 22;4 m` gives 04, `CSI 22 m` alone gives 00.
+
+The attribute is a latch on the board (port 70, written by 1F00 with bits
+7-6 from 5E02): while it is on (port 60 bit 0, set by 00A3) every character
+written takes the latch as its attribute. 00A6 switches it off unless a
+national letter has been stored (5EF8).
 
 ## Underline mode (Graphic Rendition = 1)
 
