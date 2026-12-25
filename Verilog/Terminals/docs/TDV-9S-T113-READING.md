@@ -77,6 +77,40 @@ Rendition is not what it was before the command (5946), the screen is
 cleared (0109), 581B is set to 48 (23F1) and the attribute walk is reset
 (9594).
 
+## Where the switches are used
+
+Cursor calls: 007F left (carry in column 1), 0082 left and, in column 1, to
+column 80 of the line above (carry on row 1), 0073 right (carry in column
+80), 0076 right and, in column 80, to column 1 of the line below, 0088 up,
+008E down (carry on row 25), 006A column 1.
+
+- BS (250F), normal-width line: 007F; in column 1, if Begin of Line Wrap
+  (5F1F) is On, 0082 and then the line-width check 959F.
+- CR (25A0): 006A; if Carriage Return (5F21) is not 0, the LF routine too.
+- LF (257F): 9587, 008E, 959F; on row 25: nothing if Roll / Page (5F29) is
+  Page, else the roll 955B. VT (2593) is 008E and 959F, never a roll. FF
+  (259A) is 9587 and the roll 955B, whatever Roll / Page says.
+- After a character is stored (94C8): on a normal-width line 0073; in
+  column 80, if End of Line Wrap (5F23) is On: below row 25 the cursor goes
+  to column 1 of the next row (9587 first, 959F after); on row 25 nothing
+  with Page, else 9587, the roll 955B and column 1.
+- The roll 955B: 00F7 or 00F4 by Roll type (5F2A). Then, by Graphic
+  Rendition: Attr. - the attribute walk starts again (9594); Underline - if
+  the attribute latch is not 0, row 25 gets that attribute (014E); SGR - the
+  line-width check 959F.
+- 9587: if Printer mode (5F28) is 2, the cursor line goes to the printer
+  (9918).
+- CSI L / CSI M (3901 / 3906): with Vertical Editing (5F2E) On and Graphic
+  Rendition not Attr. the lines are row 1 to the cursor row (3998), the
+  count is limited to the cursor row number, and the roll routines are
+  0193 for L and 0199 for M; with it Off the lines are the cursor row to
+  row 25 and the routines 0190 and 0196. 959F after the last roll.
+- After the last parameter of CSI h / l (3AFD): see above; when Graphic
+  Rendition changed: 0109 (erase the screen, cursor home), 00A6, 23F1
+  (581B = 48), 9594.
+
+MEASURED, all of it: the M-B-sm-* and M-B-gr-* cases.
+
 ## CSI n U, the national set (U93 34F0)
 
 One parameter, the first (39EF, which gives 1 for none or 0). 20 copies the

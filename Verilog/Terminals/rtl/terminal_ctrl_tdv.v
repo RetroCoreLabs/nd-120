@@ -207,6 +207,9 @@ module terminal_ctrl_tdv #(
   localparam [3:0] ST_PVR     = 4'd12;
   //! CSI i: the screen copied to the printer (U32 9923), see ST_PS.
   localparam [3:0] ST_PS      = 4'd13;
+  //! A character written while the attribute latch keeps (s_lat_keep): the
+  //! cell is read, then written with its own low six attribute bits.
+  localparam [3:0] ST_KEEP    = 4'd14;
 
   reg [3:0] s_state;
 
@@ -337,6 +340,47 @@ module terminal_ctrl_tdv #(
   //! tables: 0 Norwegian ... 4 US (see the `national` port). CSI n U
   //! changes it (dispatch_csi).
   reg [3:0] s_nat;
+  //! THE SET-UP SWITCHES the host can change with CSI n h / CSI n l (9 S U93
+  //! 3AC3 / 3B30, table U32 91BA: number, byte in 5F00-5F36, how many
+  //! choices). h steps the byte up by one unless it is at its last choice,
+  //! l sets it to 0. On the 9 S they start from the set-up store; the core
+  //! has no set-up store and starts them as the spec's machine had them
+  //! (MEASURED, sim/tdv_measured M-B-boot: every one 0, Underline
+  //! representation 2). Only the switches something in the core reads are
+  //! kept here:
+  //!    7  5F2E  Vertical Editing: CSI L / M work on the lines ABOVE the cursor
+  //!   31  5F1F  Begin of Line Wrap: BS in column 1 goes to the end of the line above
+  //!   32  5F21  Carriage Return: CR also does LF
+  //!   36  5F23  End of Line Wrap: a character in column 80 moves to the next line
+  //!   47  5F29  Roll / Page: with Page nothing rolls the screen up from row 25
+  //!   56  5F2C  Underline representation (14 choices), see s_gr = 1
+  //!   62  5F24  Graphic Rendition (s_gr), 66  5F22  Extended Control (s_ext)
+  //!   69  5F28  Printer mode (3 choices; 2 = Log), 72  5F2F  Printer form-feed (4)
+  //! The table's other numbers change bytes nothing here reads: 40 5F2D
+  //! printer code format, 42 5F0B printer speed, 43 5F09 printer handshake,
+  //! 53 5F14 key click, 54 5F25 margin bell, 55 5F15 auto repeat, 60 5F2A
+  //! roll type (a jump or a smooth roll - the same cells afterwards), 61 5F20
+  //! clear lamps, 67 5F30 communication handshake, 68 5F0C cursor type,
+  //! 79 5F32 transmission delay, 80 5F34 numeric pad, 86 5F1B display type.
+  reg       s_sw_vedit;
+  reg       s_sw_bolwrap;
+  reg       s_sw_crlf;
+  reg       s_sw_eolwrap;
+  reg       s_sw_page;
+  reg [3:0] s_sw_urep;
+  reg [1:0] s_sw_prn;
+  reg [1:0] s_sw_ff;
+  //! 5F29 as it was before the privacy message (RAM 58A2): the message sets
+  //! Page and puts this back at its end (U93 2760, 2992).
+  reg       s_pv_page;
+  //! The attribute latch is in its "keep" state (9 S 00A6, U93 139D): a
+  //! character written leaves the low six attribute bits of its cell as
+  //! they are. CSI 50 m and a change of Graphic Rendition put it there;
+  //! loading the latch (00A3) ends it.
+  reg       s_lat_keep;
+  //! A character waiting for its cell to be read (ST_KEEP): code and bits 7-6.
+  reg [9:0] s_keep_q;
+
   //! The board inputs as last seen, to notice the operator changing them.
   reg       s_ext_in_q;
   reg       s_nat_in_q;
@@ -2052,11 +2096,13 @@ module terminal_ctrl_tdv #(
     end
   endtask
 
-  //! Cursor down (LF); scrolls at the bottom row.
+  //! Cursor down (LF, U93 257F); on row 25 the screen rolls up (955B),
+  //! unless Roll / Page is Page (5F29, 258B): then nothing happens.
+  //! MEASURED: sim/tdv_measured M-B-sm-47h-lf.
   task automatic do_index;
     begin
-      if (cursor_row == ROWS - 1) scroll_up;
-      else cursor_row <= cursor_row + 8'd1;
+      if (cursor_row != ROWS - 1) cursor_row <= cursor_row + 8'd1;
+      else if (!s_sw_page) scroll_up;
     end
   endtask
 
@@ -2091,12 +2137,22 @@ module terminal_ctrl_tdv #(
   //! Stop). On a double-width line (s_dbl) the cursor steps two cells
   //! while it is at column 77 or less (1-based, 94D6: 4D < column is the
   //! end), so it stops on column 79, the last double-width place.
+  //! With End of Line Wrap On (5F23, 94E7) the cursor goes to column 1 of
+  //! the next line instead; on row 25 the screen rolls up first (955B),
+  //! unless Roll / Page is Page (5F29, 9502), where the cursor stays.
+  //! MEASURED: sim/tdv_measured M-B-sm-36h-*, M-B-sm-47h-wrap25.
   task automatic step_cursor;
     begin
-      if (s_dbl) begin
-        if (cursor_col <= 8'd76) cursor_col <= cursor_col + 8'd2;
-      end else if (cursor_col != COLS - 1) begin
-        cursor_col <= cursor_col + 8'd1;
+      if (s_dbl ? (cursor_col <= 8'd76) : (cursor_col != COLS - 1)) begin
+        cursor_col <= cursor_col + (s_dbl ? 8'd2 : 8'd1);
+      end else if (s_sw_eolwrap) begin
+        if (cursor_row != ROWS - 1) begin
+          cursor_row <= cursor_row + 8'd1;
+          cursor_col <= 8'd0;
+        end else if (!s_sw_page) begin
+          scroll_up;
+          cursor_col <= 8'd0;
+        end
       end
     end
   endtask
@@ -2149,10 +2205,22 @@ module terminal_ctrl_tdv #(
         attr = {4'h0, low};
       end
       ram_wdata    <= {attr, code};
+      // The latch keeps (00A6): the cell is read first and its own low six
+      // attribute bits go back with the character (U93 14AC-14BD). The
+      // privacy text and a double-width line load the latch themselves.
+      if (s_lat_keep && !s_pv_on && !s_dbl) begin
+        ram_we   <= 1'b0;
+        s_keep_q <= {attr[7:6], code};
+        s_rd_row <= cursor_row;
+        s_rd_col <= cursor_col;
+        s_ph     <= 2'd0;
+        s_state  <= ST_KEEP;
+      end else begin
+        step_cursor;
+      end
       s_ss2_armed  <= 1'b0;
       s_ss3_armed  <= 1'b0;
       s_lset_armed <= 1'b0;
-      step_cursor;
     end
   endtask
 
@@ -2261,12 +2329,16 @@ module terminal_ctrl_tdv #(
     reg [7:0] erow, ecol;
     reg [1:0] g;     // CSI h / l: Graphic Rendition after the parameters
     reg       e;     // CSI h / l: Extended Control after the parameters
+    reg [3:0] ur;    // CSI h / l: Underline representation after the parameters
+    reg [1:0] pm, ff;  // CSI h / l: Printer mode and Printer form-feed
+    reg [7:0] r1;    // CSI L / M with Vertical Editing: rows down to the cursor row
     reg [7:0] rr, cc;  // CSI 6 n: the cursor, counted from 1
     integer   i;
     begin
       n = par_or(s_par[0], 8'd1);
       m = COLS[7:0] - cursor_col;
       k = ROWS[7:0] - cursor_row;
+      r1 = cursor_row + 8'd1;
       lin = {1'b0, cursor_col} + {1'b0, n} - 9'd1;
       if      (lin >= 9'd320) begin erow = cursor_row + 8'd4; ecol = lin[7:0] - 8'd64; end  // 320 = 256 + 64
       else if (lin >= 9'd240) begin erow = cursor_row + 8'd3; ecol = lin - 9'd240; end
@@ -2304,12 +2376,29 @@ module terminal_ctrl_tdv #(
         // lines and blank lines come in at the bottom. The count is limited
         // to the rows left (39AD). The cursor does not move (spec B-csi-4C,
         // B-csi-4D).
-        "L": if (n >= k) start_clear(cursor_row, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+        // With Vertical Editing On (5F2E, 3976) the lines worked on are row
+        // 1 down to the cursor row instead (count limited to that many):
+        // L moves them UP, the top ones are lost and blank lines come in at
+        // the cursor row; M moves them DOWN and blank lines come in at the
+        // top. MEASURED: sim/tdv_measured M-B-sm-7h-*.
+        "L": if (s_sw_vedit) begin
+               if (n >= r1) start_clear(8'd0, 8'd0, cursor_row, COLS[7:0] - 8'd1);
+               else start_move(n, 8'd0, 8'd0, 8'd0,
+                               {3'd0, r1 - n} * 11'd80, 1'b0,
+                               r1 - n, 8'd0, cursor_row, COLS[7:0] - 8'd1);
+             end
+             else if (n >= k) start_clear(cursor_row, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
              else start_move(ROWS[7:0] - 8'd1 - n, COLS[7:0] - 8'd1,
                              ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1,
                              {3'd0, k - n} * 11'd80, 1'b1,
                              cursor_row, 8'd0, cursor_row + n - 8'd1, COLS[7:0] - 8'd1);
-        "M": if (n >= k) start_clear(cursor_row, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+        "M": if (s_sw_vedit) begin
+               if (n >= r1) start_clear(8'd0, 8'd0, cursor_row, COLS[7:0] - 8'd1);
+               else start_move(cursor_row - n, COLS[7:0] - 8'd1, cursor_row, COLS[7:0] - 8'd1,
+                               {3'd0, r1 - n} * 11'd80, 1'b1,
+                               8'd0, 8'd0, n - 8'd1, COLS[7:0] - 8'd1);
+             end
+             else if (n >= k) start_clear(cursor_row, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
              else start_move(cursor_row + n, 8'd0,
                              cursor_row, 8'd0,
                              {3'd0, k - n} * 11'd80, 1'b0,
@@ -2378,29 +2467,54 @@ module terminal_ctrl_tdv #(
         end
 
         // h (3AC3) and l (3B30): each parameter is looked up in the table
-        // at U32 91BA. 62 is Graphic Rendition (5F24, limit 3) and 66 is
-        // Extended Control (5F22, limit 2): h adds one unless that reaches
-        // the limit, l sets 0. Afterwards Extended Control Off and SGR
-        // together become Attr. (3B0A), and a change of Graphic Rendition
-        // restarts the attribute walk (9594; 0109, 00A6 and 23F1, called
-        // there too, have not been read). PED starts with CSI 62;62 h:
-        // Attr. -> 1 -> SGR. The other fields of the table are not
-        // modelled: their parameters do nothing here.
+        // at U32 91BA (see s_sw_vedit for the list): h adds one to that
+        // set-up byte unless it is at its last choice, l sets it to 0; a
+        // number that is not in the table is passed over. Afterwards (3B03)
+        // Extended Control Off and Graphic Rendition SGR together become
+        // Attr., and if Graphic Rendition is not what it was before the
+        // sequence: the screen is erased and the cursor goes home (0109),
+        // the attribute latch goes to its keep state (00A6), the line is
+        // normal width (23F1) and the attribute walk starts again (9594).
+        // PED starts with CSI 62;62 h: Attr. -> Underline -> SGR.
+        // MEASURED: sim/tdv_measured M-B-gr-*, M-B-sm-*.
         "h", "l": begin
-          g = s_gr;
-          e = s_ext;
+          g  = s_gr;
+          e  = s_ext;
+          ur = s_sw_urep;
+          pm = s_sw_prn;
+          ff = s_sw_ff;
           for (i = 0; i < 4; i = i + 1) begin
             if (i < s_npar) begin
-              if (s_par[i] == 8'd62)
-                g = (fin == "l") ? 2'd0 : (g == 2'd2) ? 2'd2 : (g + 2'd1);
-              if (s_par[i] == 8'd66)
-                e = (fin == "h");
+              case (s_par[i])
+                8'd7:  s_sw_vedit   <= (fin == "h");
+                8'd31: s_sw_bolwrap <= (fin == "h");
+                8'd32: s_sw_crlf    <= (fin == "h");
+                8'd36: s_sw_eolwrap <= (fin == "h");
+                8'd47: s_sw_page    <= (fin == "h");
+                8'd56: ur = (fin == "l") ? 4'd0 : (ur == 4'd13) ? 4'd13 : (ur + 4'd1);
+                8'd62: g  = (fin == "l") ? 2'd0 : (g == 2'd2) ? 2'd2 : (g + 2'd1);
+                8'd66: e  = (fin == "h");
+                8'd69: pm = (fin == "l") ? 2'd0 : (pm == 2'd2) ? 2'd2 : (pm + 2'd1);
+                8'd72: ff = (fin == "l") ? 2'd0 : (ff == 2'd3) ? 2'd3 : (ff + 2'd1);
+                default: ;
+              endcase
             end
           end
           if (!e && g == 2'd2) g = 2'd0;
-          s_ext <= e;
-          s_gr  <= g;
-          if (g != s_gr) walk_reset;
+          s_ext     <= e;
+          s_gr      <= g;
+          s_sw_urep <= ur;
+          s_sw_prn  <= pm;
+          s_sw_ff   <= ff;
+          if (g != s_gr) begin
+            walk_reset;
+            s_lat_keep <= 1'b1;
+            s_dbl      <= 1'b0;
+            cursor_row <= 8'd0;
+            cursor_col <= 8'd0;
+            s_chk_row  <= 8'd0;
+            start_clear(8'd0, 8'd0, ROWS[7:0] - 8'd1, COLS[7:0] - 8'd1);
+          end
         end
 
         // n (3A77): 6 n sends the cursor place, ESC [ rr ; cc R, both
@@ -2492,6 +2606,10 @@ module terminal_ctrl_tdv #(
       s_nat_in_q <= national;
       s_chk_row  <= 8'd0;
       s_pv_on    <= 1'b0;
+      s_sw_vedit <= 1'b0; s_sw_bolwrap <= 1'b0; s_sw_crlf <= 1'b0;
+      s_sw_eolwrap <= 1'b0; s_sw_page <= 1'b0; s_sw_urep <= 4'd2;
+      s_sw_prn <= 2'd0; s_sw_ff <= 2'd0; s_pv_page <= 1'b0;
+      s_lat_keep <= 1'b0; s_keep_q <= 10'd0;
       s_wk_row <= 8'd0; s_wk_col <= 8'd0; s_wk_c <= 6'd0; s_wk_ph <= 1'b0;
       s_rd_row <= 8'd0; s_rd_col <= 8'd0; s_ph <= 2'd0;
       s_dw_e   <= 8'd0; s_dw_cell <= 16'd0;
@@ -2666,7 +2784,7 @@ module terminal_ctrl_tdv #(
             // 581C is put in when the cursor leaves the line (959F).
             // MEASURED: sim/tdv_measured M-B-sgr-*.
             if (s_sgr_c != 4'hE && s_sgr_c != 4'hF) begin
-              if (!s_dbl) s_attr <= s_sgr_c;
+              if (!s_dbl) begin s_attr <= s_sgr_c; s_lat_keep <= 1'b0; end
               s_attr_sv <= {1'b0, s_sgr_c};
             end
             s_state <= ST_RUN;
@@ -2681,21 +2799,36 @@ module terminal_ctrl_tdv #(
               8'd7:  s_sgr_c <= s_sgr_c | 4'h1;
               // 8 (3B7C): 0F at once, the parameters after it are not read.
               8'd8: begin
-                if (!s_dbl) s_attr <= 4'hF;
+                if (!s_dbl) begin s_attr <= 4'hF; s_lat_keep <= 1'b0; end
                 s_attr_sv <= 5'h0F;
                 s_state   <= ST_RUN;
               end
-              // 50 (3B81): the attribute latch is switched off (00A6) and
-              // 581C becomes 10; the parameters after it are not read. The
-              // core does NOT model the latch being off (a character written
-              // then leaves the cell's attribute as it was): its latch stays
-              // on with the value it had. BUGS.md T1.13.
+              // 50 (3B81): the attribute latch goes to its keep state (00A6,
+              // see s_lat_keep) and 581C becomes 10; the parameters after it
+              // are not read.
               8'd50: begin
-                s_attr_sv <= 5'h10;
+                s_lat_keep <= 1'b1;
+                s_attr_sv  <= 5'h10;
                 s_state   <= ST_RUN;
               end
               default: ;  // 0 is in the table with value 0; the others are not in it
             endcase
+          end
+        end
+
+        //----------------------------------------------------------------
+        // A character written while the latch keeps: the cell's own low six
+        // attribute bits, the character's bits 7-6, then the cursor step.
+        //----------------------------------------------------------------
+        ST_KEEP: begin
+          if (s_ph == 2'd0) s_ph <= 2'd1;
+          else begin
+            s_ph      <= 2'd0;
+            ram_we    <= 1'b1;
+            ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
+            ram_wdata <= {s_keep_q[9:8], ram_rdata2[13:8], s_keep_q[7:0]};
+            s_state   <= ST_RUN;
+            step_cursor;
           end
         end
 
@@ -2774,8 +2907,8 @@ module terminal_ctrl_tdv #(
         //----------------------------------------------------------------
         // ESC ^ (U93 2746): columns 1-79 of row 25 saved (01B7), all 80
         // erased to 00/00 (0106); then the cursor to row 25 column 1 for
-        // the message (589E). 5F29 is saved and set to 1 there too; the
-        // core has no 5F29 (its use was not read).
+        // the message (589E). 5F29 (Roll / Page) is saved and set to Page
+        // there too, so that the message cannot roll the screen.
         //----------------------------------------------------------------
         ST_PVS: begin
           if (s_ph == 2'd0) s_ph <= 2'd1;
@@ -2816,6 +2949,7 @@ module terminal_ctrl_tdv #(
           if (s_rd_col == 8'd78) begin
             cursor_row <= s_pv_crow;
             cursor_col <= s_pv_ccol;
+            s_sw_page  <= s_pv_page;  // 2992
             s_pv_on    <= 1'b0;
             s_state    <= ST_RUN;
           end else begin
@@ -3062,7 +3196,18 @@ module terminal_ctrl_tdv #(
                 8'h05: leds[0] <= 1'b1;                                  // ENQ LED1 on
                 8'h06: leds[1] <= 1'b1;                                  // ACK LED2 on
                 8'h07: bell <= 1'b1;                                     // BEL
-                8'h08: begin s_pending <= 1'b0; if (cursor_col != 0) cursor_col <= cursor_col - 8'd1; end  // BS cursor left
+                // BS (U93 250F): cursor left. In column 1 nothing, unless
+                // Begin of Line Wrap is On (5F1F): then the last column of
+                // the line above (0082), and nothing on row 1.
+                // MEASURED: sim/tdv_measured M-B-sm-31h-*.
+                8'h08: begin
+                  s_pending <= 1'b0;
+                  if (cursor_col != 8'd0) cursor_col <= cursor_col - 8'd1;
+                  else if (s_sw_bolwrap && cursor_row != 8'd0) begin
+                    cursor_row <= cursor_row - 8'd1;
+                    cursor_col <= COLS[7:0] - 8'd1;
+                  end
+                end
                 // HT (9 S U93 2551): nothing with Extended Control Off (5F22
                 // = 0, MEASURED); with it On, the next tab stop or the last
                 // column (U32 9E99, see s_tabs). On a normal-width line (581B
@@ -3077,7 +3222,13 @@ module terminal_ctrl_tdv #(
                 // before - whether the real terminal clears it was not part
                 // of the measurement.
                 8'h0C: begin s_pending <= 1'b0; scroll_up; end
-                8'h0D: begin s_pending <= 1'b0; cursor_col <= 8'd0; end  // CR
+                // CR (U93 25A0): column 1, and with Carriage Return set to
+                // CR + LF (5F21) the LF as well. MEASURED: M-B-sm-32h-cr.
+                8'h0D: begin
+                  s_pending  <= 1'b0;
+                  cursor_col <= 8'd0;
+                  if (s_sw_crlf) do_index;
+                end
                 // SO (U93 25AB): with Graphic Rendition Attr. the marks
                 // loop (P_SO); with SGR nothing. SI (265D) does nothing
                 // with Attr. or SGR. (s_shift is not used for drawing.)
@@ -3183,6 +3334,8 @@ module terminal_ctrl_tdv #(
                     "#": if (s_gr == 2'd2) p_state <= P_HASH;
                     // ESC ^ (U93 2746): the privacy message on row 25.
                     "^": begin
+                      s_pv_page <= s_sw_page;   // 2760: 5F29 kept in 58A2,
+                      s_sw_page <= 1'b1;        // 2768: and set to Page
                       s_pv_crow <= cursor_row;
                       s_pv_ccol <= cursor_col;
                       s_rd_row  <= ROWS[7:0] - 8'd1;
