@@ -24,7 +24,8 @@
 //! bit 7), every
 //! attribute code 0-F through the U55 PROM read from its own dump
 //! (font/tdv_u55.hex) - inverse, low intensity (the dim output), underline,
-//! blink, invisible, double width drawn single (not modelled) - with and
+//! blink, invisible, double width (as the spec picture
+//! attr-double-width.png, checked dot for dot on row 6) - with and
 //! without the line and block cursor, and hardware scroll. Reworked 07-DEC-2026 for the 9 S cell format.
 //!
 //! Prints "TB_RESULT: PASS" or "TB_RESULT: FAIL".
@@ -129,6 +130,30 @@ module text_screen_tdv_tb;
   initial $readmemh("../font/font_tdv_u63.hex", u63);
   initial $readmemh("../font/tdv_u55.hex", u55);
 
+  //! The shared TDV 2200/9 S spec's picture font/png/attr-double-width.png
+  //! (RetroTermWeb spec/tdv2200, made by RetroCore's text display): 48 x 14,
+  //! cells 41/0E 20/0E 67/0E 20/0E 37/4E 20/0E, blink phase high, no cursor.
+  //! One 48-bit word per scan line, bit 47 = the leftmost dot.
+  reg [47:0] pic_dw[0:13];
+  integer    pic_checked;
+  initial begin
+    pic_checked = 0;
+    pic_dw[ 0] = 48'b000000000000000000000000000000000000000000000000;
+    pic_dw[ 1] = 48'b000011111100000000000000000000001111111111111100;
+    pic_dw[ 2] = 48'b001100000011000000000000000000001100000000001100;
+    pic_dw[ 3] = 48'b110000000000110000000000000000000000000000110000;
+    pic_dw[ 4] = 48'b110000000000110000111111001100000000000011000000;
+    pic_dw[ 5] = 48'b110000000000110011000000111100000000001100000000;
+    pic_dw[ 6] = 48'b111111111111110011000000001100000000110000000000;
+    pic_dw[ 7] = 48'b110000000000110011000000001100000000110000000000;
+    pic_dw[ 8] = 48'b110000000000110011000000111100000000110000000000;
+    pic_dw[ 9] = 48'b110000000000110000111111001100000000110000000000;
+    pic_dw[10] = 48'b000000000000000000000000001100000000000000000000;
+    pic_dw[11] = 48'b000000000000000011000000001100000000000000000000;
+    pic_dw[12] = 48'b000000000000000000111111110000000000000000000000;
+    pic_dw[13] = 48'b000000000000000000000000000000000000000000000000;
+  end
+
   //! Cell layout as terminal_ctrl_tdv writes it since 07-DEC-2026: the 9 S's
   //! own bytes, {attribute, character}. The attribute's low four bits are
   //! the U55 code (1 inverse, 2 low intensity, 4 underline, 8 blink, E
@@ -187,10 +212,11 @@ module text_screen_tdv_tb;
     input integer oy;
     input integer block;  //! 1 = block cursor
     integer gx, gy, col, row_on_screen, prow, pcol, sum, stored;
-    reg [15:0] cellv;
-    reg [7:0]  glyph_row;
+    reg [15:0] cellv, leftv;
+    reg [7:0]  glyph_row, left_row;
     reg        ink, is_cursor;
     reg [3:0]  mode;
+    integer    wd;
     begin
       gx = x - ox;
       gy = y - oy;
@@ -211,6 +237,16 @@ module text_screen_tdv_tb;
 
         is_cursor = cursor_enable && (col == cursor_col) && (row_on_screen == cursor_row);
         mode = u55[{(block != 0), 1'b1, !is_cursor, (prow == 11), cellv[11:8], blink_on}];
+
+        // Double width (U55 bit 0, attribute 0E): the cells go in pairs,
+        // even column then odd; the even cell's character over both, each
+        // dot twice (RetroCore's picture, attr-double-width.png).
+        if (mode[0]) begin
+          leftv    = model_cells[stored * COLS + col - (col % 2)];
+          left_row = u63[leftv[15:14] * 4096 + leftv[7:0] * 16 + prow];
+          wd       = (((col % 2) != 0 ? cw : 0) + pcol) / 2;
+          ink      = (wd < 8) ? left_row[7 - wd] : 1'b0;
+        end
 
         expected_pixel = {!mode[3], (ink && mode[2]) ^ mode[1]};
       end
@@ -255,6 +291,23 @@ module text_screen_tdv_tb;
         compare({dim_a, pixel_a}, expected_pixel(px, py, W9, OX9, OY9, 0), "A");
         compare({dim_b, pixel_b}, expected_pixel(px, py, W9, OX9, OY9, 1), "B");
         compare({dim_c, pixel_c}, expected_pixel(px, py, W8, 0, 0, 0), "C");
+        // The spec picture, on the 8-dot screen: row 6. Only the first two
+        // pairs (A and g, 32 dots) are compared: for the third pair, cell
+        // 37/4E, the picture shows the block-0 glyph of code 37 (a "7"),
+        // although attribute bits 7-6 = 1 pick U63 block 1, where code 37
+        // is a low line. The spec's own attr-normal.png shows the same "7"
+        // for 37/40. Why the picture ignores the block is NOT KNOWN
+        // (BUGS.md T1.13); the core draws block 1, as rows 3 and 5 check.
+        if (top_row == 0 && px < 32 && py >= 6 * CELL_H && py < 7 * CELL_H &&
+            !(cursor_enable && cursor_row == 6 && cursor_col < 6)) begin
+          pic_checked = pic_checked + 1;
+          if (pixel_c !== pic_dw[py - 6 * CELL_H][47 - px] || dim_c !== 1'b0) begin
+            errors = errors + 1;
+            if (errors <= 20)
+              $display("FAIL: double width picture (x=%0d, scan %0d): pixel %b dim %b, picture %b",
+                       px, py - 6 * CELL_H, pixel_c, dim_c, pic_dw[py - 6 * CELL_H][47 - px]);
+          end
+        end
         if (de_b !== de || de_c !== de) begin
           $display("FAIL: the three DUTs' de differ");
           errors = errors + 1;
@@ -326,6 +379,14 @@ module text_screen_tdv_tb;
       put_cell_x(8'd5, c[7:0], 8'h41 + (c % 26), 0, 0, 0, 1'b0,
                  {c[5:4], 2'b00, c[3:0]});
 
+    // Row 6, first six cells: the spec picture's double-width line.
+    put_cell_x(8'd6, 8'd0, 8'h41, 0, 0, 0, 1'b0, 8'h0E);
+    put_cell_x(8'd6, 8'd1, 8'h20, 0, 0, 0, 1'b0, 8'h0E);
+    put_cell_x(8'd6, 8'd2, 8'h67, 0, 0, 0, 1'b0, 8'h0E);
+    put_cell_x(8'd6, 8'd3, 8'h20, 0, 0, 0, 1'b0, 8'h0E);
+    put_cell_x(8'd6, 8'd4, 8'h37, 0, 0, 0, 1'b0, 8'h4E);
+    put_cell_x(8'd6, 8'd5, 8'h20, 0, 0, 0, 1'b0, 8'h0E);
+
     cursor_enable = 1'b1;
     cursor_row    = 8'd9;
     cursor_col    = 8'd17;
@@ -348,7 +409,11 @@ module text_screen_tdv_tb;
       errors = errors + 1;
     end
 
-    if (errors == 0) $display("TB_RESULT: PASS (%0d pixels, %0d frames, 3 DUTs)", checked, frames);
+    if (pic_checked == 0) begin
+      $display("FAIL: the double width picture was never compared");
+      errors = errors + 1;
+    end
+    if (errors == 0) $display("TB_RESULT: PASS (%0d pixels, %0d frames, 3 DUTs, %0d picture dots)", checked, frames, pic_checked);
     else $display("TB_RESULT: FAIL (%0d errors)", errors);
     $finish;
   end

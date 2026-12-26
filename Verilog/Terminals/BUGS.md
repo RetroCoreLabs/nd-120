@@ -191,7 +191,7 @@ U93 279A / 27FE: with Graphic Rendition SGR, ESC # 6 spreads the line over
 two cells per character (every second cell a space), sets the row's low
 attribute bits to 0E, doubles the cursor column; on such a line characters
 are stored with attribute 0E and the cursor steps two cells. Case:
-B-esc-23-36. Drawing is still open (T1.13).
+B-esc-23-36. Drawing: see T1.13.
 
 ### T1.12 - replies to the host - FIXED 13-DEC-2026
 
@@ -217,14 +217,28 @@ switch (992C, 993E), ESC inside the privacy message.
 
 Still open, each by name:
 
-- **Double width is stored but NOT DRAWN.** `text_screen.v` draws an
-  attribute-0E cell at single width. Read in the TDV 2215/2200 schematic:
-  the dot clock is halved for such a cell (U79 / U87), so each dot shows
-  twice and every second character load is missed; ELONG comes from the
-  attribute PROM U55 for attribute 0E only. NOT established: which cell of
-  each pair is the one loaded, and where U79 pin 2 goes (the wire is missing
-  in the redrawn sheet). The board's cell is 9 dots wide, the core draws 8.
-  It is not drawn from RetroCore's picture alone.
+- **Double width is drawn as RetroCore's picture shows it, NOT CHECKED
+  AGAINST THE BOARD** (Ronny's decision). `text_screen.v` takes the cells in
+  pairs, an even column and the odd one after it, and draws the even cell's
+  character over both, each dot twice; `make test-text-screen-tdv` compares
+  it dot for dot with the spec picture `attr-double-width.png`. Read in the
+  TDV 2215/2200 schematic: the dot clock is halved for such a cell (U79 /
+  U87), so each dot shows twice and every second character load is missed;
+  ELONG comes from the attribute PROM U55 for attribute 0E only. NOT
+  established: which cell of each pair the board loads, and where U79 pin 2
+  goes (the wire is missing in the redrawn sheet). The board's cell is 9
+  dots wide; with 9 the core draws 16 glyph dots and 2 blank ones. A photo
+  of a real screen would settle it.
+- **The spec pictures and the national letters disagree.** In
+  `attr-normal.png` and `attr-double-width.png` the cell 37/40 (the letter
+  the firmware stores for `_`, U63 block 1) is drawn as the block-0 glyph of
+  code 37, a "7". The core draws block 1 (a low line), as the character ROM
+  and attribute bits 7-6 say. Which is right on the real screen is NOT
+  KNOWN; the picture test compares the first two pairs only. RetroTerm's
+  source agrees with the core on both points (the national letters are
+  stored and drawn from page 1; a double-width character is drawn over two
+  cells at twice its width) - read, not rendered. RetroCore's display code
+  was not looked at.
 - **Read in the ROM, NOT MEASURED** (no measurement run was possible after
   they were read):
   - the attribute latch's keep state after CSI 50 m and after a Graphic

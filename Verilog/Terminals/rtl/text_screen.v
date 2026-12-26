@@ -472,7 +472,35 @@ module text_screen #(
 
   // MSB is the leftmost pixel, so column 0 selects bit 7. Dots 8 and up (the
   // TDV's blank ninth column) draw nothing from the glyph.
-  wire s_glyph_bit = !s_pixel_col_d2[3] && s_font_pixels[3'd7 - s_pixel_col_d2[2:0]];
+  wire s_glyph_bit_1 = !s_pixel_col_d2[3] && s_font_pixels[3'd7 - s_pixel_col_d2[2:0]];
+
+  //! DOUBLE WIDTH (TDV attribute 0E, ELONG = bit 0 of the attribute PROM
+  //! U55). Drawn AS RETROCORE'S PICTURE SHOWS IT (spec picture
+  //! attr-double-width.png), NOT CHECKED AGAINST THE BOARD: the cells go
+  //! in pairs, an even column (counted from 0) and the odd one after it.
+  //! The character of the even cell is drawn over both, each dot twice;
+  //! the character of the odd cell (a space, as the firmware stores it) is
+  //! not drawn. The 9 S firmware always puts the characters of a
+  //! double-width line in the even cells (U32 959F: column 2c - 1 from 1).
+  //! The board halves the dot clock for such a cell (schematic, U79 / U87);
+  //! which cell of a pair it loads is not established (BUGS.md T1.13).
+  //! With a 9-dot cell the pair is 18 dots: 16 from the glyph, 2 blank.
+  //! GUESS, NOT VALIDATED: an odd cell with attribute 0E beside an even
+  //! cell without it shows the second half of that cell's character.
+  reg       s_col0_d1, s_col0_d2;   //! the column is odd
+  reg [7:0] s_font_hold;            //! the font row of the even cell before
+  always @(posedge clk) begin
+    s_col0_d1 <= s_col[0];
+    s_col0_d2 <= s_col0_d1;
+    if (!s_col0_d2) s_font_hold <= s_font_pixels;
+  end
+  //! The dot of the pair, 0 to 2 x CELL_W - 1, and the glyph dot under it.
+  wire [4:0] s_pair_dot  = (s_col0_d2 ? CELL_W[4:0] : 5'd0) + {1'b0, s_pixel_col_d2};
+  wire [3:0] s_wide_dot  = s_pair_dot[4:1];
+  wire [7:0] s_wide_row  = s_col0_d2 ? s_font_hold : s_font_pixels;
+  wire       s_glyph_bit_2 = !s_wide_dot[3] && s_wide_row[3'd7 - s_wide_dot[2:0]];
+  wire       s_elong;
+  wire       s_glyph_bit = s_elong ? s_glyph_bit_2 : s_glyph_bit_1;
 
   //! Underline: force pixel row 14 to ink - below the baseline of every glyph
   //! in the shipped font, the same row the VT100 used relative to its cell.
@@ -495,8 +523,7 @@ module text_screen #(
   //! It is addressed at stage 1 with the cell's attribute, the same time
   //! the font ROM is, and its registered output meets the font row at
   //! stage 2. VON (video on) is always 1: STX/ETX video off is not
-  //! modelled. ELONG (double width, attribute E) is read but NOT DRAWN:
-  //! such a cell shows at single width (BUGS.md T1.13).
+  //! modelled. ELONG (double width, attribute E): see s_glyph_bit_2.
   //! The inversion covers the blank ninth column as well (an inverted
   //! cell) - GUESS, NOT MEASURED: RetroCore does not draw the ninth dot.
   localparam [3:0] TDV_UNDERLINE_SCAN = 4'd11;  //! UNLIEN (TdvDisplay.UnderlineScan)
@@ -518,6 +545,7 @@ module text_screen #(
     end
   endgenerate
 
+  assign s_elong     = (TDV != 0) && s_u55_data[0];
   wire s_u55_invert  = s_u55_data[1];
   wire s_u55_visible = s_u55_data[2];
   wire s_u55_normal  = s_u55_data[3];
