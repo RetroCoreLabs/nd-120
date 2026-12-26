@@ -69,6 +69,14 @@
 #                    its status register. PASS = the exact bytes landed in
 #                    the sim capture backend. ~12 min (one compile + run).
 #
+#   sudo make prereq   install, on Ubuntu/Debian (apt), every package that
+#                    `make test` and the system gates need: the simulators,
+#                    yosys, the FAT tools for the SD-card images, Python with
+#                    Pillow. The board tools (Vivado, Gowin, Quartus) are not
+#                    in it - see docs/PREREQUISITES.md.
+#   make prereq-check  install nothing; list each needed tool and say which
+#                    are missing (exit 1 when any is).
+#
 #   make check-config  what the local settings are (local.mk at the
 #                    repository root, written by python3 configure.py) and
 #                    what is missing. `make test` needs none of them; the
@@ -81,6 +89,32 @@ include $(dir $(abspath $(lastword $(MAKEFILE_LIST))))../paths.mk
 
 test: test-audit
 	@bash tests/run_all_tests.sh
+
+# The apt packages for simulation and test. The same set the GitHub test run
+# installs (.github/workflows/verilog-ci.yml), plus the C++ compiler Verilator
+# builds with, Pillow (docs/schematic scripts) and pyserial (board consoles).
+PREREQ_APT = build-essential git make python3 python3-pil python3-serial \
+             iverilog verilator yosys dosfstools mtools
+# Each command checked by prereq-check, and the package it comes from.
+PREREQ_CMDS = g++:build-essential git:git make:make python3:python3 \
+              iverilog:iverilog vvp:iverilog verilator:verilator \
+              yosys:yosys mkfs.fat:dosfstools mcopy:mtools
+
+.PHONY: prereq prereq-check
+prereq:
+	@command -v apt-get >/dev/null || { echo "prereq: apt-get not found - this target is for Ubuntu/Debian; install by hand from docs/PREREQUISITES.md"; exit 1; }
+	@[ "$$(id -u)" = 0 ] || { echo "prereq: run it as root: sudo make prereq"; exit 1; }
+	apt-get update
+	apt-get install -y --no-install-recommends $(PREREQ_APT)
+	@$(MAKE) --no-print-directory prereq-check
+
+prereq-check:
+	@miss=0; for p in $(PREREQ_CMDS); do c=$${p%%:*}; k=$${p#*:}; \
+	  if command -v $$c >/dev/null 2>&1 || [ -x /usr/sbin/$$c ] || [ -x /sbin/$$c ]; then printf '  ok       %-10s (%s)\n' $$c $$k; \
+	  else printf '  MISSING  %-10s (apt package %s)\n' $$c $$k; miss=1; fi; done; \
+	if python3 -c 'import PIL' 2>/dev/null; then echo '  ok       Pillow     (python3-pil)'; else echo '  MISSING  Pillow     (apt package python3-pil)'; miss=1; fi; \
+	if python3 -c 'import serial' 2>/dev/null; then echo '  ok       pyserial   (python3-serial)'; else echo '  MISSING  pyserial   (apt package python3-serial)'; miss=1; fi; \
+	if [ $$miss = 0 ]; then echo "prereq-check: all present"; else echo "prereq-check: missing tools - run: sudo make prereq"; exit 1; fi
 
 # Coverage audit: every *_tb.v must be runnable from its own sim/Makefile and
 # registered in tests/run_all_tests.sh. The three orphans it found on

@@ -475,6 +475,17 @@ headlessly if that route is preferred later.
 Everything needed for **simulation, lint, test and documentation** on a fresh
 Ubuntu/WSL2 machine. The FPGA vendor tools (§3) install on Windows separately.
 
+The quick way for what `make test` and the system gates need (the simulators,
+yosys, the FAT tools for the SD-card images, Python with Pillow and pyserial):
+
+```bash
+cd Verilog
+sudo make prereq        # apt-get install of the whole set, then prereq-check
+make prereq-check       # installs nothing; lists each tool, exit 1 if one is missing
+```
+
+The longer script below also brings GTKWave, Graphviz, picocom and ImageMagick.
+
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
