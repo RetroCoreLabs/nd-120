@@ -64,15 +64,40 @@ static nd_char_dev       g_chardev;
 static nd_char_queue     g_charq;
 static nd_lineprinter    g_lineprinter;
 
-/* No HAL services are needed by a character device: irq_set is optional and
+/* ---- the cores' clock (nd_bus_hal.ticks) ------------------------------- *
+ * The delays of the cores are counted in nd100x's unit, 527.5 ticks a ms
+ * (nd_bus_hal.h). Without a clock they count calls of tick() instead, which is
+ * right for a consumer that calls tick() once an ND-100 instruction. Here it is
+ * called once a sysclk, so a delay would end about 75 times too early: the
+ * floppy's 10 second watchdog (its test 1) after 0.13 s.
+ *
+ * A sysclk stands for one tick of the 39.3216 MHz crystal (runSim/Makefile,
+ * BOARD_CLK_FREQ - that define reaches only the Verilog, so a build with another
+ * value has to change the number here too):
+ *   527500 / 39321600 = 5275 / 393216 */
+static uint64_t g_sysclks = 0;
+
+void ndcore_clock_advance()
+{
+    g_sysclks++;
+}
+
+static uint64_t ndcore_ticks(void *ctx)
+{
+    (void)ctx;
+    return g_sysclks * 5275u / 393216u;
+}
+
+/* What a character device needs of the HAL: irq_set is optional and
  * the harness already polls Tick()'s interruptBits onto BINT10..13, and there
- * is no DMA on this axis. All-NULL is the documented configuration. */
+ * is no DMA on this axis. The floppy core is given this one too; its DMA goes
+ * through the engine, which has its own HAL. */
 static const nd_bus_hal  g_hal = {
     NULL,           /* irq_set   - harness polls Tick()'s interruptBits      */
     NULL,           /* dma_start - no DMA on the character axis             */
     NULL,           /* dma_poll                                              */
     NULL,           /* dma_busy                                              */
-    NULL,           /* ticks                                                 */
+    ndcore_ticks,   /* ticks     - for the delays of the cores             */
     ndcore_trace    /* trace     - ND120_CORE_TRACE=1 to see the records     */
 };
 

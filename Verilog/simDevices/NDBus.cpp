@@ -359,6 +359,10 @@ void proccess_bif_signal(VND120_TOP *top)
 #endif
 #endif
 
+#ifdef ND120_DEVICECORE
+	ndcore_clock_advance();		// the portable cores' delays go by this
+#endif
+
 	// Tick deviceManager
 	uint16_t interruptBits = deviceManager.Tick();
 

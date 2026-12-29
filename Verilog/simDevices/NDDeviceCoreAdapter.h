@@ -119,4 +119,10 @@ private:
  */
 void addDevicesCore();
 
+/**
+ * One sysclk has passed: the clock the cores measure their delays with. Called
+ * from proccess_bif_signal() in NDBus.cpp, once a sysclk.
+ */
+void ndcore_clock_advance();
+
 #endif // NDDEVICECOREADAPTER_H
