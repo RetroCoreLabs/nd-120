@@ -1,15 +1,12 @@
 # SD-card BPUN loading and ND-100 device emulation - reference
 
-Status: BUILT. This started as the design plan for an SD card +
-FAT stack, a Verilog paper tape reader at device 400 and the road to floppy
-and SMD. All of that exists now: the SD-FAT library (`Verilog/SD-FAT/`,
+Reference material for loading a BPUN file from an SD card through a paper
+tape reader at device 400. The parts: the SD-FAT library (`Verilog/SD-FAT/`,
 clean-room MIT reader and writer, 4-bit bus proven on the Tang Nano 20K),
 the device bus interface (`ND-BUS-DEVICES/BUS-IF/circuit/ND_BUS_SLAVE.v`),
 the tape reader (`ND-BUS-DEVICES/TAPE-400/circuit/ND_TAPE_400.v`), and the
 storage facade that serves tape, floppy, SMD and Winchester images from the
-card (`Verilog/docs/nd-storage-design.md`). The plan sections (folder layout,
-component specs, milestones, core selection) were removed; they are in git
-history. What stays is the verified reference material below.
+card (`Verilog/docs/nd-storage-design.md`).
 
 All paths are relative to the repository root.
 Anything not confirmed against a primary source is marked UNVERIFIED.
@@ -74,7 +71,7 @@ clears the interrupt-enable bit - both `NDDevices.cpp` `IDENT()` and
 | 0 | Enable interrupt on ready for transfer |
 | 2 | ACTIVATE - fetch the next character from the tape; when it is in the buffer, status bit 3 sets |
 | 3 | Test mode (interface self-test; optional - see below) |
-| 4 | Device clear - clears control/status, empties the buffer, rewinds the tape (in our case: reopen / seek 0 of the file) |
+| 4 | Device clear - clears control/status, empties the buffer, rewinds the tape (here: reopen / seek 0 of the file) |
 | others | Not used |
 
 Behavioral contract, distilled from `Verilog/simDevices/NDDevices.cpp`
@@ -92,23 +89,19 @@ against in Verilator):
 
 Note the hardware nuance: in the real interface the fetch takes tape
 time and status bit 2 stays set meanwhile; in the C++ model the fetch
-is immediate. The Verilog device should insert a SMALL delay (a few
-bus-clock cycles, or "data ready when the SD FIFO has a byte") - the
-polling loop tolerates any latency, and instant-ready is also proven
-to work in sim, so latency is a free parameter.
+is immediate. The polling loop tolerates any latency, and instant-ready
+also works in sim, so latency is a free parameter.
 
 Control bit 3 (test mode) lets diagnostics increment the data register
-without a reader; implement it only if the ND test programs need it -
-mark: OPTIONAL, not needed for boot.
+without a reader. It is not needed for boot.
 
 ### 4.5 The boot flow (why this device is enough to boot)
 
 The CPU card ALD strap in `Verilog/CPU-BOARD-3202/circuit/IO_REG_41.v`
-was `0100` binary = ALD switch position 11 = ALD value 400 octal = "BPUN
-load from paper tape (400) and run" when this was written. Since
-07-AUG-2026 it is `0010` = bootstrap load from the Winchester (500), so a
+is `0010` = bootstrap load from the Winchester (500), so a
 bare `&` boots the disc; the tape is reached explicitly with `400$` or
-`400&`. Either makes the MOPC microcode run its built-in
+`400&`. (`0100` binary = ALD switch position 11 = ALD value 400 octal =
+"BPUN load from paper tape (400) and run".) Either makes the MOPC microcode run its built-in
 binary loader ("Octal load is not implemented in ND-100" - the binary
 loader is microcode, ND-06.015.02 page 7-20). The microcode issues
 exactly the polled loop:
@@ -147,8 +140,7 @@ Verilog TapeReader only needs "give me the next byte of the file".
 
 ## 5. How a device-400 IOX reaches a device in THIS design
 
-There are two distinct I/O paths in the 3202D board and it matters
-which one we use:
+There are two distinct I/O paths in the 3202D board:
 
 1. **On-board (internal IDB) devices** - console UART (SC2661 model,
    `Verilog/CPU-BOARD-3202/circuit/IO_UART_42.v`), RTC, panel. Their
@@ -157,7 +149,7 @@ which one we use:
    `Verilog/CPU-BOARD-3202/circuit/IO_DCD_38.v`) and their data goes
    straight onto the internal IDB via the source mux in
    `Verilog/CPU-BOARD-3202/circuit/IO_37.v`. This decode is fixed by
-   the DGA - we cannot (and should not) add device 400 here.
+   the DGA - device 400 is not there.
 
 2. **External ND-100 bus devices** - everything else, including device
    400. An IOX whose address is not on-board becomes an external bus
@@ -169,7 +161,7 @@ which one we use:
    legacy C devices, `VERILOG_TAPE=0`) or by the Verilog devices in
    `ND120_CORE.v` (the default).
 
-### 5.1 The bus protocol to implement (from `Verilog/simDevices/NDBus.cpp`)
+### 5.1 The bus protocol (from `Verilog/simDevices/NDBus.cpp`)
 
 All `BD` data/address bits are ACTIVE LOW on the bus (value = `~BD`).
 Edge semantics, in order of a typical IOX transfer:
@@ -201,7 +193,7 @@ device path in `Verilog/simDevices/` still builds with `VERILOG_TAPE=0`.
 
 ## 6. SD hardware
 
-### 6.1 Tang Nano 20K microSD slot (primary target)
+### 6.1 Tang Nano 20K microSD slot
 
 Pin numbers verified against three independent constraint files:
 Sipeed's own https://github.com/sipeed/TangNano-20K-example
@@ -226,12 +218,13 @@ slot has one at all - assume none; detect the card by init success).
 Both modes are proven on this exact slot: Sipeed's NESTang example
 uses WangXuan95's SD-native 1-bit reader; nand2mario's iosys uses SPI.
 
-### 6.2 Basys3 (second target) - Pmod microSD
+### 6.2 Basys3 - Pmod microSD (not built, not verified)
 
-The Basys3 has no SD slot; use a Digilent Pmod MicroSD (or compatible)
-on Pmod header JA. UNVERIFIED until the adapter is in hand - verify
-against the Digilent Basys3 master XDC and the Pmod MicroSD reference
-manual. Expected mapping (Basys3 master XDC pin names for JA):
+The Basys3 has no SD slot; a Digilent Pmod MicroSD (or compatible)
+on Pmod header JA would be needed. No Basys3 SD build exists and this
+mapping is UNVERIFIED against the Digilent Basys3 master XDC and the Pmod
+MicroSD reference manual. Expected mapping (Basys3 master XDC pin names
+for JA):
 
 | Pmod pin | JA site | FPGA pin (UNVERIFIED) | Pmod MicroSD signal |
 |---|---|---|---|
@@ -244,11 +237,10 @@ manual. Expected mapping (Basys3 master XDC pin names for JA):
 | 9 | JA9 | H2 | CD (card detect) |
 | 10 | JA10 | G3 | (nc) |
 
-Because the wiring is identical minus the connector, the SD/FAT
-component must not hard-code pins or vendor primitives - plain
+The SD/FAT component hard-codes no pins and no vendor primitives - plain
 Verilog, pins only in each board's constraint file.
 
-## 12. Still open from the plan
+## 12. Limits
 
 - The Tang slot shows no card-detect line in any constraint file
   (UNVERIFIED whether the slot has one); the stack detects a card by init

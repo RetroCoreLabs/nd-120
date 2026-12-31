@@ -1,15 +1,15 @@
-# PAL_44601B (CYCFSM) Transcription Analysis
+# PAL_44601B (CYCFSM): the cycle state counter, checked against the design
 
-Analysis target: `Verilog/PAL/PAL_44601B.v`
+The PAL: `Verilog/PAL/PAL_44601B.v`
 Design-intent sources: `Verilog/cycle_clock.md`, `Verilog/CycleControl.png`
 Wiring context: `Verilog/CPU-BOARD-3202/circuit/CYC_36.v`
 
-Scope: read-only review for a possible PALASM-to-Verilog transcription
-error. No Verilog file was modified.
+This page checks the Verilog against the design intent, to show the
+PALASM-to-Verilog transcription has no error.
 
 --------------------------------------------------------------------
 
-## 1. Summary verdict
+## 1. Summary
 
 The PAL counts CORRECTLY. `PAL_44601B` implements a full 16-state
 4-bit Gray-code counter (CC3..CC0) that free-runs one Gray step per
@@ -20,12 +20,12 @@ correct input conditions, and the resulting cycle lengths match the
 documented 50 / 75 / 100 / 175 / 205 ns cycles and the p (XSLOW)
 backstop.
 
-No functional transcription error was found. Confidence: high - every
-state and every next-state register bit was derived by hand from the
+There is no functional transcription error. Every
+state and every next-state register bit is derived by hand from the
 active equations and cross-checked against the Gray sequence and the
 `Verilog/CycleControl.png` state diagram.
 
-Two purely COSMETIC comment mislabels were found (they do not affect
+Two comments in the file carry a wrong state letter (they do not affect
 logic). They are listed in section 5.
 
 --------------------------------------------------------------------
@@ -203,9 +203,9 @@ BRK_n, DLY0_n, DLY1_n, CSDELAY0_n, SLOW), matching the picture labels.
 
 --------------------------------------------------------------------
 
-## 5. Suspected errors
+## 5. Errors
 
-Functional transcription errors: NONE FOUND.
+Functional transcription errors: none.
 
 The one construct most likely to be mistaken for an error - the
 CGNTCACT polarity difference between state d (advance on CGNTCACT,
@@ -222,7 +222,7 @@ Cosmetic-only comment mislabels (no logic impact, listed for accuracy):
    is true for states a (0000) and b (0001) only; together with the two
    other CC0_COMMON terms the covered set is a,b,i,j,m,n. The letter
    `f` in the comment is spurious (f=0111 has CC1=1 and cannot match
-   this product term). Suggest reading it as `a+b+i+j+m+n`. Logic is
+   this product term). Read it as `a+b+i+j+m+n`. Logic is
    correct; only the comment is off.
 
 2. `Verilog/PAL/PAL_44601B.v` line 232, comment `// e PREV WRITE`.
@@ -230,7 +230,7 @@ Cosmetic-only comment mislabels (no logic impact, listed for accuracy):
    `(s_cc3_n_int & s_cc2_n_int & CC1 & CGNTCACT & BRK_n & s_term_n_int)`,
    which selects CC = 0011 = state c, not state e. The picture labels
    the prev-write self-loop on state c ("previous write CGNTCACT*/BRK").
-   The comment should say `c PREV WRITE`. Logic is correct; only the
+   Read it as `c PREV WRITE`. Logic is correct; only the
    comment is mislabelled.
 
 --------------------------------------------------------------------
@@ -243,6 +243,6 @@ single-bit transitions throughout, correct wait-state hold/advance
 logic for states c, d and e (including the intentional CGNTCACT
 polarity flip between d and e), and TERM assertion in exactly states a,
 b, c, f, g and p with the correct input qualifiers and cycle lengths.
-No PALASM-to-Verilog transcription error affecting behaviour was found.
+There is no PALASM-to-Verilog transcription error affecting behaviour.
 The only discrepancies are two inaccurate `//` comments (lines 88 and
 232), which have no effect on the synthesised or simulated logic.

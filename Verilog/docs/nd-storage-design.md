@@ -1,24 +1,20 @@
-# nd_storage - RTL design and implementation plan
+# nd_storage - RTL design
 
-Status: BUILT and in use - SINTRAN III boots on the Tang Nano 20K from a
-Winchester image on the SD card through this stack. Written as
-the plan of record, derived from nd-storage-interface-spec.md;
-the decisions of the spec review are folded in.
+SINTRAN III boots on the Tang Nano 20K from a Winchester image on the SD
+card through this stack. The design follows nd-storage-interface-spec.md.
 
-**Two parts of the original plan were replaced after it was built. Read this
-first - some sections below still describe the old model and say so:**
+**Two things to know first:**
 
-- **Nothing is preloaded any more.** A mount only finds the file
+- **Nothing is preloaded.** A mount only finds the file
   and latches its geometry. Disc clients (SMD, Winchester) are served through
   one shared block cache; tape and floppy are DIRECT (every request goes to the
-  card). Image size is no longer bounded by a slot. See section 2.7.
-- **Files no longer have to be contiguous.** The engine walks the
+  card). Image size is not bounded by a slot. See section 2.7.
+- **Files do not have to be contiguous.** The engine walks the
   FAT chain on every access (section 2.2, "FAT-chain resolve"). The mount-time
-  contiguity checker (section 2.4) is retired from every build and kept only
+  contiguity checker (section 2.4) is in no normal build and is kept only
   as a diagnostic.
 
-Build steps (each ended with a registered passing test; the per-step test
-notes are in git history):
+The parts in build order, each with its registered test:
 
 | step | what | gate |
 |---|---|---|
@@ -26,7 +22,7 @@ notes are in git history):
 | 2 | `nds_mem_model.v` + engine read path (round-robin arbiter, client front-ends, range check) | `test-nds-engine` |
 | 3 | engine write path against the real `sd_writer` (card first, region second) | `test-nds-write` |
 | 4 | `nd_storage_mount.v` + `nd_storage.v` top; the engine's client indices widened to 3 bits | `test-nds-mount` |
-| 5 | `nd_storage_fatchk.v` contiguity gate (now a diagnostic only, see above) | `test-nds-fatchk-unit`, `test-nds-fatchk` |
+| 5 | `nd_storage_fatchk.v` contiguity gate (a diagnostic only, see above) | `test-nds-fatchk-unit`, `test-nds-fatchk` |
 | 6 | Verilator system gate: `nd_storage_vtop.v` + `test_nd_storage.cpp` (C++ card and mem models, clocks 27.03/23.04 MHz to stress the CDC) | `test-storage` |
 | 7 | `nd_storage_tape_adapter.v` | `test-nds-tape` |
 | 8 | `nd_storage_floppy_adapter.v` (targets `ND_FLOPPY_DMA`'s backend) | `test-nds-floppy` |
@@ -35,15 +31,15 @@ notes are in git history):
 | Phase 4 | shared block cache (`nd_storage_cache.v`) | `test-nds-cache`, `test-nds-cachepath` |
 | FAT walk | runtime FAT-chain resolve in the engine | `nd_storage_tb.v` case d2 (reads byte-exact across a relocated cluster of `FRAG.IMG`) |
 
-Facts from the build steps that still hold:
+Facts to know:
 
 - **Never write the partial tail block of a file** whose size is not a
   multiple of 2048 bytes: the card writes would spill past the file's
   clusters into the next file. Tape is read-only; the floppy adapter refuses
   a write unless `(block+1)*2048 <= size_bytes`.
-- Owner decisions: (i) the floppy adapter targets `ND_FLOPPY_DMA`'s
+- The floppy adapter targets `ND_FLOPPY_DMA`'s
   backend, not `ND_FLOPPY_PIO` (`1560&` mass boot is the proven path; a PIO
-  adapter is optional later work); (ii) SMD images are real-world size
+  adapter is not built). SMD images are real-world size
   (75 MB), so SMD is served by the cache - no small-image shortcut.
 - Step 9, the SDRAM bridge port: `ND_STORAGE_PORT` requires
   `ND_SDRAM_PACK16`. Device ops are granted exactly like refresh - the B_POST
@@ -57,15 +53,14 @@ Facts from the build steps that still hold:
   4 MB for the CPU; keep multiples of 1024; never hard-code the boundary).
   Under PACK16 `sdram18.v`'s CPU-side address is a 22-bit half-word address;
   the device port uses the full-location (32-bit word) view.
-  `ND_STORAGE_PARTITION` (section 1.3) is superseded.
 
-Design for the multi-client storage facade specified in
+This is the design of the multi-client storage facade specified in
 `Verilog/docs/nd-storage-interface-spec.md` (the binding contract).
 Companions: `Verilog/docs/sd-bpun-device-plan.md` (SD pins, tape-400 facts),
-`Verilog/SD-FAT/README.md` (library state), `Verilog/docs/nd120-dram-memory.md`
+`Verilog/SD-FAT/README.md` (the library), `Verilog/docs/nd120-dram-memory.md`
 (memory bridge). All paths relative to the repository root.
 
-Everything generic lands in `Verilog/SD-FAT/circuit/`; board glue lands in
+Everything generic is in `Verilog/SD-FAT/circuit/`; board glue is in
 `Verilog/fpga/tang-nano-20k/sdram-bridge/`. Nothing touches DELILAH-CPU/,
 DECODE-GateArray/ or CPU-BOARD-3202/.
 
@@ -77,18 +72,17 @@ DECODE-GateArray/ or CPU-BOARD-3202/.
 |---|---|---|---|
 | storage | `clk_stor` | 27 MHz crystal/rPLL | nd_storage core, sd_file_reader (CLK_DIV=2), sd_writer (CLKDIV=5), mount FSM, block engine |
 | client | `clk_cpu` | ND sysclk (27 MHz on Tang, ~16.7 MHz on Basys3) | per-client front-ends, all `open_*`/`req`/`done`/`buf_*` client signals (spec section 4: CDC is INSIDE nd_storage) |
-| memory | `clk2x` | 54 MHz (2x OSC, same rPLL) | MEM_RAM_49_SDRAM bridge + sdram18 (existing) |
+| memory | `clk2x` | 54 MHz (2x OSC, same rPLL) | MEM_RAM_49_SDRAM bridge + sdram18 |
 
 nd_storage is designed for `clk_stor != clk_cpu` (2-flop toggle synchronizers
 everywhere); on Tang they may be the same 27 MHz net, which simply makes the
-synchronizers fast. No new derived clocks; both clocks are PLL outputs
-(standing constraint).
+synchronizers fast. No derived clocks; both clocks are PLL outputs.
 
 ### 1.2 Which SDRAM controller nd_storage targets
 
-Decision: **the 18-bit sdram18.v controller behind MEM_RAM_49_SDRAM**, via a
-new device port added to the bridge - NOT the standalone byte controller
-(`sdram-test/src/sdram.v`). Reasons:
+nd_storage targets **the 18-bit sdram18.v controller behind
+MEM_RAM_49_SDRAM**, via a device port on the bridge - NOT the standalone byte
+controller (`sdram-test/src/sdram.v`). Reasons:
 
 - One controller must own the chip, and the CPU port already lives on
   sdram18 through the bridge.
@@ -105,7 +99,7 @@ nd_storage itself never sees sdram18. It talks to an abstract **mem port**
 (section 5.2) in `clk_stor`; board glue (`sdram-bridge`) implements it, sim
 uses a behavioral model.
 
-### 1.3 The storage region (as built)
+### 1.3 The storage region
 
 The storage region is 2048 blocks of 2048 bytes = 4 MB, addressed as
 `mem_addr[19:0] = {blk_abs[10:0], word[8:0]}` (32-bit words). It cannot be
@@ -120,7 +114,7 @@ Layout (parameters of `nd_storage.v`, defaults):
 |---|---|
 | 0 (`STAGE_BASE_BLK`) | one shared staging line for every DIRECT client (tape, floppy) - safe because the arbiter serves one client at a time and a DIRECT line never outlives its own operation |
 | 1 .. 1024 (`POOL_BASE_BLK`, `CACHE_SETS` x `CACHE_WAYS` = 256 x 4) | the shared cache pool for the cached clients |
-| 1025 .. 2047 | unused (~2 MB) - see the open item in section 2.7 |
+| 1025 .. 2047 | unused (~2 MB) |
 
 Card file set (root directory, fixed names, 8 clients):
 
@@ -136,27 +130,24 @@ Card file set (root directory, fixed names, 8 clients):
 `8'b11111000`. Boards override the file names and the mask (see
 `nd_storage_devices.v` and the board tops).
 
-The old model, for reading the history: the plan gave up ND BANK1 for a disk
-partition (`ND_STORAGE_PARTITION`) and preloaded tape and floppy images whole
-into fixed slots (`SLOTn_BASE_BLK`/`SLOTn_SIZE_BLK`). PACK16 removed the need
-for the partition, and Phase 4 removed the preload. The `SLOTn_*` parameters
-are still in `nd_storage.v` but bound nothing.
+The `SLOTn_BASE_BLK`/`SLOTn_SIZE_BLK` parameters are still in `nd_storage.v`
+but bound nothing.
 
 ## 2. Module breakdown (Verilog/SD-FAT/circuit/ unless noted)
 
 | File | Responsibility (one line) | approx size |
 |---|---|---|
 | `nd_storage.v` | Top: SD reader+writer instances, SD pin mux (phase_write), mount/engine/cache wiring, status outputs | ~450 lines |
-| `nd_storage_engine.v` | Round-robin arbiter, per-client pending latches + clk_cpu front-ends (generate), CDC word bridge, block read/write engine, cache fill, FAT-chain resolve, 512x32 staging BRAM | ~750 lines (plan) |
-| `nd_storage_mount.v` | Open FSM: drive sd_file_reader per open, capture geometry/size/first-sector/first cluster, park reader (no preload since Phase 4) | ~320 lines (plan) |
+| `nd_storage_engine.v` | Round-robin arbiter, per-client pending latches + clk_cpu front-ends (generate), CDC word bridge, block read/write engine, cache fill, FAT-chain resolve, 512x32 staging BRAM | ~750 lines |
+| `nd_storage_mount.v` | Open FSM: drive sd_file_reader per open, capture geometry/size/first-sector/first cluster, park reader (no preload) | ~320 lines |
 | `nd_storage_fatchk.v` | Mount-time contiguity walker (diagnostic only, section 2.4) | ~180 lines |
 | `nd_storage_cache.v` | Tag/LRU directory of the shared block cache (section 2.7) | - |
 | `nd_storage_tape_adapter.v` | Byte-stream adapter (spec section 5): one 1024x16 block buffer over one client port; byte_req/byte_valid/rewind, EOF = silence | ~230 lines |
 | `nd_storage_floppy_adapter.v` | Sector-device glue: ND_FLOPPY_DMA disk_*/dbuf_* onto one client port (section 2.6); write = read-modify-write with internal 1024x16 buffer | ~280 lines |
 | `nds_sync.v` | 2-flop toggle/pulse synchronizer primitive (one module, instantiated everywhere) | ~50 lines |
 | `Verilog/SD-FAT/sim/nds_mem_model.v` | Behavioral mem-port model: 1M x 32 array, parameterized/randomized ack latency, $readmem preload + hierarchical checking | ~110 lines |
-| `Verilog/fpga/tang-nano-20k/sdram-bridge/sdram18.v` (edit) | Add 32-bit data path: `din` widened to [31:0] internally via new `din32`, new `dout32` (nand2mario's sdram.v already has the dout32 pattern); CPU 18-bit path bit-identical | ~25 line diff |
-| `Verilog/fpga/tang-nano-20k/sdram-bridge/MEM_RAM_49_SDRAM.v` (edit) | Device port (`ND_STORAGE_PORT`): mem-port toggles synced into clk2x, grant in B_POST/B_TAIL/idle slots (same policy as refresh) | ~90 line diff |
+| `Verilog/fpga/tang-nano-20k/sdram-bridge/sdram18.v` | 32-bit data path beside the CPU's 18-bit path: `din32` in, `dout32` out | - |
+| `Verilog/fpga/tang-nano-20k/sdram-bridge/MEM_RAM_49_SDRAM.v` | Device port (`ND_STORAGE_PORT`): mem-port toggles synced into clk2x, grant in B_POST/B_TAIL/idle slots (same policy as refresh) | - |
 
 ### 2.1 nd_storage.v (top)
 
@@ -184,9 +175,9 @@ assign sd_dat0_oe = s_phase_write & wr_dat0_oe;
 - `s_phase_write` register (clk_stor): cleared by the mount FSM in M_INIT
   (reader owns the card), set in M_PARK and out of reset. Geometry/size/
   first-sector latches are captured from the reader on `file_found` BEFORE
-  parking (same-edge capture, the ST_C_FIND lesson).
+  parking (same-edge capture).
 
-Reset/park ownership summary (task item): mount FSM is the only agent that
+Reset/park ownership summary: mount FSM is the only agent that
 releases the reader; the engine/fatchk are the only agents that pulse
 sd_writer `start`, and only while `s_phase_write=1`; both are mutually
 exclusive by arbiter construction.
@@ -232,8 +223,9 @@ pull).
 Every SD/mem wait state carries the WD_MAX watchdog (sd-fat-test pattern);
 timeout -> E_DONE err=1 plus `sd_status <= SD_ERROR`.
 
-**Changes since the FSM above was written.** `E_GRANT` no longer maps a
-client block 1:1 onto a region block. A cached client goes through the cache
+**Cached and DIRECT clients.** `E_GRANT` does not map a
+client block 1:1 onto a region block, as the sketch above would suggest.
+A cached client goes through the cache
 directory (`C_LOOK`); a miss fetches 4 card sectors through `sd_writer`
 `rd_mode=1` (`C_SEC_GO`/`C_SEC_WAIT`), writes the line with `W_MEM`,
 publishes the tag (`C_ALLOC`) and then serves. A DIRECT client fetches into the
@@ -241,10 +233,10 @@ staging line and serves from it inside its own grant. Bytes at or past
 `size_bytes` read as zero (the fill zero-fills them), so the slack at the end
 of a file's last cluster never reaches a client. See section 2.7.
 
-**FAT-chain resolve.** The card sector is no longer
-`first_sector + block*4 + sec`, which assumed a contiguous file. Both
-card-sector paths - the cache fill (`C_SEC_GO`) and the write-through
-(`W_SEC_GO`) - get a resolve step in front (states `F_RES`, `F_STEP`,
+**FAT-chain resolve.** The card sector is not
+`first_sector + block*4 + sec`, which would only hold for a contiguous file.
+Both card-sector paths - the cache fill (`C_SEC_GO`) and the write-through
+(`W_SEC_GO`) - have a resolve step in front (states `F_RES`, `F_STEP`,
 `F_FAT_GO`, `F_FAT_WAIT` in `nd_storage_engine.v`):
 
 - `target_sector_in_file = block*4 + sec`,
@@ -272,9 +264,8 @@ card-sector paths - the cache fill (`C_SEC_GO`) and the write-through
 
 Ordering: the resolve runs BEFORE the write path commits client data to the
 card (`W_SEC_GO`) and before the cache-fill CMD17s (`C_SEC_GO`). Both paths
-already go through single-request serialization, so the resolve is a straight
-state insertion; the only shared resource is the `sd_writer` command port,
-which the engine already owns in those states.
+go through single-request serialization; the only shared resource is the
+`sd_writer` command port, which the engine owns in those states.
 
 **Per-client front-end** (clk_cpu, generate block, one per client):
 
@@ -300,7 +291,7 @@ busy[c] = fe_busy[c]   (covers arbiter wait, per the spec waveform)
 
 ### 2.3 nd_storage_mount.v
 
-FSM (clk_stor), invoked by the engine per granted open. Since Phase 4 the
+FSM (clk_stor), invoked by the engine per granted open. The
 mount establishes geometry only - it never moves file data:
 
 ```
@@ -323,18 +314,17 @@ M_FAIL  : open_err[c]<=1; mnt_done (engine converts to done)
 `open_ok` stays up across later write errors (spec section 7); only a new
 open_req clears/rebuilds it.
 
-Two facts that cost time:
+Two facts:
 
 - **Never stop the SD reader in the middle of a transfer.** Stopping
-  `rd_run` the moment `file_found` rises left the card inside a CMD17, and
-  the next card user failed. `no_stream` makes the reader stop at `H_DIR_NX`,
+  `rd_run` the moment `file_found` rises leaves the card inside a CMD17, and
+  the next card user fails. `no_stream` makes the reader stop at `H_DIR_NX`,
   which is entered with the card idle, and the mount waits for `scan_done`.
   So an open costs one directory scan, not one file read.
-- `M_LOAD`, the old preload streamer (8x32 FIFO, 24-bit byte packer), is
-  still in the file but can no longer be reached. `s_slot_bytes` is unused.
-  Both are open clean-up items.
+- `M_LOAD`, a preload streamer (8x32 FIFO, 24-bit byte packer), is
+  still in the file but cannot be reached. `s_slot_bytes` is unused.
 
-### 2.4 nd_storage_fatchk.v (retired from builds)
+### 2.4 nd_storage_fatchk.v (diagnostic only)
 
 The mount-time contiguity checker. For
 `n = ceil(size_bytes / (cluster_size*512))` clusters from `first_cluster` it
@@ -344,8 +334,8 @@ parked. The engine walks the FAT chain itself, so a
 fragmented file is simply correct and nothing is left for this gate to
 protect. `sd_fat_features.vh` only builds it under
 `-DSDFAT_FORCE_STORAGE_CHECK`; its testbenches force it so the diagnostic
-keeps its coverage. Removing it returned its logic to the Tang budget (the
-tape+floppy+WD build was 114 cells over with it).
+keeps its coverage. Leaving it out saves logic on the Tang (the
+tape+floppy+WD build is 114 cells over with it).
 
 ### 2.5 nd_storage_tape_adapter.v (clk_cpu, single clock)
 
@@ -362,19 +352,17 @@ c_size_bytes` -> never answer (EOF = RFT stays low, C-model behavior);
 hit (`bptr[26:11]==cur_blk && have_blk`) -> byte_valid with
 `bptr[0] ? word[7:0] : word[15:8]` (big-endian), bptr++; miss -> c_req with
 c_block=bptr[26:11], wait c_done, then serve. `rewind`: bptr<=0,
-have_blk<=0 - no card access until the next byte_req (since Phase 4 the
+have_blk<=0 - no card access until the next byte_req (the
 tape client is DIRECT, so that fetch goes to the card). c_err on done:
 drop have_blk, stay silent (tape runout).
 
-### 2.6 nd_storage_floppy_adapter.v (clk_cpu) - AS BUILT (step 8)
+### 2.6 nd_storage_floppy_adapter.v (clk_cpu)
 
-Retargeted (owner decision) to ND_FLOPPY_DMA's disk-image backend
-port - 1560& mass boot is the proven path; a PIO adapter is optional later
-work. The interview note guessed a disk_start/blkaddr1/blkaddr2/unit shape;
-the DEVICE SOURCE (ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v) is
-authoritative and differs: the backend moves ONE LOGICAL SECTOR per
-request, addressed by a 16-bit logical sector number, not by a 32-bit
-block address pair. The actual contract (adapter side, pin-for-pin):
+The adapter targets ND_FLOPPY_DMA's disk-image backend
+port - 1560& mass boot is the proven path; a PIO adapter is not built.
+The backend (ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v) moves ONE
+LOGICAL SECTOR per request, addressed by a 16-bit logical sector number, not
+by a 32-bit block address pair. The contract (adapter side, pin-for-pin):
 
 ```
 disk_req        in   1-cycle pulse: move one sector (fields registered in
@@ -427,19 +415,16 @@ test-nds-floppy) and by the real Tang build.
 
 ### 2.7 nd_storage_cache.v - the shared block cache (Phase 4)
 
-**Why.** v1 mapped an image block straight onto a region block
-(`s_blk_abs <= slot_base + op_block`), so an image could never be larger than
-its slot, and the mount refused it. A real Winchester image (`WD0.IMG`,
-78,643,200 bytes) against a 128-block (256 KB) slot failed to mount; every
-block request then took the zero-fill error path, and DISC-TEMA reported a
-controller that finished with no error bit and all-zero data (status
-`060010b`). The controller was not at fault.
+**Why.** If an image block maps straight onto a region block
+(`s_blk_abs <= slot_base + op_block`), an image can never be larger than
+its slot. A real Winchester image (`WD0.IMG`, 78,643,200 bytes) is far
+larger than the whole 4 MB region.
 
-**Owner's rules:** no image is preloaded; a dynamic read cache
+**Rules:** no image is preloaded; a dynamic read cache
 with write-through that keeps the most used blocks; floppy and tape are not
 cached (the SD card is quick enough for them), the SMD and the Winchester are,
 so SINTRAN runs quickly; caching can be turned on and off per device class.
-The owner chose one SHARED pool over all cached clients, 4-way
+The cache is one SHARED pool over all cached clients, 4-way
 set-associative, true LRU, write-through and write-allocate. Shared rather
 than per unit, so the disc doing the work gets the whole pool and an idle
 second unit costs nothing.
@@ -456,7 +441,7 @@ is the detailed reference):
 - After reset a walking clear (one set per cycle) empties the directory.
 - Interface: `lookup_req/done/hit/way/line`, `alloc_req/done`,
   `inval_req/done`; one outstanding lookup (the engine serialises anyway).
-- Enabling the floppy later is one bit in `CACHE_MASK`.
+- Caching the floppy is one bit in `CACHE_MASK`.
 
 **Measured with yosys `synth_gowin` on the module alone, 512 sets x 4 ways:**
 
@@ -468,20 +453,19 @@ is the detailed reference):
 
 512 sets cost no more logic than 256, because it all lives in block RAM.
 
-Four faults found while building it, all fixed:
+Four rules the design follows:
 
-1. Stopping the SD reader in the middle of a transfer corrupts the next card
-   access (section 2.3).
-2. The engine first gave each DIRECT client its own staging line at
-   `STAGE_BASE_BLK + client`, which overlapped the pool at `POOL_BASE_BLK = 1`:
-   silent cross-corruption. Now one shared staging line.
+1. The SD reader is never stopped in the middle of a transfer; that corrupts
+   the next card access (section 2.3).
+2. All DIRECT clients share one staging line. A line per client at
+   `STAGE_BASE_BLK + client` would overlap the pool at `POOL_BASE_BLK = 1`
+   and corrupt it silently.
 3. A fill pulls whole 2048-byte blocks, so the last block of a file that is
-   not a multiple of 2048 dragged in cluster slack (`TAPE.BPUN`, 3001 bytes,
-   returned junk from byte 3001). The fill now zero-fills at and past
+   not a multiple of 2048 would drag in cluster slack (`TAPE.BPUN`, 3001
+   bytes, junk from byte 3001). The fill zero-fills at and past
    `size_bytes`.
-4. Dropping the reset loop to get block RAM left the LRU ranks undefined;
-   early eviction tests had passed by luck. The walking clear gives every way
-   a defined rank.
+4. The directory is block RAM with no reset loop, which alone would leave the
+   LRU ranks undefined. The walking clear gives every way a defined rank.
 
 What `test-nds-cachepath` (`nd_storage_cachepath_tb.v`, 2 sets x 2 ways)
 proves: a cold fill returns the card's bytes; a re-read is a hit with zero
@@ -492,19 +476,11 @@ the new data; an out-of-range block answers done+err with no traffic; a
 DIRECT client never raises a lookup. Built with `CACHE_MASK = 0` it fails
 with 6 errors, so the checks have teeth.
 
-**Open (listed in `Verilog/TODO.md`):**
+The pool uses 1024 of the 2048 region blocks; ~2 MB is unused. A
+power-of-two pool plus one staging line cannot reach 2048.
 
-- Remove the dead `M_LOAD` path and `s_slot_bytes` from
-  `nd_storage_mount.v` (frees an 8x32 FIFO, the byte packer and counters).
-- Remove the vestigial `SLOTn_*` parameters from `nd_storage.v`.
-- The pool uses 1024 of the 2048 region blocks; ~2 MB is unused. A
-  power-of-two pool plus one staging line cannot reach 2048. The options are
-  to accept it, or `CACHE_WAYS = 3` with `CACHE_SETS = 512` (1536 lines,
-  3-way LRU - the 2-bit rank field and the `WAYW` derivation already handle
-  3). The geometry is the owner's call.
-
-Measured null result (Tang, 6.75 MHz / 9600-baud era): cache on,
-`-DiscsUncached` and `-NoStorageCache` all reached the same point at 143 s -
+Measured on the Tang at 6.75 MHz with a 9600-baud console: cache on,
+`-DiscsUncached` and `-NoStorageCache` all reach the same point at 143 s -
 no boot-speed difference at 1 s resolution over ~30 disc operations.
 
 ## 3. Parameterization and feature flags
@@ -538,9 +514,8 @@ The name parameters are left-justified string literals converted to the
 reader's byte-0-in-low-byte `target_name` layout by the same generate loop
 sd_fat_test_top uses (`g_target_names`), muxed per granted client.
 
-`sd_fat_features.vh` additions (follow the existing dependency-resolution
-pattern; storage needs the write engine for write-through AND for the
-fatchk/mount read path):
+`sd_fat_features.vh` (storage needs the write engine for write-through AND
+for the fatchk/mount read path):
 
 ```
 `ifdef SDFAT_WRITE
@@ -603,9 +578,7 @@ clk_cpu : done[c]  ________________________________________/\_____
 ```
 
 Per-word CDC round trip ~= 3 clk_stor + 3 clk_cpu each way; block read total
-~= 0.5-0.9 ms at 27/27 MHz including SDRAM handshakes. (Permitted
-optimization, not required for v1: issue mem read m+1 while pushing word
-pair m - the FSM shape above allows adding one skid register later.)
+~= 0.5-0.9 ms at 27/27 MHz including SDRAM handshakes.
 
 ### 4.3 Write op
 
@@ -631,7 +604,7 @@ The 2 KB staging BRAM is a deliberate, engine-internal deviation from the
 "nd_storage never stores payload" rationale: that rule bans per-client
 buffering/queueing; one shared staging block avoids pulling the client
 buffer twice over the CDC and makes the card-first/SDRAM-second ordering of
-test 5 natural. Document it in the module header.
+test 5 natural.
 
 Timing: dominated by 4x CMD24 at 2.7 MHz ~= 10-20 ms/block; worst-case
 client wait (N-1) ops ~= 60 ms - inside every device budget (spec section 3).
@@ -705,14 +678,14 @@ randomized 4..40-cycle latency.
 
 ## 6. Simulation strategy (acceptance tests, spec section 9)
 
-Models: `SD-FAT/sim/sd_card_model.v` (exists - CMD17/CMD24 with CRC, image
+Models: `SD-FAT/sim/sd_card_model.v` (CMD17/CMD24 with CRC, image
 in/out, iverilog only); the C++ card model in
-`fpga/tang-nano-20k/sd-fat-test/sim/test_sd_fat.cpp` (Verilator path,
-reused); `SD-FAT/sim/nds_mem_model.v` (new) as the SDRAM stand-in for all
+`fpga/tang-nano-20k/sd-fat-test/sim/test_sd_fat.cpp` (Verilator path);
+`SD-FAT/sim/nds_mem_model.v` as the SDRAM stand-in for all
 storage tbs - the REAL sdram18 chain is exercised separately at the bridge
-level (step 9). Card images built by a `make_test_image.sh` variant creating
-2-4 contiguous files with distinct patterns, plus one deliberately
-fragmented file for the fatchk case. All tbs run `clk_cpu` and `clk_stor` at
+level (step 9). Card images are built by `SD-FAT/sim/make_storage_image.sh`:
+contiguous files with distinct patterns, plus one deliberately
+fragmented file (`FRAG.IMG`). All tbs run `clk_cpu` and `clk_stor` at
 DIFFERENT, non-integer-ratio frequencies (e.g. 23/27 MHz) to stress the CDC.
 
 Split, following the sd-fat-test precedent (fast Verilator gate + registered
@@ -725,21 +698,21 @@ unit tbs; heavyweight iverilog full-system stays a manual target):
 | 3 concurrency, 4 clients, distinct patterns, no starvation/leak | same program, phase 3 | Verilator | part of `test-storage` |
 | 4 tape adapter (stream/rewind/EOF) | `SD-FAT/sim/nd_storage_tape_tb.v` - adapter against a SCRIPTED client-port stub serving an array image (no SD, no SDRAM - pure unit tb) | iverilog | `SD-FAT/sim :: test-nds-tape` |
 | 5 errors (range, injected write fail) | range-err asserted in the engine unit tb (below); write-fail injected via the C++ card model's error flag in `test-storage` (verify done+err, SDRAM word unchanged) | both | `test-nds-engine` + `test-storage` |
-| 6 system: floppy through the full stack | as built: tier B of the floppy adapter testbench - the adapter on client 1 of the real stack against `nds_storage.img` (sector and read-modify-write writes checked in the card image, whole-card compare against stray writes). The planned ND_FLOPPY_PIO `test-floppy-storage` was not built: the adapter targets ND_FLOPPY_DMA | iverilog | `SD-FAT/sim :: test-nds-floppy` |
+| 6 system: floppy through the full stack | tier B of the floppy adapter testbench - the adapter on client 1 of the real stack against `nds_storage.img` (sector and read-modify-write writes checked in the card image, whole-card compare against stray writes). There is no ND_FLOPPY_PIO test: the adapter targets ND_FLOPPY_DMA | iverilog | `SD-FAT/sim :: test-nds-floppy` |
 
 Plus engine-level unit tbs that need no card: `nd_storage_cdc_tb.v` (word
 bridge + toggle sync across skewed clocks, x1000 words, random stalls) and
 `nd_storage_engine_tb.v` (arbiter order, read integrity from a preloaded
 mem model, range err path; write path against the real sd_writer +
 sd_card_model as in the existing `sd_writer_tb`). Every tb prints
-`TB_RESULT: PASS` and is registered in `Verilog/tests/run_all_tests.sh`
-(standing rule). A pure-iverilog full-system tb (`nd_storage_tb.v`,
+`TB_RESULT: PASS` and is registered in `Verilog/tests/run_all_tests.sh`.
+A pure-iverilog full-system tb (`nd_storage_tb.v`,
 mount + 2 opens + interleaved ops with tiny files, SIMULATE=1) exists as a
 manual `test-system`-style target, mirroring the sd-fat-test arrangement.
 
 ### Key files
 - Verilog/docs/nd-storage-interface-spec.md (binding contract: ports, handshake, tests)
-- Verilog/fpga/tang-nano-20k/sd-fat-test/src/sd_fat_test_top.v (proven reader/writer pin-mux, park/re-init, geometry-latch and watchdog patterns to lift)
+- Verilog/fpga/tang-nano-20k/sd-fat-test/src/sd_fat_test_top.v (the reader/writer pin-mux, park/re-init, geometry-latch and watchdog patterns)
 - Verilog/SD-FAT/circuit/sd_file_reader.v (mount source: target_name port, geometry/first-sector exports, outen/outbyte stream semantics)
 - Verilog/SD-FAT/circuit/sd_writer.v (write-through engine contract: start/busy/done/err, registered rd_addr/rd_data timing)
 - Verilog/fpga/tang-nano-20k/sdram-bridge/MEM_RAM_49_SDRAM.v (device port; B_POST/idle grant slots)

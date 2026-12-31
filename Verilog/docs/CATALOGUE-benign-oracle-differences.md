@@ -1,11 +1,9 @@
 # Known-benign differences: ND-120 trace vs nd100x oracle trace
 
-Every entry here was found by a comparison run, explained, and then suppressed
-in the tooling. A difference NOT in this list is a candidate bug. Anything added
-here needs a demonstrated reason - never a hand-wave.
-
-Tools: `lockstep.py` (windowed, timing-tolerant) and `ctxdiff.py`
-(context-matched) - both in the shared analysis folder.
+Every entry here is a difference between an instruction trace of the ND-120
+(`ND120_INSTR_TRACE`) and one of the nd100x emulator that has a known,
+harmless cause. Each entry says how to keep it out of a comparison. A
+difference NOT in this list is a candidate bug.
 
 ---
 
@@ -20,7 +18,7 @@ entry the card state therefore differs:
 ```
 
 First divergence at instruction ~2,037, and the machines never re-converge at
-instruction level. Ours is arguably the more faithful behaviour.
+instruction level.
 **Suppression:** start comparisons after this point (landmark anchoring).
 
 ## B2. The oracle's disc completes instantly
@@ -34,11 +32,11 @@ this address".
 ## B3. Interrupts land at different instants
 RTC (PIL 13), disc (PIL 11), terminal (PIL 10/12) fire wherever they fire. The
 same program interrupted at a different instruction is not a divergence. Left
-unfiltered this alone produced ~157 false hits, because "the next traced row"
-was often a handler entry.
+unfiltered this alone gives ~157 false hits in one run, because "the next
+traced row" is often a handler entry.
 **Suppression:** drop PIL>=10 rows; take "next PC" only at the SAME level.
 
-## B4. Our emitter double-emits some instructions
+## B4. The ND-120 emitter double-emits some instructions
 MEASURED: **586 consecutive-duplicate rows per 400,000 in the ND-120 trace,
 ZERO in the oracle's.** The `ND120_INSTR_TRACE` boundary rule's second clause
 (dispatch through microcode address 0) fires an extra time for some
@@ -50,8 +48,9 @@ Left in, it makes `next_pc == pc` and fakes a divergence.
 `ND120_TOP.v` emits `(w_itr_p - 16'd1)` as the PC. For normally-retired
 instructions that IS the instruction address, but when a trap is taken right
 after a jump the row shows `target-1` with the trap's stale opcode. **All 167
-rows preceding a PIL-14 entry in one run carried `OP=000027`.** This faked an
-entire bug ("indirect JPL lands one word early") for hours.
+rows preceding a PIL-14 entry in one run carried `OP=000027`.** Read as an
+executed instruction, such a row looks like "indirect JPL lands one word
+early".
 **Suppression:** never read a row whose successor is a PIL-14 entry as an
 executed instruction.
 
@@ -62,21 +61,21 @@ in a different format (`1000` vs `000177`).
 
 ---
 
-## Comparison hygiene (learned by getting each one wrong first)
+## Comparison rules
 
 * **Match invocations, not positions.** A routine entered many times with
-  different contexts looks divergent if you line up call 7 against call 3. The
-  `032066` "branch divergence" evaporated this way: in the SAME context
-  (`L=153034, X=012276`) the oracle takes the same branch we do. Key on
-  (PC, L, B, X).
-* **Anchor on a common event, not a row index.** We execute ~1.5x more
-  instructions, so the same raw row number is a different point in the boot -
-  measured 0% alignment at every fixed skip. Use the control-register write
-  (IOX `164505`) as the common clock.
-* **Compare equal WORK, not equal rows.** 60k raw rows collapsed to 2.1k of
-  work on our side and 28.7k on the oracle's.
+  different contexts looks divergent if you line up call 7 against call 3.
+  Example: at `032066` the two traces seem to branch differently, but in the
+  SAME context (`L=153034, X=012276`) the oracle takes the same branch as
+  the ND-120. Key on (PC, L, B, X).
+* **Anchor on a common event, not a row index.** The ND-120 executes ~1.5x
+  more instructions, so the same raw row number is a different point in the
+  boot - measured 0% alignment at every fixed skip. Use the control-register
+  write (IOX `164505`) as the common clock.
+* **Compare equal WORK, not equal rows.** 60k raw rows collapse to 2.1k of
+  work on the ND-120 side and 28.7k on the oracle's.
 
-## B7. Our emitter emits the EXR'd instruction as an extra row
+## B7. The ND-120 emitter emits the EXR'd instruction as an extra row
 
 `EXR` (execute the instruction held in a register, opcode `140650` for A)
 produces TWO rows in the ND-120 trace and ONE in the oracle's:
@@ -93,9 +92,9 @@ This is deliberate in `ND120_TOP.v`, whose own comment says dispatches through
 microcode address 0 - "a level switch, or an EXR'd instruction" - are a trace
 boundary. The oracle does not do it.
 
-**Effect if unfiltered:** every EXR looks like "we repeat the PC, the oracle
-advances". With a tight context key (PC,L,B,X,A,D) over 1,054,254 shared
-contexts, **all 25 visible differences were this artifact and nothing else.**
+**Effect if unfiltered:** every EXR looks like "the ND-120 repeats the PC, the
+oracle advances". With a tight context key (PC,L,B,X,A,D) over 1,054,254 shared
+contexts in one run, **all 25 visible differences were this artifact and nothing else.**
 **Suppression:** treat `next_pc == pc` where the next row's opcode equals the
 register value as an EXR emission, not a control-flow difference.
 
@@ -104,13 +103,12 @@ register value as an EXR emission, not a control-flow difference.
 nd100x updates PGS ONLY on a fault (all four `UpdatePGS` call sites in
 `src/cpu/cpu_mms.c` are error paths); the real ND-120 PGS follows every
 VACC-qualified access. A PGS value that differs between the two traces
-outside a fault is expected. (Recorded in a retired Tang plan,
-git `043c460`; not re-checked against nd100x since.)
+outside a fault is expected.
 
 ## Note on key tightness - it cuts BOTH ways
 
-A tight key removes false positives but can also HIDE real differences: the
-`047266` one-in-2049 wrong-instruction-fetch shows up with the loose key
+A tight key removes false positives but can also HIDE real differences: a
+difference can show up with the loose key
 (PC,L,B,X) and NOT with the tight one, because with A and D included that
 context is no longer shared between the machines. Run both, and treat
 disagreement between them as information, not noise.

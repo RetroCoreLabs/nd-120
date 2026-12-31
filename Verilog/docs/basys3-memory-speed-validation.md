@@ -1,10 +1,8 @@
 # Basys3 main-memory options vs the ND-120 DRAM protocol: speed validation
 
-**Full path:** `Verilog/docs/basys3-memory-speed-validation.md`
-**Date:** 13-JUL-2026.
-**Question answered:** of all the main-memory options researched for the
+This page answers one question: of the main-memory options for the
 Digilent Basys3 (Artix-7 XC7A35T, no external RAM on board, only Pmod
-expansion), which are FAST ENOUGH for the ND-120 recreation at the stated
+expansion), which are FAST ENOUGH for the ND-120 recreation at the
 ~40 MHz target (39.06 MHz = the original ND OSC, see
 `Verilog/fpga/basys3/exp_slowclk.tcl`:
 "25.6 ns = 39.06 MHz (original ND OSC target)")?
@@ -48,7 +46,7 @@ The sequencer is `PAL_44902A` (a registered PAL16R8 clocked on OSC,
 `Verilog/PAL/PAL_44902A.v`); the `RDATA`
 sample strobe comes from `MEM_LBDIF_48`. There is no ready/ack input
 anywhere in the chain. **A backend that cannot meet N+4 cannot ask for a
-wait state - it simply returns garbage.** (Section 8 revisits what changing
+wait state - it simply returns garbage.** (Section 5 covers what changing
 this would mean.)
 
 ### 1.1 The original hardware's memory speed (context)
@@ -62,9 +60,8 @@ The real ND-120 used six Toshiba **1M x 9 DRAM SIP modules**
   of the THM91020); the exact speed grade fitted in the ND-120 is
   **unverified** (the family databook is the 1994 Toshiba DRAM Components
   and Modules book, <http://bitsavers.org/components/toshiba/_dataBook/1994_Toshiba_DRAM_Components_and_Modules.pdf>,
-  scanned images - not text-searchable here).
-- This matches the project owner's recollection that the machine expects
-  roughly **60-70 ns** memory access, and it cross-checks the budget math
+  scanned images, not text-searchable).
+- A 70 ns grade cross-checks the budget math
   below: at 39.06 MHz the column-to-data window is 76.8 ns - exactly the
   window a -70 fast-page DRAM (tAA ~= 35-40 ns from column address) sits
   comfortably inside.
@@ -119,32 +116,25 @@ the interface **"is not intended for high frequency operation"**; the
 spec's demonstrated figure is signals "sent reliably at **24 MHz**" (over
 RJ45/twisted pair at distance), with >100 MHz described only as
 theoretically achievable "using high-speed ports with direct connection".
-The Basys3 reference manual states it VERBATIM (extracted from the manual
-PDF, Pmod Ports section): "Pmod data signals are not matched pairs, and
+The Basys3 reference manual (Pmod Ports section) states: "Pmod data signals are not matched pairs, and
 they are routed using best-available tracks without impedance control or
 delay matching."
 (<https://digilent.com/reference/programmable-logic/basys-3/reference-manual>).
 The Basys3 has **3 general-purpose Pmods (8 signals each, 3.3 V)**
 plus the dual-purpose JXADC Pmod = **32 signals maximum, 24 if an SD-card
-Pmod occupies one connector** (SD is the planned storage per
-`Verilog/TODO.md`, "SD-card block devices
-across all boards").
+Pmod occupies one connector**.
 
 ---
 
-## 3. Inventory of the researched options
+## 3. The options
 
-From the repo (all read for this report):
-
-1. **On-chip BRAM** (`MAIN_RAM_BLOCKRAM`) - current Basys3 backend.
+1. **On-chip BRAM** (`MAIN_RAM_BLOCKRAM`) - the Basys3 backend.
    `Verilog/CPU-BOARD-3202/circuit/MEM_RAM_49_BLOCKRAM.v`,
    proven path in `Verilog/Shared/support/SIP1M9.v` (ramSize=3),
    standalone hardware test `Verilog/fpga/basys3/mem-test/basys3_mem_test_top.v`.
 2. **512 KB async SRAM, 8-bit bus, on dedicated pins** - the CMOD A7-35T
-   plan: `Verilog/fpga/cmod-a7-35t/README.md`
-   and `Verilog/TODO.md` ("CMOD A7-35T
-   target"). Never timing-validated; evaluated in section 4.3, and its
-   Pmod-transplanted variant in 4.2.
+   plan: `Verilog/fpga/cmod-a7-35t/README.md`.
+   Evaluated in section 4.3, and its Pmod-transplanted variant in 4.2.
 3. **16-bit SDRAM, burst-of-2 bridge** - the QMTECH XC7A35T stage-3 plan:
    `Verilog/fpga/qmtech-a35t/docs/board-notes.md`
    (W9825G6KH-6, BL=2, per-ND-word data beat + parity beat; superseded on
@@ -153,11 +143,8 @@ From the repo (all read for this report):
    hardware-validated; its deadline math is the template
    (`nd120-dram-memory.md` section 6,
    `Verilog/fpga/tang-nano-20k/sdram-bridge/`).
-5. **HyperRAM / octal PSRAM on a Pmod** - **no prior document in this repo
-   mentions it** (verified: `grep -riE 'hyperram|psram'` over
-   `Verilog/docs` and
-   `Verilog/fpga` returns nothing).
-   Evaluated here as the obvious modern add-on (off-the-shelf module:
+5. **HyperRAM / octal PSRAM on a Pmod** -
+   evaluated here as the obvious modern add-on (off-the-shelf module:
    1BitSquared Pmod HyperRAM, <https://1bitsquared.com/products/pmod-hyperram>).
 6. **UART sector-server / CH376 / SD-card Pmod** - storage backends;
    included to state explicitly that they are NOT main-memory candidates.
@@ -188,8 +175,7 @@ table; matches AMD/Xilinx 7-series product tables). Deductions:
   microcode PROM + WCS"
   (`Verilog/fpga/basys3/README.md`, Status) -
   that figure includes the current default main RAM (3 banks x 4K words x
-  18 bit = 216 Kbit = **24 KB**, the "Basys3's 24 KB BRAM main-memory
-  limit" cited in the QMTECH handoff).
+  18 bit = 216 Kbit = **24 KB**).
 - `SKIP_WCS_LOAD` can reclaim the PROM's ~512 Kbit
   (`Verilog/docs/skip-wcs-load.md`: "its
   ~512 Kbit BRAM can be dropped").
@@ -267,13 +253,13 @@ use 10 ns for margin math.)
 80 ns + assembly -> **pack16 on a Pmod SRAM plausibly works at <= ~25 MHz**.
 At 16.67 MHz (180 ns budget) even a 3-byte (data+parity) scheme fits
 (3 x 60 = 180 ns, borderline; pack16 comfortable). All of this is
-**unvalidated** - no such Pmod module or bridge exists in the repo today.
+**not tested** - no such Pmod module or bridge is in the repository.
 
 ### 4.3 The CMOD A7 512 KB SRAM plan (dedicated pins, NOT a Basys3 option) - the 40 MHz ambition is INVALID as planned
 
 Plan source: `Verilog/fpga/cmod-a7-35t/README.md`
 (backend phase 2): "8-bit bus means **~4 byte-accesses per 18-bit ND word**
-(2 data bytes + parity)". This was never timing-validated. On the CMOD's
+(2 data bytes + parity)". On the CMOD's
 dedicated short traces a byte access can be done in **one** clock cycle
 (Tco ~4 + tAA 10 + tsu ~2 = ~16 ns < 25 ns), which is the best case:
 
@@ -300,9 +286,6 @@ dedicated short traces a byte access can be done in **one** clock cycle
   N+4 at 40 MHz **with zero slack**, comfortable at <= 33 MHz. This is the
   only shape in which the CMOD SRAM ever reaches 40 MHz, and it is
   borderline.
-
-(The CMOD is research-only, no purchase planned, per its README - but this
-validates/invalidates the recorded plan as requested.)
 
 ### 4.4 QMTECH-style 16-bit SDRAM burst-of-2 (W9825G6KH-6) - MEETS 40 MHz, but is not a Basys3 option
 
@@ -332,13 +315,14 @@ inside the 11-cycle (275 ns) RAS-to-RAS floor. OK.
 ```
 
 **Verdict: the burst-of-2 CL2 bridge meets N+4 at 40 MHz OSC / 80 MHz
-controller, in-datasheet.** (The QMTECH handoff's own note - vendor
-warrants CL2 @ 100 MHz on this PCB - covers the 80 MHz signal integrity.)
+controller, in-datasheet.** (The vendor warrants SDCLK = 100 MHz on this
+PCB - `Verilog/fpga/qmtech-a35t/docs/board-notes.md` - which covers the
+80 MHz signal integrity.)
 **But this is the QMTECH/Tang answer, not a Basys3 one:** the Basys3 has
 no SDRAM chip; transplanting one onto Pmods needs ~34-39 pins (vs 32 max)
 and an 80 MHz single-ended bus across unmatched Pmod traces - both
-disqualifying. Included only because it was on the researched option list.
-(For reference, the implemented Tang bridge's own ceiling with the current
+disqualifying.
+(For reference, the Tang bridge's own ceiling with its
 nand2mario controller parameters is OSC ~33 MHz / SDRAM ~66 MHz -
 `nd120-dram-memory.md` section 7.)
 
@@ -428,7 +412,7 @@ project-level decision, not a memory-backend option.
 | UART sector-server / CH376 / SD Pmod | milliseconds | NO (storage only) | n/a | GB-class | 2-8 signals | Block storage behind `nd_storage` `eng_*`; never main memory |
 | Cache-in-BRAM + any slow store | hit: 1 cycle; miss: unbounded | **NO - architecturally impossible** | n/a | n/a | n/a | Protocol has no wait states; only a PAL_44902A contract change could enable it |
 
-**Plain statement, as required: no external memory reachable through the
+**Plain statement: no external memory reachable through the
 Basys3's Pmod connectors meets the ND-120 protocol at 40 MHz. Nothing
 comes close except a hypothetical pack16 Pmod SRAM, and that one has zero
 engineering margin on connectors Digilent itself rates for ~24 MHz
@@ -436,48 +420,11 @@ signalling.**
 
 ---
 
-## 7. Recommendations
+## 7. Sources
 
-1. **Accept the board roles.** The Basys3 is the debug/ILA board; the
-   Tang Nano 20K (4 MB SDRAM, bridge implemented, OSC <= ~33 MHz today)
-   and the QMTECH XC7A35T (32 MB SDRAM; section 4.4 shows its planned
-   BL=2/CL2 bridge is in-spec at 40 MHz OSC) are the memory boards. This
-   is already the direction of
-   `Verilog/fpga/qmtech-a35t/docs/board-notes.md`
-   - this report just confirms it with arithmetic.
-2. **On the Basys3, run BRAM at full speed and maximize it.** Raise
-   `BANK_ADDR_BITS` in
-   `Verilog/CPU-BOARD-3202/circuit/MEM_RAM_49_BLOCKRAM.v`
-   toward 32K-64K words and adopt `SKIP_WCS_LOAD`
-   (`Verilog/docs/skip-wcs-load.md`) to
-   reclaim the ~512 Kbit PROM duplicate. 64 KW at 39.06 MHz is a real,
-   useful small-memory ND-120 for microcode/instruction/OPCOM/self-test
-   work. Do not chase MB-class memory on this board.
-3. **Do not build a Pmod SRAM module for 40 MHz.** If Basys3 main memory
-   beyond BRAM is ever truly needed, the honest configurations are
-   pack16 Pmod SRAM at **<= ~25 MHz OSC**, or staying at 16.67 MHz - and
-   both trade away the very 39.06 MHz target that motivated the question.
-4. **If MB-class memory on the Basys3 ever becomes non-negotiable**, the
-   only real lever is changing the no-wait-state PAL contract
-   (`Verilog/PAL/PAL_44902A.v` +
-   `MEM_LBDIF_48`) to permit stalls - a deliberate divergence from the
-   measured original hardware that should be decided as such, not slipped
-   in as a memory backend.
-5. **Carry the pack16 lesson everywhere:** every byte- or beat-serial
-   backend only fits the 3-cycle budget when an ND word costs at most 2
-   backend beats. The parity-computed pack16 contract
-   (`Verilog/docs/nd120-parity-analysis.md`)
-   is what makes the SDRAM boards work and is the precondition for any
-   future SRAM bridge.
-
----
-
-## 8. Sources
-
-Repo ground truth (all absolute paths):
+In this repository:
 
 - `Verilog/docs/nd120-dram-memory.md` - measured protocol, no-wait-state property, backend family, Tang bridge math
-- `Verilog/TODO.md` - CMOD A7 section, SD-card plan
 - `Verilog/fpga/cmod-a7-35t/README.md` - 512 KB SRAM plan, IS61WV5128BLL-10BLI facts
 - `Verilog/fpga/qmtech-a35t/docs/board-notes.md` - board facts; the 16-bit bridge was built as `ND_SDRAM_DQ16`
 - `Verilog/fpga/basys3/README.md` - XC7A35T BRAM totals, ~1,044 Kbit utilization
@@ -494,13 +441,11 @@ External (datasheets/specs, cited inline above):
 - ISSI IS66WVH8M8ALL/BLL HyperRAM datasheet: <https://community.nxp.com/pwmxy87654/attachments/pwmxy87654/imxrt/4083/1/ISSI%2066-67WVH8M8ALL%20HyperRam.pdf>; 3 V 100 MHz grade at <https://www.lcsc.com/product-detail/SRAM_ISSI-Integrated-Silicon-Solution-IS66WVH8M8BLL-100B1LI-TR_C2063871.html>
 - Winbond W956D8MBYA HyperRAM: <https://datasheet4u.com/datasheet/Winbond/W956D8MBYA-1426137>, <https://www.lisleapex.com/product-w956d8mbya5i-tr>
 - Digilent Pmod Interface Specification 1.2.0: <https://digilent.com/reference/_media/reference/pmod/pmod-interface-specification-1_2_0.pdf>
-- Digilent Basys3 reference manual (Pmod routing statement UNVERIFIED - page returned 403 during research): <https://digilent.com/reference/programmable-logic/basys-3/reference-manual>
+- Digilent Basys3 reference manual: <https://digilent.com/reference/programmable-logic/basys-3/reference-manual>
 - 1BitSquared Pmod HyperRAM module: <https://1bitsquared.com/products/pmod-hyperram>
 - Toshiba THM91070AS-70 (1M x 9, 70 ns): <https://www.datasheets360.com/part/detail/thm91070as-70/3667810165906245724/>; family databook: <http://bitsavers.org/components/toshiba/_dataBook/1994_Toshiba_DRAM_Components_and_Modules.pdf>
 
-Explicitly UNVERIFIED items in this report: series-resistor values on the
+Not verified on this page: series-resistor values on the
 Basys3's standard Pmod ports; the exact speed grade of the THM91020
 modules fitted in original ND-120s; all FPGA IOB/route delay figures
-(engineering estimates, to be replaced by post-route timing reports when
-a bridge is actually built). (The Pmod-routing quote was verified verbatim
-against the manual PDF.)
+(engineering estimates, not post-route timing reports).

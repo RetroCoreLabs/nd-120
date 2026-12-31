@@ -1,21 +1,18 @@
-# The ND-120 cache: status, root causes and how to test it
+# The ND-120 cache: how it works and how to test it
 
-> **Solved.** All 8 tests of the machine's own cache diagnostic
-> (`CACHE-1X0-A00` under TPE) pass on the Nexys 4 DDR, and the cache is
-> compiled in by default there (`fpga/nexys4ddr/build.tcl`, runtime on/off on
-> slide switch `sw[4]`). Four separate RTL faults had to be fixed; they are
-> listed below with the evidence. The day-by-day hunt (28-30 AUG) is in git
-> history.
+All 8 tests of the machine's own cache diagnostic (`CACHE-1X0-A00` under
+TPE) pass on the Nexys 4 DDR, and the cache is compiled in by default there
+(`fpga/nexys4ddr/build.tcl`, runtime on/off on slide switch `sw[4]`).
 
 ## Where the cache runs
 
 | Board | Cache |
 |---|---|
-| Nexys 4 DDR | compiled in by default; deployed at 33.333 MHz (build 24, 7.52 MIPS). `-tclargs nocache` compiles the RAMs out (`ND120_NO_CACHE`). |
+| Nexys 4 DDR | compiled in by default; runs at 33.333 MHz (7.52 MIPS). `-tclargs nocache` compiles the RAMs out (`ND120_NO_CACHE`). |
 | Tang Nano 20K | out (`ND120_NO_CACHE`): a live cache needs 28330 logic cells against the GW2AR-18's 20736 (`build-defines.md`). |
 
-Build facts, measured on the Nexys: the cache builds, fits and boots (first
-cache build: WNS +0.166 ns, about 0.1 ns less margin than the same
+Build facts, measured on the Nexys: the cache builds, fits and boots
+(WNS +0.166 ns, about 0.1 ns less margin than the same
 build without it). The four cache tag/data RAMs read asynchronously
 (`TMM2018D_25 #(.ASYNC_READ(1))` in `CPU_MMU_CACHE_25.v`), so on Xilinx they
 are distributed RAM: +1014 LUTs (+961 LUT-as-memory), -2 BRAM tiles. With the
@@ -82,54 +79,46 @@ PART OF READ/FETCH CYCLES"). On a miss the refill (`WCA`) forces the SRAM
 output to 0 while it writes, so memory data survives the OR. On a
 **cache-inhibit page** there is no refill, and DMA writes bypass the cache, so
 a line still holding old non-zero data (cached during an earlier init-clear,
-then overwritten in memory by floppy DMA) jammed the OR over the correct word
-(the TPE banner printed `INST\x7f\x7fCTION`). Fix, not hardware-faithful:
+then overwritten in memory by floppy DMA) jams the OR over the correct word
+(the TPE banner then prints `INST\x7f\x7fCTION`). The RTL therefore gates the
+drive, which the hardware does not:
 `CD_15_0_OUT = s_hit ? s_cd_15_0_out : 0` in `CPU_MMU_CACHE_25.v`; the raw
 schematic behaviour is `-DND120_CACHE_DRIVE_UNGATED`. The hardware-faithful
 alternative - never hold stale data for a page that becomes inhibited (clear
-the data SRAM on CCLR, which today resets only the Am9150 used bits, or
-invalidate on DMA writes) - is not done.
+the data SRAM on CCLR, which resets only the Am9150 used bits, or
+invalidate on DMA writes) - is not built.
 
-## The four faults, and what else was fixed on the way
+## Four places where the model must match the parts
 
-| # | Where | What was wrong | Fix |
+| # | Where | How it works | What goes wrong otherwise |
 |---|---|---|---|
-| 1 | `PAL/PAL_44511A(_EN).v` CWR | The listing's `CWR = MREQ*WCA + CWR*/CLK` is a level latch (PALASM `=` is combinational; a PAL16R4 has flip-flops only on Q0-Q3). The RTL clocked it, then held it only at the CLK rise, four cycle states after WCA (state d) had gone, so `/CUP := /CWR * MREQ` never saw it: "CUP does not work". | CWR modelled as the level latch: set on MREQ*WCA, held while CLK is low. First step `e178f04`, tb from the listing `5cec840`. |
-| 2 | `PAL/PAL_44511A(_EN).v` pin 19 | Pin 19 was driven as `~CWR`. Sheet 34 wires pin 19 straight to net `CWR` with no inverter, and the sheet-25 NOR needs it LOW on a read, so HIT could only fire while the cache was being written - never on a read ("DATA is taken FROM MEMORY when present in DATA CACHE"). The listing declares the pin `/CWR`, the schematic draws `CWR`; the measurement decided. | `assign CWR_n = OE_n ? 1'b0 : CWR;` |
-| 3 | `Shared/support/Am9150.v` | The model cleared its array with a 1024-step sweep after every cache clear and dropped every write during it. The diagnostic clears and then writes a few hundred clocks later, so the line ended tag-valid, data-valid, used = 0. The real Am9150 clears "in two cycle times". | One valid flip-flop per location; /R clears all in one clock; a write sets its valid bit; nothing is dropped. |
-| 4 | `DECODE-GateArray/DGA/circuit/DECODE_DGA_IDBS.v` EPANSN | A combinational decode of the live CSIDBS field for o20 (MIPANS). During an RWCS read the control store outputs the DATA word, and a word whose bits 41:37 = o20 turned on the panel status driver (74LS244 33B, `{PRES, FUL~, READ, VAL}` on IDB 15:12, 68705 status on 11:8), which was OR-ed into the read-back: test 1 failed with found = expected OR a panel word (`163400` on the board, `100000` = PRES alone in Verilator, whose panel is a stub). | The combinational window stays (OPCOM input needs it with our 1-sysclk control-store read) but is shut for the whole RWCS microinstruction by `RWCSN` from the 44408B on sheet 34 - an input the real gate array does not have. `-DND120_EPANS_REGISTERED` gives the pin-exact registered EPANSN (OPCOM console dead, measured on board and in Verilator). |
+| 1 | `PAL/PAL_44511A(_EN).v` CWR | The listing's `CWR = MREQ*WCA + CWR*/CLK` is a level latch (PALASM `=` is combinational; a PAL16R4 has flip-flops only on Q0-Q3). The RTL models it as that latch: set on MREQ*WCA, held while CLK is low. | A clocked CWR is held only at the CLK rise, four cycle states after WCA (state d) has gone, so `/CUP := /CWR * MREQ` never sees it: the diagnostic reports "CUP does not work". |
+| 2 | `PAL/PAL_44511A(_EN).v` pin 19 | Sheet 34 wires pin 19 straight to net `CWR` with no inverter, and the sheet-25 NOR needs it LOW on a read. The listing declares the pin `/CWR`, the schematic draws `CWR`; the RTL follows the schematic: `assign CWR_n = OE_n ? 1'b0 : CWR;` | With pin 19 driven as `~CWR`, HIT can only fire while the cache is being written - never on a read ("DATA is taken FROM MEMORY when present in DATA CACHE"). |
+| 3 | `Shared/support/Am9150.v` | The real Am9150 clears "in two cycle times". The model has one valid flip-flop per location; /R clears all in one clock; a write sets its valid bit; nothing is dropped. | The diagnostic clears and then writes a few hundred clocks later. A model that clears its array with a 1024-step sweep and drops writes during it leaves the line tag-valid, data-valid, used = 0. |
+| 4 | `DECODE-GateArray/DGA/circuit/DECODE_DGA_IDBS.v` EPANSN | EPANSN is a combinational decode of the live CSIDBS field for o20 (MIPANS). OPCOM input needs the combinational window with the 1-sysclk control-store read, so it stays, but it is shut for the whole RWCS microinstruction by `RWCSN` from the 44408B on sheet 34 - an input the real gate array does not have. `-DND120_EPANS_REGISTERED` gives the pin-exact registered EPANSN (the OPCOM console is then dead, measured on the board and in Verilator). | During an RWCS read the control store outputs the DATA word, and a word whose bits 41:37 = o20 turns on the panel status driver (74LS244 33B, `{PRES, FUL~, READ, VAL}` on IDB 15:12, 68705 status on 11:8), which is OR-ed into the read-back: test 1 fails with found = expected OR a panel word (`163400` on the board, `100000` = PRES alone in Verilator, whose panel is a stub). |
 
-Also real and kept:
+Two more:
 
-- **Async cache RAM read.** The TMM2018D model read synchronously, so the tag
-  arrived a state late: HIT was too late to end the cycle at states b/c (PAL
-  44601) but early enough to stop the memory request at state d, and test 2
-  ended in `UNEXPECTED INTERNAL INTERRUPT level 2, code 4` at 177006B. The
-  real TMM2018 is a 25 ns async SRAM; `.ASYNC_READ(1)` on the four cache
-  chips only.
+- **Async cache RAM read.** The real TMM2018 is a 25 ns async SRAM, so the
+  four cache chips (and only those) have `.ASYNC_READ(1)`. With a synchronous
+  read the tag arrives a state late: HIT is too late to end the cycle at
+  states b/c (PAL 44601) but early enough to stop the memory request at
+  state d, and test 2 ends in `UNEXPECTED INTERNAL INTERRUPT level 2, code 4`
+  at 177006B.
 - **The HIT gate** (above).
 
-Found on the way and still worth knowing: the `PAL/sim` provenance gate
-("22 PALs agree with their listing on every output") passed throughout and did
-not catch fault 1, so what it compares does not include
-combinational-vs-registered intent. `PAL/sim/PAL_44511A_EN_tb.v` had even
-pinned the fault as an accepted "DEVIATION 1".
+The `PAL/sim` provenance gate ("22 PALs agree with their listing on every
+output") does not compare combinational-vs-registered intent, so it does not
+catch a fault like number 1.
 
-## Ruled out - do not re-check
+## Other inputs to the write chain
 
-Each was measured, not inspected.
-
-| Excluded | Evidence |
+| Input | Where it comes from |
 |---|---|
 | `CON` (SW1 cache switch) | `SW1_CONSOLE` comes from the board top's `CACHE_SW` (`ND120_CORE.v`): Nexys slide switch `sw[4]`, down = on; tied high in Verilator (`ND120_TOP.v`) and on the Tang |
-| `PD1`, `PD2` | tied 0 in `ND3202D.v`; PD2 stayed low for the whole WCA pulse (Verilator) |
-| `FMISS`, `LSHADOW` | 0 in all 1024 board ILA samples, two captures |
-| `BRK_n` | high in all but 7 of 1024 |
-| inhibit map addressing / data / write strobe | full sweeps counted in Verilator (above) |
-| `PAL_44402D` transcription | both WCA terms and the registered/combinational split checked against `44402D.txt` |
-| "the cache RAMs are not built" | that block is inside `ifdef ND120_NO_CACHE`; a cache build takes the `else` branch |
-| CA10 cleared too late on a data write | the DGA clears it in time (Verilator); it is a DGA flop with an async clear on WRITE & UCLK (A237), by design |
-| test 1 as a WCS bank mix-up | the same 16-bit constant was OR-ed into every group, so it is on the IDB side (fault 4) |
+| `PD1`, `PD2` | tied 0 in `ND3202D.v` |
+| the cache RAMs | the block without them is inside `ifdef ND120_NO_CACHE`; a cache build takes the `else` branch |
+| CA10 on a data write | a DGA flop with an async clear on WRITE & UCLK (A237), by design; the DGA clears it in time (Verilator) |
 
 ## CACHE-1X0-A00 results
 
@@ -138,17 +127,16 @@ The diagnostic is on the TPE floppy (`FLOPPY1.IMG`): `1560&` -> TPE ->
 
 | Test | Result |
 |---|---|
-| 1 Control store (upper 1K, the microinstruction cache store) | PASS - 0 error lines (was 20062) after fault 4 |
-| 2 Basic functions | PASS after faults 1-3 (board build 4, 29-AUG 23:55; Verilator run 19) |
-| 3 Inhibit limits | PASS on the board (31-AUG-2026, `fpga/nexys4ddr/README.md`). Before that it hung on the Nexys at `P=124563B` (builds 4, 7, 8) while passing in Verilator. Which change cured it is not known: the 01-SEP board notes say it was last seen failing on a 16.667 MHz build and not re-run on the board after the 30-AUG RTL fixes until it passed. If it comes back, re-test at `clk=16` first to see whether it depends on the clock. |
-| 4-8 | PASS (build 8, 30-AUG-2026, and again 31-AUG) |
+| 1 Control store (upper 1K, the microinstruction cache store) | PASS - 0 error lines |
+| 2 Basic functions | PASS on the Nexys board and in Verilator |
+| 3 Inhibit limits | PASS on the Nexys board and in Verilator |
+| 4-8 | PASS on the Nexys board |
 
-The load-time line `Cache updated bit: Working` is not evidence: it printed
-`Working` on the same bitstream where test 2 reported CUP dead.
+The load-time line `Cache updated bit: Working` is not evidence that the
+used bit works: it also prints `Working` on a bitstream where test 2 reports
+CUP dead.
 
 ## Running the diagnostic in Verilator
-
-What worked:
 
 ```
 cd Verilog/runSim

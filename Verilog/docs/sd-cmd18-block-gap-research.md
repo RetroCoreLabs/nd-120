@@ -1,13 +1,11 @@
-# SD CMD18 inter-block gap - research notes
+# SD CMD18 inter-block gap and SD speed facts
 
-Background: on Tang Nano 20K hardware, CMD18 multi-block READ failed
-(menu 7 "SD READ FAILED") while CMD25 multi-block WRITE ran at
-1575 KB/s and CMD17 single reads passed - all three green in sim.
-Root-cause theory: the burst-read FSM re-arms start-bit detection too
-late for a real card that streams blocks back-to-back. This research
-confirmed the theory and collected the proven fixes. The speed facts
-from the same work (formerly in sd-speed-plan.md) are in the last
-section below.
+A real card streams the blocks of a CMD18 multi-block READ back-to-back.
+A burst-read FSM that re-arms start-bit detection too late misses the
+next block: on the Tang Nano 20K such a reader fails CMD18 while CMD25
+multi-block WRITE and CMD17 single reads pass, and all three pass in
+simulation. This page holds the spec timing, how other cores handle the
+block boundary, the rules `sd_writer.v` follows, and SD speed facts.
 
 ## Spec timing facts (SD Physical Layer FULL spec v3.01)
 
@@ -40,8 +38,7 @@ misbehavior.
 
 ## How proven cores handle the boundary
 
-- LiteSDCard (enjoy-digital/litesdcard, phy.py) - BSD-2-Clause, the
-  architecture to copy:
+- LiteSDCard (enjoy-digital/litesdcard, phy.py) - BSD-2-Clause:
   * Start-bit detection is a CONTINUOUS sampler, not an FSM state:
     start = (all DAT lines == 0) - in 4-bit mode the start bit is
     driven on ALL FOUR lines (spec 3.6.1), so DAT[3:0]==0 is a robust
@@ -67,21 +64,22 @@ Pins, the on-board pull-ups (R53-R57), the CLK series resistor (R49),
 `PULL_MODE=NONE`, the BL616 sharing and the DAT2 edge-header trap are in
 `Verilog/fpga/tang-nano-20k/doc/SD-SLOT-WIRING.md`.
 
-## Recommendations adopted for our sd_writer fix
+## What `sd_writer.v` does at a block boundary
 
-1. Design for a 2-clock inter-block gap (spec minimum).
-2. Continuous start-bit sampler decoupled from the block FSM
-   (DAT[3:0]==0 in 4-bit, DAT0==0 in 1-bit), framing by bit counter.
-3. PRIMARY FIX: pause sdclk at block boundaries / whenever the
-   consumer is not ready - we generate the clock, the card waits.
-   8 clocks after the final end bit before stopping for good.
-4. CRC16 concurrent, never a blocking post-block state.
-5. CMD12 sent after the last wanted block, receiver tolerates and
-   discards a partial trailing block (card releases DAT after NSD=2).
-6. License hygiene: only LiteSDCard is vendorable (BSD-2); everything
-   else in this survey is GPL-encumbered - patterns only, own RTL.
+From the header of `Verilog/SD-FAT/circuit/sd_writer.v`:
 
-## Speed facts (formerly sd-speed-plan.md)
+1. The start-bit hunt is armed on the sdclk right after the previous end
+   bit (the spec minimum gap is 2 clocks).
+2. The sdclk LOW phase is stretched a few clocks at each boundary - the
+   host makes the clock, the card freezes while it is held - so no start
+   bit can arrive before the hunt is armed.
+3. A partial next block streamed by the card before CMD12 lands is
+   ignored (the card releases DAT shortly after the CMD12 end bit).
+
+Licences: of the cores above only LiteSDCard is BSD-2; the others are
+GPL. The RTL here is its own code.
+
+## Speed facts
 
 - Where the time goes on a single-sector write: at a 2.7 MHz bit clock one
   sector is 1.52 ms of data on the wire + 0.04 ms of command overhead + about
@@ -97,5 +95,4 @@ Pins, the on-board pull-ups (R53-R57), the CLK series resistor (R49),
   Block-gap busy timeout budget: 250-500 ms.
 - Measured on the Tang (sd-fat-test menus 6/7, 32 GB SDHC FAT32,
   4-bit): WRITE 3418 KB/s, READ 5981 KB/s against a 137 KB/s 1-bit baseline.
-  The three silicon-only bugs that had to be fixed first are in
-  `Verilog/fpga/tang-nano-20k/sd-fat-test/README.md`.
+  See `Verilog/fpga/tang-nano-20k/sd-fat-test/README.md`.

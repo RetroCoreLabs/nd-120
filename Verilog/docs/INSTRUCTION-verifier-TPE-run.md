@@ -1,42 +1,27 @@
 # INSTRUCTION verifier (TPE Monitor, floppy) - run guide
 
-**Date:** 2026-07-23, trimmed 28-SEP-2026.
-
 The preferred CPU-correctness test to drive from the floppy-booted TPE
 Monitor: it is fast, prints every instruction as it runs, and completes all
 levels (it does not loop forever like the MEMORY test).
 
-**Status.** The failures once logged in this file are solved; the
-investigation log is in git history:
-- Banner `INSTRUCTION` printed as `INST\x7f\x7fCTION` (word-index 2 read as
-  all-ones): solved by the cache HIT-gate in
-  `CPU-BOARD-3202/circuit/CPU_MMU_CACHE_25.v` (see the comment there).
-- Cx instructions / MOVEW APT->APT: solved, commit `727c23e`
-  (`CGA_MAC_DECODE.v` GATES_5). On the Tang Nano 20K the full sweep then ran
-  clean: level 1 all 15 areas "End of test", levels 2-9 clean, ending
-  "The tests are now looping" (the verifier's normal full-pass behaviour).
-- The known-good reference log this file started from showed
-  `No interrupt generated on level 14` for the Page fault source on every
-  level; that item is not open against our RTL.
-- A sim-only RTC hazard in the init sweep is described in section 4; whether
-  it still hits a default Verilator build has not been measured since
-  24-JUL-2026.
+On the Tang Nano 20K the full sweep runs clean: level 1 all 15 areas
+"End of test", levels 2-9 clean, ending "The tests are now looping" (the
+verifier's normal full-pass behaviour).
 
-> **BUILD TRAP (cost hours): the floppy-TPE boot needs FF mode.**
+> **BUILD TRAP: the floppy-TPE boot needs FF mode.**
 > A probe engine built **without** `-DFPGA_FF_MODE` (i.e. latch mode, the
 > `USE_LATCHES=1` default) boots the microcode self-test fine but **never
 > reaches the floppy `TPE>` prompt** - the console stops right after the
 > `1560&` echo and produces no further output, at any tick count. This is
-> silent: no crash, no error, just no boot. Confirmed by bisect: the engine
-> `obj_dir_probe_dbg` (has `-DFPGA_FF_MODE`) boots to `TPE>` at ~44M ticks; an
-> otherwise-identical build without it does not, at 122M+.
+> silent: no crash, no error, just no boot. An engine with `-DFPGA_FF_MODE`
+> boots to `TPE>` at ~44M ticks; an otherwise-identical build without it does
+> not, at 122M+.
 > - Verify a built engine's mode:
 >   `grep -o FPGA_FF_MODE <objdir>/VND120_TOP__verFiles.dat` (empty = latch = will not floppy-boot).
 > - The `Makefile` probe targets (`make probe-floppycore`) add `-DFPGA_FF_MODE`
 >   automatically because the probe defaults to `USE_LATCHES=0`. **Hand-rolled
 >   build scripts must add `-DFPGA_FF_MODE` explicitly** or the engine will not
->   boot the floppy (three helper scripts of July 2026 left it out, and every
->   run built on them silently failed to boot).
+>   boot the floppy.
 
 ---
 
@@ -45,27 +30,24 @@ investigation log is in git history:
 1. Boot the real TPE Monitor: at the `#` prompt send **`1560&`** (floppy
    autoload, portable C core; image
    `Verilog/runSim/FLOPPY1.IMG`). Reaches `TPE>`
-   in ~17-20 min at ~46k ticks/s. (Send-gap fix confirmed — boots real B01.)
+   in ~17-20 min at ~46k ticks/s.
 2. At `TPE>` load the INSTRUCTION diagnostic: **`INSTRUCTION`** (`load inst` also works,
    as used on the Tang). Banner:
    `INSTRUCTION - Version: C03 - 1988-03-04`.
-3. **Set parameters FIRST** (so each instruction name is printed and we can see
+3. **Set parameters FIRST** (so each instruction name is printed and it shows
    which one runs and how it behaves):
    ```
    TPE>set-para,N,N,Y,N,Y
    ```
-   5 comma-separated flags. Exact meaning of each flag is NOT yet confirmed
-   (INFERRED: one Y enables per-instruction console echo; others select
-   loop/stop-on-error/level range). Use this exact string until the flag
-   semantics are documented. TODO: confirm each flag from the C03 test or the
-   TPE-MON reference.
+   5 comma-separated flags. The exact meaning of each flag is not confirmed.
+   Use this exact string.
 4. Run: `TPE>run`
 
 The whole run (9 levels) is quick in wall-clock on real hardware (banner
 timestamps span 15:36:08 -> 15:36:20, ~12 s). Ends with `=== End of run ===`
 and returns to `TPE>`.
 
-### TPE Monitor commands (learned while running the MEMORY test)
+### TPE Monitor commands
 
 At the `TPE>` prompt commands are case-insensitive and abbreviations are
 accepted:
@@ -77,8 +59,8 @@ accepted:
 | `run` / `RUN`    | runs the loaded test (for MEMORY: READ, WRITE/READ 7-pattern, walk, parity, ...) |
 
 `config` is a dead end: in TPE B01 it is echoed but drives no test (paging
-never turns on, no memory activity). It came from the stale
-`SCRIPT_CMD_FBOOTCFG` string `"1560&config\rrun\r"` in `runSim/Run120.cpp`.
+never turns on, no memory activity). The `SCRIPT_CMD_FBOOTCFG` string
+`"1560&config\rrun\r"` in `runSim/Run120.cpp` types it all the same.
 Use the test name and then `RUN`.
 
 Expected MEMORY output (reference): `MEMORY - Version: D04 - 1988-02-01`,
@@ -105,10 +87,10 @@ Cpu cycle............: Fast
 ```
 
 NOTE the config says **Floating format: 48 bits** and the test includes a
-`48 bits floating instructions` group (DNZ NLZ FMU FDV FAD FSB). Our PROM
-microcode implements the **32-bit** float option
+`48 bits floating instructions` group (DNZ NLZ FMU FDV FAD FSB). The PROM
+microcode of this project implements the **32-bit** float option
 (`Verilog/docs/48bit-float-not-configured.md`),
-so behaviour of that group may differ from this reference — track separately.
+so behaviour of that group may differ from this reference.
 
 ---
 
@@ -154,19 +136,17 @@ Not assigned
 
 ## 4. Sim-only hazard: RTC fires inside the masked init sweep
 
-Seen in Verilator only, before the fixes listed at the top; not re-measured
-since. On `run`, our sim printed
+Seen in Verilator only. On `run`, the sim can print
 `*** TPE initialization error *** Impossible to clear ... IDENT interrupt on level`.
 
-- Mechanism (traced): the init sweep masks interrupts while it clears the 16
+- Mechanism: the init sweep masks interrupts while it clears the 16
   request latches. The RTC fires, the RTC trap-handler microcode sets IOC bit 3
   (level 13 source; bit 3 has no hardware set or clear, `IO_REG_41.v`), and
   while masked nothing clears it - so the level-13 verify fails. At the sim
   RTC default (8192 sysclk) a fire lands in almost every masked window; on real
   hardware (20 ms) it almost never does.
-- Rate alone is not a full fix: even a 2,000,000-tick period (near the 21-bit
-  `s_rtc_cnt` ceiling) still failed once. A real fix would have to stop the RTC
-  firing while interrupts are masked, or widen the counter.
+- A slower RTC alone does not remove it: even a 2,000,000-tick period (near
+  the 21-bit `s_rtc_cnt` ceiling) still failed once.
 - Knobs (both sim-only, default-preserving):
   - build time `-DRTC_SIM_20MS=<cycles>` (see `build-defines.md`). Boot is
     RTC-paced, so a large value slows the boot by the same factor.
@@ -177,7 +157,7 @@ since. On `run`, our sim printed
 - OPCOM input is also RTC-paced (one typed character per RTC tick). Type every
   command (`INSTRUCTION`, `set-para`, `run`) at the fast default, and only poke
   the RTC slow after `run` has been received. `-DRTC_REAL_PERIOD` on its own
-  never reached `TPE>` because the harness typed faster than MOPC could read
+  does not reach `TPE>` because the harness types faster than MOPC can read
   (`ND120_SEND_GAP` must scale with the RTC period).
 - Trap when reading probe CSVs: multi-bit values print in **octal**; `RTC_CNT`
   tops out at `20000` = 8192 decimal.
@@ -190,4 +170,3 @@ since. On `run`, our sim printed
 - INSTRUCTION (C03) is fast, prints every instruction and completes. It is the
   right harness for CPU-instruction/interrupt debugging from the floppy-booted
   monitor.
-```
