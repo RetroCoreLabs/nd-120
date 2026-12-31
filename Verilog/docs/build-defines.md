@@ -89,6 +89,7 @@ Status and open faults: `docs/CACHE-STATUS.md`.
 | Define | What it does | Who sets it | Default per target |
 |---|---|---|---|
 | `ND120_PANEL_U3` | The whole MC68705U3 panel firmware on sheet 40 (`IO_PANCAL_40.v` -> `PANCAL_68705_U3.v` + `MM58274.v`): clock commands through a model of the clock chip, the operator panel frame on DP~1..5 (A plug), the load statistics. Wins over `ND120_PANEL_CLOCK` when both are set. `ND120_PANEL_U3_FIX` also switches off the ROM's year-2000 and December faults. `ND120_PANEL_U3_STAT3` adds the ROM's STAT3 idle pulse: a panel request (PRQ, microcode MOPC) about every 5.1 ms while the panel processor is idle; off by default. Run on the whole machine in the simulator: about 18 500 pulses in 50 M cycles, each panel request answered by the microcode, and the console output the same as with the pulse off. Details: `Code/68705/A-PLUG-PANEL-INTERFACE.md` section 3.1 | `PANEL_U3=1` / `PANEL_U3_FIX=1` / `PANEL_U3_STAT3=1` (both sim Makefiles); Nexys `build.tcl` tclargs `panelu3` / `panelu3fix` / `panelu3stat3` (`make PANELU3=1`) | OFF everywhere; `ND120_PANEL_CLOCK` stays the default. Not on the Tang (no room) |
+| `ND120_PANEL_1834` | The ND operator panel with the LCD: the panel control board PCB 1834 (`OPERATOR-PANEL/circuit/PANEL_BOARD_1834.v`: the MC68705P3 with its ROM, the LCD controller, the frame store) on the A plug in `ND120_CORE.v`, with ports for its keys, its LCD and its output latch. The latch drives the A plug's STOP, master clear, LOAD, console and lock lines. Needs `ND120_PANEL_U3`, which sends the frames the panel shows. In a simulator it also needs the machine's 20 ms tick in real time, or the frames come faster than the panel chip reads them: `BOARD_CLK_FREQ=4000000 EXTRA_VDEFINES=-DRTC_REAL_PERIOD`. In the terminal core the same define adds the picture of that panel (`Terminals/rtl/term_panel_1834.v`) | `PANEL_1834=1` (`runSim/Makefile`, together with `PANEL_U3=1`); Nexys `build.tcl` tclarg `panel1834` (sets `ND120_PANEL_U3` too) | OFF everywhere |
 | `ND120_PANEL_CLOCK` | Emulate the MC68705/MM58274 hardware clock (`IO_PANCAL_40.v` -> `PANCAL_68705_CLOCK.v`) so SINTRAN can set/read the time via `TRR PANC` / `TRA PANS`. Without it the panel is a stub and SINTRAN prints "ND-100 PANEL CLOCK INCORRECT" at every boot. Details: `docs/panel-clock-68705.md` | `PANEL_CLOCK=1` (both sim Makefiles); Nexys `build.tcl:351`; Tang `gowin_build.ps1:228` | Sims: OFF (keeps the golden traces unchanged). Nexys/Tang: ON; disable with `nopanelclock` (Nexys tclarg) / `-NoPanelClock` (Tang) |
 
 ### Clock and console
@@ -216,6 +217,7 @@ both `clk=10` and `clk 10` are accepted.
 | `bramram` | DDR2 | Old BRAM-only backend (`MAIN_RAM_BLOCKRAM` + `ND120_BLOCKRAM_ADDR_BITS=16`) - ALIASING, forbids SINTRAN; A/B experiments only |
 | `nocache` / `cache` | cache IN | `nocache` compiles the cache out (`ND120_NO_CACHE`). Runtime: sw[4] on the board |
 | `nopanelclock` | panel clock ON | Falls back to the panel stub |
+| `panel1834` | off | The ND operator panel with the LCD (`ND120_PANEL_1834` + `ND120_PANEL_U3`): the panel board in the machine, its picture on the screen. Runtime: sw[9] chooses the panel, the five push buttons and sw[10] are its keys. Refused together with `novgaconsole` |
 | `novgaconsole` / `vgaconsole` | VGA console ON | Drops the VGA console + keyboard (serial stays either way) |
 | `-VT100Terminal` | TDV2200 | Builds the VT100 (type 6) terminal module instead of the default TDV2200 (type 93) - see `ND120_TERMINAL_VT100` above |
 | `ila` / `ilaslim` / `ilacache` | off | JTAG ILA probe sets; all three add `ND120_ILA_MARK_DEBUG` so the probed nets survive synthesis |
@@ -412,6 +414,16 @@ for the name to see each one's exact behavior. Grouped:
   `ND120_STDIN_DEBUG`, `ND120_SCRIPT_GAP`, `ND120_SCRIPT_BUDGET`,
   `ND120_SCRIPT_DEBUG`, `ND120_AMP_SETTLE`, `ND120_BINLOAD_FILE`,
   `ND120_BINLOAD_GAP`, `ND120_BINLOAD_SETTLE`, `ND120_BINLOAD_CHECK`.
+- **Operator panel keys** (only in a build with `PANEL_1834=1`):
+  `ND120_PANEL_KEYS="start:mask:hold,..."` presses keys of the ND operator
+  panel: `start` = clocks after the first console prompt, `mask` = the keys in
+  hex (bit 0 = key 1 STOP ... bit 5 = key 6 LISTEN), `hold` = clocks held. The
+  harness then prints every change of the panel's output byte, of the RUN
+  lamp, of the machine's master clear line and of the LCD text.
+  `ND120_PANEL_TRACE=1` also prints every frame the panel takes in (64 words)
+  and every byte its chip writes to the LCD, in order. The compile-time console script
+  `-DSCRIPT_INPUT -DSCRIPT_CMD_PANELLOOP` starts a one-instruction loop first,
+  so that there is a running program to stop.
 - **Images / preload:** `ND120_FLOPPY_IMG`, `ND120_FLOPPYCORE_IMG`,
   `ND120_PRELOAD_BPUN`.
 - **Run limits:** `ND120_MAX_TICKS`, `ND120_MAX_CNT`.

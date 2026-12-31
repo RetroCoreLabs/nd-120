@@ -322,9 +322,19 @@ if {$vga_console} {
 
 # panelu3 (see the defines below): the whole panel firmware model and the
 # clock chip model are not in the Tang project list.
-if {[has_flag panelu3]} {
+# panel1834 needs the same two (the panel processor sends the frames the
+# operator panel shows) and brings the operator panel board itself.
+if {[has_flag panelu3] || [has_flag panel1834]} {
     lappend srcs [file join $vroot CPU-BOARD-3202 circuit PANCAL_68705_U3.v] \
                  [file join $vroot CPU-BOARD-3202 circuit MM58274.v]
+}
+if {[has_flag panel1834]} {
+    lappend srcs [file join $vroot OPERATOR-PANEL circuit PANEL_BOARD_1834.v] \
+                 [file join $vroot OPERATOR-PANEL circuit PANEL_68705_P3.v] \
+                 [file join $vroot OPERATOR-PANEL circuit MC6805_CORE.v] \
+                 [file join $vroot OPERATOR-PANEL circuit HD44780_2X40.v] \
+                 [file join $vroot OPERATOR-PANEL circuit PANEL_LCD_SHADOW.v] \
+                 [file join $vroot Terminals rtl term_panel_1834.v]
 }
 read_verilog $srcs
 
@@ -429,6 +439,21 @@ if {[has_flag panelu3]} {
     puts "PANEL: whole MC68705U3 firmware (ND120_PANEL_U3)"
 }
 if {[has_flag panelu3fix]} { lappend defines ND120_PANEL_U3_FIX }
+# -tclargs panel1834: the ND operator panel with the LCD (panel control board
+# PCB 1834, the panel chip's own ROM) on the A plug, and its picture on the
+# screen. sw[9] chooses between it and the designed panel; the five push
+# buttons and sw[10] are its keys (README.md). It shows the frames of the panel
+# processor, so this also switches the whole MC68705U3 firmware on, as panelu3
+# does. OFF by default.
+if {[has_flag panel1834]} {
+    if {!$vga_console} {
+        puts "ERROR: panel1834 draws the operator panel on the VGA screen; it cannot be combined with novgaconsole"
+        exit 1
+    }
+    lappend defines ND120_PANEL_1834
+    if {![has_flag panelu3]} { lappend defines ND120_PANEL_U3 }
+    puts "PANEL: ND operator panel with the LCD, PCB 1834 (ND120_PANEL_1834 + ND120_PANEL_U3)"
+}
 # panelu3stat3: with panelu3, also the ROM's STAT3 idle pulse (a panel request
 # about every 5.1 ms while the panel processor is idle). OFF by default.
 if {[has_flag panelu3stat3]} { lappend defines ND120_PANEL_U3_STAT3 }

@@ -106,6 +106,19 @@ module ND120_TOP
     output wire OUTIDENT_n,
     output wire MCL
 
+`ifdef ND120_PANEL_1834
+    // The ND operator panel with the LCD (PCB 1834), see ND120_CORE.v: the sim
+    // harness presses its keys and reads its LCD and its output byte.
+    ,
+    input  wire [5:0] PANEL_KEYS,        // the six keys, 1 = held (bit 0 = STOP, the leftmost)
+    input  wire       PANEL_LCD_LINE,    // LCD cell asked for
+    input  wire [5:0] PANEL_LCD_COLUMN,
+    output wire [7:0] PANEL_LCD_CHAR,    // the character there, one clock later
+    output wire       PANEL_LCD_ON,
+    output wire [7:0] PANEL_OUT_BYTE,    // the panel chip's output byte
+    output wire       PANEL_FAULT
+`endif
+
 `ifdef ND120_VERILOG_DEVICES
     // Byte source for the Verilog papertape device (ND-BUS-DEVICES/TAPE-400):
     // the sim harness serves a BPUN file; hardware serves an SD-FAT stream.
@@ -1028,6 +1041,30 @@ module ND120_TOP
       .DBG_PTW_LVL(),         // PT write-strobe level probe; unused in this top
       .DBG_PANEL(),           // panel debug byte; unused in this top
       .PANEL_ACTLV(),         // panel ACTIVE LEVEL word; unused in this top
+`ifdef ND120_PANEL_1834
+`ifdef VERILATOR_SIM
+      .PANEL_KEYS      (PANEL_KEYS),
+      .PANEL_LOCK      (1'b0),        // key switch ON, not locked
+      .PANEL_TELEFIX   (1'b0),
+      .PANEL_LCD_LINE  (PANEL_LCD_LINE),
+      .PANEL_LCD_COLUMN(PANEL_LCD_COLUMN),
+      .PANEL_LCD_CHAR  (PANEL_LCD_CHAR),
+      .PANEL_LCD_ON    (PANEL_LCD_ON),
+      .PANEL_OUT_BYTE  (PANEL_OUT_BYTE),
+      .PANEL_FAULT     (PANEL_FAULT),
+`else
+      // this board top has no keys and no picture for the panel
+      .PANEL_KEYS      (6'd0),
+      .PANEL_LOCK      (1'b0),
+      .PANEL_TELEFIX   (1'b0),
+      .PANEL_LCD_LINE  (1'b0),
+      .PANEL_LCD_COLUMN(6'd0),
+      .PANEL_LCD_CHAR  (),
+      .PANEL_LCD_ON    (),
+      .PANEL_OUT_BYTE  (),
+      .PANEL_FAULT     (),
+`endif
+`endif
       .DBG_CACHE()            // cache debug byte; unused in this top
 `ifdef MAIN_RAM_DDR2
       ,

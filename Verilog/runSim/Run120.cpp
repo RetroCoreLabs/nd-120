@@ -167,6 +167,11 @@ static unsigned g_last_csa = 0xFFFFu;
 #ifdef SCRIPT_CMD_20
 #define SCRIPT_CMD "20!\r"              // -DSCRIPT_CMD_20 avoids quoting through make/verilator
 #endif
+#ifdef SCRIPT_CMD_PANELLOOP
+// -DSCRIPT_CMD_PANELLOOP: put JMP * (124000) at address 100 and start it there, so
+// the machine RUNS when the operator panel's keys are pressed (ND120_PANEL_KEYS).
+#define SCRIPT_CMD "100/124000\r100!"
+#endif
 #ifdef SCRIPT_CMD_CRS
 #define SCRIPT_CMD "\r\r\r\r\r\r\r\r"   // -DSCRIPT_CMD_CRS: 8 Enters; each re-echoes the '#' prompt via MOPC (console-output repro)
 #endif
@@ -735,6 +740,156 @@ int main(int argc, char **argv)
 		top->sysclk = !top->sysclk;
 
 		proccess_bif_signal(top);
+#ifdef ND120_PANEL_1834
+		{
+			// The ND operator panel with the LCD (PANEL_1834=1, ND120_CORE.v).
+			// ND120_PANEL_KEYS="start:mask:hold,..." presses keys: start and hold in
+			// clocks counted from the first '#' of the console, mask in hex
+			// (01 STOP, 02 START/MCL, 04 STOP/LOAD, 08 OPCOM, 10 LOCAL/REM., 20 LISTEN).
+			// Reported on the console output: every change of the panel's output
+			// byte, of the RUN lamp, of the machine's master clear line and of the
+			// LCD text.
+			static bool p_init = false;
+			static struct { long start; int mask; long hold; } p_ev[32];
+			static int p_nev = 0, p_last_out = -1, p_last_run = -1, p_last_keys = 0, p_fault = 0;
+			static unsigned char p_glass[80], p_shown[80];
+			static int p_pos = 0, p_phase = 0;
+			static long p_changed_at = -1;
+			if (!p_init)
+			{
+				p_init = true;
+				memset(p_glass, ' ', sizeof p_glass);
+				memset(p_shown, ' ', sizeof p_shown);
+				if (const char *e = getenv("ND120_PANEL_KEYS"))
+				{
+					while (*e && p_nev < 32)
+					{
+						char *end;
+						p_ev[p_nev].start = strtol(e, &end, 10);
+						if (*end != ':') break;
+						p_ev[p_nev].mask = (int)strtol(end + 1, &end, 16);
+						if (*end != ':') break;
+						p_ev[p_nev].hold = strtol(end + 1, &end, 10);
+						p_nev++;
+						e = (*end == ',') ? end + 1 : end;
+						if (*end != ',') break;
+					}
+					printf("[panel] %d key presses planned\r\n", p_nev);
+				}
+			}
+			int p_keys = 0;
+			if (g_boot_done_cnt != 0)
+				for (int i = 0; i < p_nev; i++)
+					if (cnt >= g_boot_done_cnt + p_ev[i].start && cnt < g_boot_done_cnt + p_ev[i].start + p_ev[i].hold)
+						p_keys |= p_ev[i].mask;
+			if (p_keys != p_last_keys)
+			{
+				printf("\r\n[panel] keys %02x at cnt %d\r\n", p_keys, cnt);
+				p_last_keys = p_keys;
+			}
+			top->PANEL_KEYS = p_keys;
+			if (top->PANEL_OUT_BYTE != p_last_out)
+			{
+				p_last_out = top->PANEL_OUT_BYTE;
+				printf("\r\n[panel] output byte %02x at cnt %d\r\n", p_last_out, cnt);
+			}
+			int p_run = (top->led >> 2) & 1;
+			if (p_run != p_last_run)
+			{
+				p_last_run = p_run;
+				printf("\r\n[panel] RUN lamp %s at cnt %d\r\n", p_run ? "on" : "off", cnt);
+			}
+			static int p_last_mcl = -1;
+			if (top->MCL != p_last_mcl)
+			{
+				p_last_mcl = top->MCL;
+				printf("\r\n[panel] machine's master clear line (C plug B20) %d at cnt %d\r\n", p_last_mcl, cnt);
+			}
+			if (top->PANEL_FAULT && !p_fault)
+			{
+				p_fault = 1;
+				printf("\r\n[panel] FAULT: the panel chip model met something it does not cover, cnt %d\r\n", cnt);
+			}
+			// ND120_PANEL_TRACE=1: every frame the panel's store takes in (64 words,
+			// each printed as the three line levels DP~4 DP~3 DP~2 in one octal
+			// digit), every word the panel chip takes out, and every byte the panel
+			// chip writes to the LCD (I = instruction, D = character), in order.
+			static int p_trace = -1;
+			if (p_trace < 0) p_trace = getenv("ND120_PANEL_TRACE") ? 1 : 0;
+			if (p_trace)
+			{
+				auto *r = top->rootp;
+				static int t_int = -1, t_pushes = 0, t_pops = 0, t_lcd = 0;
+				static char t_words[80], t_line[200];
+				static long t_first_pop = 0;
+				int dp = r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__s_dp_b;
+				if (r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__s_push && t_pushes < 79)
+					t_words[t_pushes++] = '0' + ((dp >> 1) & 7);
+				if (r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__s_pop)
+				{
+					if (t_pops == 0) t_first_pop = cnt;
+					t_pops++;
+				}
+				if ((dp & 1) != t_int)
+				{
+					t_int = dp & 1;
+					if (t_int)
+					{
+						if (t_lcd) { printf("\r\n[ptrace] LCD %s\r\n", t_line); t_lcd = 0; }
+						printf("\r\n[ptrace] frame starts at cnt %d: store holds %d, %d words taken out since the last frame (first at cnt %ld)\r\n",
+						       cnt, (int)r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__s_count, t_pops, t_first_pop);
+						t_pushes = 0;
+						t_pops = 0;
+					}
+					else
+					{
+						t_words[t_pushes] = 0;
+						printf("\r\n[ptrace] frame ends   at cnt %d: %d words in, store holds %d, %d taken out during it: %s\r\n",
+						       cnt, t_pushes, (int)r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__s_count, t_pops, t_words);
+					}
+				}
+				int instr = r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__LCD__DOT__s_instr;
+				int data = r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__LCD__DOT__s_data;
+				if (instr || data)
+				{
+					int b = r->ND120_TOP__DOT__CORE__DOT__PANEL_1834__DOT__CHIP__DOT__s_io[1];
+					if (instr) t_lcd += snprintf(t_line + t_lcd, sizeof t_line - t_lcd, " I%02x", b);
+					else t_lcd += snprintf(t_line + t_lcd, sizeof t_line - t_lcd, "%c", (b >= 0x20 && b < 0x7F) ? b : (b == 0xDB ? '#' : '?'));
+					if (t_lcd > 150) { printf("\r\n[ptrace] LCD %s\r\n", t_line); t_lcd = 0; }
+				}
+			}
+			// walk over the 80 LCD cells: each position is held for four clocks
+			if (++p_phase == 4)
+			{
+				p_phase = 0;
+				unsigned char c = top->PANEL_LCD_ON ? top->PANEL_LCD_CHAR : ' ';
+				if (c != p_glass[p_pos]) { p_glass[p_pos] = c; p_changed_at = cnt; }
+				p_pos = (p_pos + 1) % 80;
+				top->PANEL_LCD_LINE = p_pos >= 40;
+				top->PANEL_LCD_COLUMN = p_pos % 40;
+			}
+			// print the glass when it has been still for 20000 clocks and differs from the last print
+			if (p_changed_at >= 0 && cnt > p_changed_at + 20000)
+			{
+				p_changed_at = -1;
+				if (memcmp(p_glass, p_shown, 80) != 0)
+				{
+					memcpy(p_shown, p_glass, 80);
+					printf("\r\n[panel] LCD at cnt %d\r\n", cnt);
+					for (int line = 0; line < 2; line++)
+					{
+						printf("[panel] |");
+						for (int i = 0; i < 40; i++)
+						{
+							unsigned char c = p_glass[line * 40 + i];
+							putchar(c == 0xDB ? '#' : (c >= 0x20 && c < 0x7F) ? c : '?');
+						}
+						printf("|\r\n");
+					}
+				}
+			}
+		}
+#endif
 #if defined(ND120_VERILOG_DEVICES) && defined(SCRIPT_INPUT)
 		dma_test_tick(top, cnt, &ram_low[0], &ram_high[0]);
 		dma_xcheck_tick(top, cnt, &ram_low[0], &ram_high[0]);

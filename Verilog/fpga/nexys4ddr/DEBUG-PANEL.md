@@ -88,7 +88,10 @@ none has a debounce, none needs one.
 | sw5 | keyboard debug off | 7-seg shows the last raw PS/2 scancode (extended/release + code), when sw6=0 and sw15:14=00 | debug |
 | sw6 | keyboard debug off | 7-seg shows the DECODED keyboard byte the table hands on (e.g. F1 = 00B2), when sw15:14=00 | debug |
 | sw7 | **console 115200 baud** (default) | **console 9600 baud** - drops BOTH the USB-serial line (SC2661) and the on-screen terminal to 9600, in lockstep, for software that cannot take 115200. No rebuild; the microcode baud thumbwheel stays at 9600 so boot is unaffected. Verified on hardware | - |
-| sw8-sw13 | unused | unused | - |
+| sw8 | **TDV Extended Control Mode On** (default) | Off (TDV 2115 compatibility) | VGA console, TDV terminal |
+| sw9 | the designed operator panel | the ND operator panel with the LCD (PCB 1834) is drawn instead, and the five push buttons are its keys | build option `panel1834` |
+| sw10 | LOCAL / REM. key of the ND operator panel: every move of the switch, up or down, is one press of the key | | build option `panel1834` |
+| sw11-sw13 | unused | unused | - |
 | sw15:14 | right-display mode: 00 = sw0 picks CSA/LA, 01 = {FDISK request count, done count}, 10 = {FDISK error count, first error code, last error code}, 11 = first FDISK_LSECT requested (table above) | | - |
 
 `sw1`-`sw3` exist only in the VGA-console build; without it (`novgaconsole`)
@@ -104,6 +107,13 @@ exactly as it would on a 3202 board.
 | CPU RESET (red, C12) | active low - held = ND-120 in reset, released = full boot restart |
 | BTNC (centre) | second reset, OR'ed with CPU RESET |
 | BTNU/BTND/BTNL/BTNR | unused |
+
+With the build option `panel1834` and sw9 up, the five push buttons are the
+keys of the ND operator panel and BTNC no longer resets: BTNL = STOP,
+BTNU = START / MCL, BTNC = STOP / LOAD, BTND = TERMINATE / OPCOM,
+BTNR = LISTEN ON / LISTEN OFF. All eight decimal points of the display light
+if the model of the panel chip or its LCD controller meets something it does
+not cover.
 
 ## Using dbg_stuck in a debugging session
 

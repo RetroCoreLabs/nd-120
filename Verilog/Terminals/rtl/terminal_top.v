@@ -193,6 +193,21 @@ module terminal_top #(
     //! 00.00. Synced below exactly as ACTLV is.
     input  wire [15:0] panel_mips,
 
+`ifdef ND120_PANEL_1834
+    //! ---- the ND operator panel with the LCD (PCB 1834) -------------------
+    //! Drawn by term_panel_1834 in the same area. `panel_1834_select` high
+    //! shows it in place of the panel above; `panel_enable` still switches
+    //! the whole area on and off. Its RUNNING legend follows `panel_running`.
+    //! The LCD's characters are asked for cell by cell: the board answers
+    //! `panel_1834_lcd_addr` one pix_clk later (PANEL_LCD_SHADOW does that).
+    input  wire       panel_1834_select,     //! 1 = show this panel (any clock domain)
+    output wire [6:0] panel_1834_lcd_addr,   //! {line, column 0..39} of the LCD cell wanted
+    input  wire [7:0] panel_1834_lcd_char,   //! its character code, one pix_clk later
+    input  wire       panel_1834_lcd_on,     //! the LCD's display-on bit (any clock domain)
+    input  wire [7:0] panel_1834_out_byte,   //! the panel chip's output byte (any clock domain)
+    input  wire [5:0] panel_1834_keys,       //! the six keys, 1 = held (any clock domain)
+`endif
+
     output wire bell,       //! one pix_clk per BEL received
     output wire [3:0] leds, //! DECLL (CSI Ps q) - the VT100 keyboard lamps L1-L4
 
@@ -636,10 +651,54 @@ module terminal_top #(
   //! Panel first, then the text. They occupy different rows of the screen, so
   //! the priority never actually arbitrates - it just picks which of the two
   //! is speaking about this pixel.
-  assign panel_active = s_panel_active;
-  assign colour = s_panel_active ? s_panel_colour
+`ifdef ND120_PANEL_1834
+  //! The ND operator panel with the LCD, in the same area and with the same
+  //! three clocks from the raw counters to the pixel as term_panel, so the
+  //! choice between the two is one multiplexer.
+  wire       s_p1834_active;
+  wire [2:0] s_p1834_colour;
+  reg  [1:0] s_p1834_sel_sync;
+  always @(posedge pix_clk or negedge pix_rst_n) begin
+    if (!pix_rst_n) s_p1834_sel_sync <= 2'b00;
+    else            s_p1834_sel_sync <= {s_p1834_sel_sync[0], panel_1834_select};
+  end
+  wire s_p1834_sel = s_p1834_sel_sync[1];
+
+  term_panel_1834 #(
+      .FONT_FILE(FONT_FILE),
+      .ORIGIN_X (ORIGIN_X),
+      .ORIGIN_Y (ORIGIN_Y + ROWS * CELL_H + CELL_H),
+      .ORIGIN_X2(160),
+      .ORIGIN_Y2(440)
+  ) PANEL_1834 (
+      .clk  (pix_clk),
+      .rst_n(pix_rst_n),
+      .x     (s_x_raw),
+      .y     (s_y_raw),
+      .mode  (mode),
+      .enable(panel_enable),
+      .frame_tick(s_frame_end),
+      .lcd_addr(panel_1834_lcd_addr),
+      .lcd_char(panel_1834_lcd_char),
+      .lcd_on  (panel_1834_lcd_on),
+      .out_byte(panel_1834_out_byte),
+      .keys    (panel_1834_keys),
+      .running (panel_running),
+      .active(s_p1834_active),
+      .colour(s_p1834_colour)
+  );
+
+  wire       s_any_panel_active = s_p1834_sel ? s_p1834_active : s_panel_active;
+  wire [2:0] s_any_panel_colour = s_p1834_sel ? s_p1834_colour : s_panel_colour;
+`else
+  wire       s_any_panel_active = s_panel_active;
+  wire [2:0] s_any_panel_colour = s_panel_colour;
+`endif
+
+  assign panel_active = s_any_panel_active;
+  assign colour = s_any_panel_active ? s_any_panel_colour
                 : s_screen_pixel ? 3'd1 : 3'd0;
-  assign dim = !s_panel_active && s_screen_pixel && s_screen_dim;
+  assign dim = !s_any_panel_active && s_screen_pixel && s_screen_dim;
 
   text_screen #(
       .COLS         (COLS),

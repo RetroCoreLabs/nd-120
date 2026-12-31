@@ -30,7 +30,20 @@ test-lcd: | $(BUILD)
 	$(VVP) $(BUILD)/HD44780_2X40_tb | tee $(BUILD)/lcd.log
 	@grep -q "TB_RESULT: PASS" $(BUILD)/lcd.log
 
+# The two panel ROMs together: frames from the CPU-board chip's ROM (emulator)
+# into the Verilog panel board; the LCD picture and the key bytes must be the
+# panel ROM's own (emulator). Built with Verilator: the run is 13 million
+# clocks, half a minute this way and twenty minutes in iverilog.
+VFLAGS = --binary --timing -j 4 -Wno-fatal -Wno-WIDTH -CFLAGS "-std=gnu++20 -fcoroutines"
+test-board: | $(BUILD)
+	$(PYTHON) $(P3_CODE)/gen_board_frames.py $(BUILD)/board_portc.txt $(BUILD)/board_lcd.txt
+	verilator $(VFLAGS) --top-module PANEL_BOARD_1834_tb --Mdir $(BUILD)/obj_board \
+	  PANEL_BOARD_1834_tb.v $(CIRCUIT)/PANEL_BOARD_1834.v $(CIRCUIT)/PANEL_68705_P3.v $(CIRCUIT)/MC6805_CORE.v $(CIRCUIT)/HD44780_2X40.v
+	$(BUILD)/obj_board/VPANEL_BOARD_1834_tb +PORTC=$(BUILD)/board_portc.txt +LCD=$(BUILD)/board_lcd.txt | tee $(BUILD)/board.log
+	@grep -q "TB_RESULT: PASS" $(BUILD)/board.log
+	@rm -f $(BUILD)/board_portc.txt $(BUILD)/board_lcd.txt
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: test-p3-rom test-p3-chip test-lcd clean
+.PHONY: test-p3-rom test-p3-chip test-lcd test-board clean

@@ -12,6 +12,7 @@
 #   make test-banner         the power-on message sender
 #   make test-panel          the ND-120 operator panel
 #   make test-mips-counter   the panel's MIPS counter arithmetic
+#   make test-panel-1834     the picture of the ND operator panel with the LCD (PCB 1834)
 #   make test-key-vt100      every keyboard marker against its byte sequence
 #   make test-key-tdv2200    every TDV2200 ESC[nn_ marker against its byte sequence
 #   make test-tdv-keys       every TDV key: PC key to host bytes, Extended Control Off and On
@@ -42,9 +43,9 @@ RTL       = ../rtl
 # elsewhere in this repo; -Wall to catch width mistakes early.
 IVFLAGS = -g2012 -Wall -I$(RTL)
 
-.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tdv-measured-host test-tx-merge tdv-spec-vectors tdv-measured-vectors lint clean
+.PHONY: all test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-panel-1834 test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tdv-measured-host test-tx-merge tdv-spec-vectors tdv-measured-vectors lint clean
 
-all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tdv-measured-host test-tx-merge
+all: test-vga-timing test-terminal-ctrl test-ps2-keyboard test-console-uart test-console-loop test-text-screen test-text-screen-tdv test-banner test-panel test-panel-1834 test-mips-counter test-key-vt100 test-key-tdv2200 test-ps2-keyboard-tdv test-terminal-ctrl-tdv test-tdv-keys test-tdv-spec-keys test-tdv-spec-host test-tdv-measured-host test-tx-merge
 	@echo "terminal core: all testbenches passed"
 
 test-vga-timing: vga_timing_tb.vvp
@@ -132,6 +133,13 @@ test-panel: term_panel_tb.vvp
 term_panel_tb.vvp: term_panel_tb.v $(RTL)/term_panel.v $(RTL)/term_panel_rom.v $(RTL)/font_rom.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
+test-panel-1834: term_panel_1834_tb.vvp
+	@$(VVP) $< | tee term_panel_1834_tb.log
+	@grep -q "TB_RESULT: PASS" term_panel_1834_tb.log || { echo "term_panel_1834_tb FAILED"; exit 1; }
+
+term_panel_1834_tb.vvp: term_panel_1834_tb.v $(RTL)/term_panel_1834.v $(RTL)/font_rom.v ../../OPERATOR-PANEL/circuit/PANEL_LCD_SHADOW.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
 test-banner: term_banner_tb.vvp
 	@$(VVP) $< | tee term_banner_tb.log
 	@grep -q "TB_RESULT: PASS" term_banner_tb.log || { echo "term_banner_tb FAILED"; exit 1; }
@@ -204,11 +212,14 @@ VVFLAGS = --lint-only -Wall   -Wno-BLKSEQ -Wno-DECLFILENAME -Wno-EOFNEWLINE -Wno
 lint:
 	$(VERILATOR) $(VVFLAGS) -DND120_TERMINAL_VT100 --top-module terminal_top $(RTL)/terminal_top.v $(RTL)/terminal_ctrl.v $(RTL)/byte_fifo.v $(RTL)/char_ram.v $(RTL)/text_screen.v $(RTL)/tdv_attr_prom.v $(RTL)/vga_timing.v $(RTL)/font_rom.v $(RTL)/cdc_byte.v $(RTL)/term_panel.v $(RTL)/term_panel_rom.v $(RTL)/rate_meter.v $(RTL)/ratio_meter.v
 	$(VERILATOR) $(VVFLAGS) --top-module terminal_top $(RTL)/terminal_top.v $(RTL)/terminal_ctrl_tdv.v $(RTL)/byte_fifo.v $(RTL)/char_ram.v $(RTL)/text_screen.v $(RTL)/tdv_attr_prom.v $(RTL)/vga_timing.v $(RTL)/font_rom.v $(RTL)/cdc_byte.v $(RTL)/term_panel.v $(RTL)/term_panel_rom.v $(RTL)/rate_meter.v $(RTL)/ratio_meter.v
+	$(VERILATOR) $(VVFLAGS) -DND120_PANEL_1834 --top-module terminal_top $(RTL)/terminal_top.v $(RTL)/terminal_ctrl_tdv.v $(RTL)/byte_fifo.v $(RTL)/char_ram.v $(RTL)/text_screen.v $(RTL)/tdv_attr_prom.v $(RTL)/vga_timing.v $(RTL)/font_rom.v $(RTL)/cdc_byte.v $(RTL)/term_panel.v $(RTL)/term_panel_rom.v $(RTL)/rate_meter.v $(RTL)/ratio_meter.v $(RTL)/term_panel_1834.v
 	$(VERILATOR) $(VVFLAGS) --top-module ps2_keyboard 	  $(RTL)/ps2_keyboard.v $(RTL)/ps2_decoder.v $(RTL)/ps2_ascii_table.v
 	$(VERILATOR) $(VVFLAGS) --top-module ps2_decoder 	  $(RTL)/ps2_decoder.v $(RTL)/ps2_ascii_table.v
 	$(VERILATOR) $(VVFLAGS) --top-module ps2_keyboard_tdv $(RTL)/ps2_keyboard_tdv.v $(RTL)/ps2_decoder_tdv.v $(RTL)/ps2_ascii_table_tdv.v
 	$(VERILATOR) $(VVFLAGS) --top-module ps2_decoder_tdv  $(RTL)/ps2_decoder_tdv.v $(RTL)/ps2_ascii_table_tdv.v
 	$(VERILATOR) $(VVFLAGS) --top-module term_panel 	  $(RTL)/term_panel.v $(RTL)/term_panel_rom.v $(RTL)/rate_meter.v $(RTL)/ratio_meter.v $(RTL)/font_rom.v
+	$(VERILATOR) $(VVFLAGS) --top-module term_panel_1834 $(RTL)/term_panel_1834.v $(RTL)/font_rom.v
+	$(VERILATOR) $(VVFLAGS) ../../OPERATOR-PANEL/circuit/PANEL_LCD_SHADOW.v
 	$(VERILATOR) $(VVFLAGS) --top-module term_banner 	  $(RTL)/term_banner.v $(RTL)/term_banner_rom.v
 	$(VERILATOR) $(VVFLAGS) --top-module key_vt100 	  $(RTL)/key_vt100.v
 	$(VERILATOR) $(VVFLAGS) --top-module key_tdv2200 	  $(RTL)/key_tdv2200.v

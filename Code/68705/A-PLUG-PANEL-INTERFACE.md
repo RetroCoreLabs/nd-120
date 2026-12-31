@@ -59,6 +59,12 @@ GUESS, NOT VALIDATED (names only): the operator panel's output byte (`P3/P3-COMP
 STOP, bit 1 MCL, bit 2 LOAD, bit 3 OPCOM, bit 7 locked) drives STOP~, SWMCL~, LOAD~, CONSOLE~ and LOCK~,
 and RUN~ lights the panel's RUNNING lamp.
 
+Tried with the panel board in Verilog on the A plug of the whole machine in the simulator
+(`Verilog/ND120_CORE.v`, define `ND120_PANEL_1834`): with bit 0 on STOP~ the STOP key stops the machine,
+which holds that bit. With bit 1 on SWMCL~ the START key's pulse arrives but the machine is not cleared;
+that says nothing about the wire, because the Verilog of the decoder gate array has no CLEAR latch for that
+line to set. Bits 2, 3 and 7 are still by name only.
+
 ### 1.3 Console terminal (terminal 1): RS-232 and 20 mA current loop
 
 The console UART is an SC2661 (32H, sheet 42). Its transmit output (SO) drives a 75150 line driver (35G),
@@ -146,6 +152,9 @@ The flow:
    DP~5 (clock) and DP~4/3/2 (channels 1/2/3), section 1.1.
 3. The lines reach the panel board on the A plug. GUESS, NOT VALIDATED: the CY7C401 FIFO on PCB 1834
    (64 x 4, exactly one frame) holds the frame until the P3 clocks it in with PC1 and sees INT.
+   One wiring of this kind makes the two ROMs work together (`Verilog/OPERATOR-PANEL/circuit/PANEL_BOARD_1834.v`
+   and its test): INT = DP~1, the store takes DP~4/3/2 at each falling edge of DP~5, shows its oldest word
+   on PA0/PA1/PA2 and steps on the falling edge of PC1. It is proven by behaviour, not read off the board.
 4. The P3 receives 3 x 64 bits, turns the segment patterns back into characters (`P3/P3-COMPLETE.MD`
    section 10) and draws one of its pictures on the LCD.
 5. The P3 scans the keys and the key switch, debounces them and latches its output byte. GUESS, NOT

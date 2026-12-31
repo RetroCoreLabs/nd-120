@@ -385,7 +385,7 @@ plus the how-to for reading a frozen machine off the panel. Summary:
 
 | Board control | Meaning |
 |---|---|
-| CPU RESET (red) / BTNC | ND-120 reset - held = in reset, released = full boot restart |
+| CPU RESET (red) / BTNC | ND-120 reset - held = in reset, released = full boot restart. With the `panel1834` build option and `sw[9]` up, BTNC and the four buttons around it are the keys of the ND operator panel instead (see [Slide switches](#slide-switches)) |
 | LD0-LD2 | storage/SD activity |
 | LD3-LD10 | reset, UART TX, heartbeat, RUN, microcode loaded, MR_n, DDR2 calibrated, SD mounted |
 | LD11-LD15 | microcode CC0-CC3 + TERM |
@@ -521,7 +521,9 @@ including a 1,920,000-pixel frame comparison, 1 for the MiSTer glue).
 
 ### Slide switches
 
-They have accumulated; this is the map.
+![The Nexys 4 DDR seen from above: 16 slide switches along the lower edge, five push buttons in a cross and the red CPU RESET button on the right. A list says what each switch sets when it is down and when it is up, and what each button does.](figures/nexys-controls.svg)
+
+The same as a table:
 
 | Switch | 0 | 1 |
 |---|---|---|
@@ -531,9 +533,13 @@ They have accumulated; this is the map.
 | `sw[3]` | operator panel hidden | **operator panel shown** |
 | `sw[4]` | **CPU cache ON** (console SW1) | cache OFF - every access to main memory, CSR reports it disabled |
 | `sw[8]` | **TDV Extended Control Mode On** (default): special keys send `ESC [ nn _`, CSI sequences work - what PED/LED at type 93 need | Off (TDV 2115 compatibility): special keys send one byte, host `ESC [` is printed - see `Verilog/Terminals/README.md` |
+| `sw[9]` | the designed operator panel (below) | **the ND operator panel with the LCD**, and the push buttons are its keys - only with the `panel1834` build option |
+| `sw[10]` | the LOCAL / REM. key of the ND operator panel: every move of the switch, up or down, is one press | |
 | `sw[15:14]` | 7-segment right-hand source select | |
 
-`sw[13:9]` are free (`sw[5]`-`sw[7]` are debug and baud switches, see the top level).
+`sw[13:11]` are free (`sw[5]`-`sw[7]` are debug and baud switches, see
+[`DEBUG-PANEL.md`](DEBUG-PANEL.md)). `sw[9]` and `sw[10]` do nothing in a build
+without `panel1834`.
 
 **`sw[1]` switches the keyboard AND the font together, from one bit.** That is
 deliberate: a national variant is not a font choice and not a keyboard choice,
@@ -585,4 +591,59 @@ would look right and be wrong:
 
 The design mockup with the provenance of every field is kept outside the
 repository (a private page, not linked here).
+
+### The ND operator panel with the LCD (build option `panel1834`)
+
+The ND-120's real operator panel is a separate board, the panel control board
+PCB 1834: an MC68705P3 with its own program, a two-line LCD of 40 characters,
+six keys and a key switch. It hangs on the CPU board's A plug and shows what the
+panel processor on the CPU board sends it.
+
+```bash
+vivado -mode batch -source build.tcl -tclargs panel1834 -noburn
+```
+
+With that option the bitstream holds the panel board itself
+(`Verilog/OPERATOR-PANEL/circuit/PANEL_BOARD_1834.v`): the MC68705P3 running
+the ROM read out of a real panel, the LCD controller, and the store that takes
+the frames from the CPU board. It also turns on the whole firmware of the panel
+processor (`panelu3`), because that is what sends the frames. `sw[9]` then
+chooses which panel is drawn under the console text, and with `sw[9]` up the
+push buttons are the panel's keys:
+
+| Key on the panel | On the Nexys |
+|---|---|
+| 1: STOP | left button |
+| 2: START / MCL | up button |
+| 3: STOP / LOAD | centre button (it no longer resets while `sw[9]` is up) |
+| 4: TERMINATE / OPCOM | down button |
+| 5: TELEFIX LOCAL / REM. | `sw[10]`: every move of the switch is one press |
+| 6: LISTEN ON / LISTEN OFF | right button |
+
+The red CPU RESET button always resets. The board has no key switch; the panel
+is wired as ON, not locked. All eight decimal points of the 7-segment display
+light if the model of the panel chip or of its LCD controller meets something
+it does not cover.
+
+What the picture shows is the LCD as the panel's own program writes it, the
+print of the panel front, and the state of the panel's output latch as bright
+legends. Two things are not as on the real panel: the LCD characters are drawn
+with the console font, not with the dot shapes of the LCD's own character ROM,
+and the lamps OPERATING and OPCOM are not drawn.
+
+What has been run, all in the simulator (no board build of this option has
+been made): the panel board against the panel processor's real ROM, and the
+whole machine with both panel chips. The LCD shows what the panel's ROM draws
+from the machine's frames, and the STOP key stops the machine. **The START /
+MCL key does not clear the machine**: the master clear line it pulls goes into
+the decoder gate array, whose clear latch is not modelled (the FPGA reset is
+used in its place), so only the LOAD half of that key reaches the CPU. What the
+machine does on LOAD, OPCOM and the lock line has not been watched.
+
+**How the panel board is wired is not read off a board or a drawing.** No
+schematic of PCB 1834 is known. The wiring between the A plug, the frame store
+and the MC68705P3 was worked out by running the two real ROMs against each
+other (the panel processor's and the panel's) until the LCD showed the right
+picture and the keys gave the right bytes; `PANEL_BOARD_1834.v` says for every
+line what was assumed and what test holds it.
 

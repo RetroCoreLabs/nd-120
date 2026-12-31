@@ -33,8 +33,8 @@ module PANEL_68705_P3_tb;
   reg        frame_waiting = 1'b0;
   reg  [191:0] frame = 192'd0;
   integer    frame_left = 0;       // bits still to clock out
-  wire [7:0] pb_out;
-  wire [3:0] pc_out;
+  wire [7:0] pb_out, pb_dir;
+  wire [3:0] pc_out, pc_dir;
   wire       sync, fault;
   wire [10:0] dbg_pc;
   wire [7:0] dbg_a, dbg_x;
@@ -58,7 +58,7 @@ module PANEL_68705_P3_tb;
 
   PANEL_68705_P3 DUT (
       .clk(clk), .reset_n(reset_n), .cyc_en(1'b1), .pa_in(pa_in), .int_pin(int_pin), .timer_pin(1'b0),
-      .pb_out(pb_out), .pc_out(pc_out), .sync(sync), .dbg_pc(dbg_pc), .dbg_a(dbg_a), .dbg_x(dbg_x),
+      .pb_out(pb_out), .pc_out(pc_out), .pb_dir(pb_dir), .pc_dir(pc_dir), .sync(sync), .dbg_pc(dbg_pc), .dbg_a(dbg_a), .dbg_x(dbg_x),
       .dbg_cc(dbg_cc), .dbg_sp(dbg_sp), .fault(fault)
   );
 
@@ -132,6 +132,11 @@ module PANEL_68705_P3_tb;
     end
     next_event;
     repeat (4) @(posedge clk);
+    // data sheet 8.1: RESET makes every port pin an input
+    if (pb_dir !== 8'h00 || pc_dir !== 4'h0) begin
+      errors = errors + 1;
+      $display("FAIL: in RESET the chip drives pins: port B %02x, port C %x", pb_dir, pc_dir);
+    end
     reset_n = 1'b1;
   end
 
@@ -222,6 +227,11 @@ module PANEL_68705_P3_tb;
       if (host_rd != host_wr || lcd_rd != lcd_wr) begin
         errors = errors + 1;
         $display("FAIL: bytes given out that the emulator did not give: latch %0d, LCD %0d", host_wr - host_rd, lcd_wr - lcd_rd);
+      end
+      // the program makes all of port B and port C outputs (its first two instructions)
+      if (pb_dir !== 8'hFF || pc_dir !== 4'hF) begin
+        errors = errors + 1;
+        $display("FAIL: at the end the chip drives port B %02x, port C %x, not all pins", pb_dir, pc_dir);
       end
       if (errors == 0 && checked > 2000000 && bytes_checked > 250)
         $display("TB_RESULT: PASS (%0d instructions, %0d latch and LCD bytes)", checked, bytes_checked);

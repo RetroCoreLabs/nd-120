@@ -266,6 +266,22 @@ module ND120_CORE #(
     //! outside every conditional, or it vanishes on some builds and not others.
     output wire [7:0] DBG_PANEL,
     output wire [15:0] PANEL_ACTLV,  //! ACTIVE LEVEL word from the panel processor
+`ifdef ND120_PANEL_1834
+    //! The ND operator panel with the LCD (panel control board 324494, PCB 1834)
+    //! on the A plug: PANEL_BOARD_1834, with the panel chip's own ROM. It takes
+    //! the display frames of the panel processor (build with ND120_PANEL_U3, or
+    //! no frame ever comes and the LCD stays empty) and drives the A plug's
+    //! STOP~, SWMCL~, LOAD~, CONSOLE~ and LOCK~ lines.
+    input  wire [5:0]  PANEL_KEYS,       //! the six keys, 1 = held: 0 STOP, 1 START/MCL, 2 STOP/LOAD, 3 TERMINATE/OPCOM, 4 LOCAL/REM., 5 LISTEN ON/OFF
+    input  wire        PANEL_LOCK,       //! key switch: 1 = ON LOCK
+    input  wire        PANEL_TELEFIX,    //! 1 = Telefix in use; the LOCAL/REM. and LISTEN keys act only then
+    input  wire        PANEL_LCD_LINE,   //! LCD cell asked for: 0 = upper line
+    input  wire [5:0]  PANEL_LCD_COLUMN, //! LCD cell asked for: column 0..39
+    output wire [7:0]  PANEL_LCD_CHAR,   //! the character there, one clk_cpu later
+    output wire        PANEL_LCD_ON,     //! the LCD's display-on bit
+    output wire [7:0]  PANEL_OUT_BYTE,   //! the panel chip's output byte (bit 0 STOP, 1 MCL, 2 LOAD, 3 OPCOM, 4 service mode, 5 LOCAL, 6 LISTEN OFF, 7 locked)
+    output wire        PANEL_FAULT,      //! the panel chip model met something it does not cover
+`endif
     //! DEBUG: cache-write gating bus, straight through from ND3202D. Bit
     //! layout and the reason are in CPU_MMU_24.v's DBG_CACHE port comment.
     output wire [7:0] DBG_CACHE
@@ -417,6 +433,85 @@ module ND120_CORE #(
   localparam integer DEV_CLK_HZ = `BOARD_CLK_FREQ;
 `else
   localparam integer DEV_CLK_HZ = 100_000_000;
+`endif
+
+`ifdef ND120_PANEL_1834
+  // ---------------------------------------------------------------------------
+  // The operator panel board PCB 1834 on the A plug.
+  //
+  // WHICH BIT OF THE PANEL'S OUTPUT BYTE DRIVES WHICH A-PLUG LINE IS NOT READ
+  // OFF THE BOARD (no drawing of PCB 1834 is at hand). It is taken from the
+  // names: bit 0 STOP -> STOP~, bit 1 MCL -> SWMCL~, bit 2 LOAD -> LOAD~,
+  // bit 3 OPCOM -> CONSOLE~, bit 7 locked -> LOCK~; a 1 pulls the line low.
+  // Run on the whole machine in the simulator (runSim, PANEL_1834=1):
+  //  - STOP: the STOP key gives output byte 0x61 and the machine stops on the
+  //    next clock (RUN lamp off). Holds.
+  //  - MCL: the START key pulls SWMCL~ low for 66 ms and the machine is NOT
+  //    cleared. The line reaches the decoder gate array as PWCL, but the gate
+  //    array's CLEAR latch A569 is not in DECODE_DGA_POW.v: CLEAR is the FPGA
+  //    reset there. The on-board switch SW3 on the same net does nothing
+  //    either, for the same reason.
+  //  - LOAD, OPCOM, locked: the lines move; what the machine does with them
+  //    has not been watched.
+  //
+  // The panel chip's processor cycle is taken as 1 us (a 4 MHz crystal, as on
+  // the panel processor of the CPU board); the crystal on PCB 1834 is not
+  // known. The cycles are counted in panel time, the time base sheet 40 uses
+  // for the panel processor. The frames come at the machine's own 20 ms tick,
+  // so a simulator must run that tick in the same time: RTC_REAL_PERIOD and no
+  // ND120_PANEL_CLOCK_TICK_CYCLES (e.g. BOARD_CLK_FREQ=4000000). With the
+  // simulator's short tick the frames come faster than the panel chip reads
+  // them and the picture is wrong (PANEL_BOARD_1834.v, header).
+  // ---------------------------------------------------------------------------
+`ifdef ND120_PANEL_CLOCK_TICK_CYCLES
+  localparam integer P1834_SECOND = `ND120_PANEL_CLOCK_TICK_CYCLES;   // clk_cpu cycles in one second of panel time
+`else
+  localparam integer P1834_SECOND = DEV_CLK_HZ;
+`endif
+  reg [31:0] r_p1834_acc = 32'd0;
+  reg        r_p1834_cyc = 1'b0;
+  always @(posedge clk_cpu) begin
+    if (P1834_SECOND <= 1_000_000) begin
+      r_p1834_cyc <= 1'b1;            // the clock is no faster than the chip: every cycle
+    end else if (r_p1834_acc + 32'd1_000_000 >= P1834_SECOND) begin
+      r_p1834_acc <= r_p1834_acc + 32'd1_000_000 - P1834_SECOND;
+      r_p1834_cyc <= 1'b1;
+    end else begin
+      r_p1834_acc <= r_p1834_acc + 32'd1_000_000;
+      r_p1834_cyc <= 1'b0;
+    end
+  end
+
+  PANEL_BOARD_1834 PANEL_1834 (
+      .clk      (clk_cpu),
+      .reset_n  (sys_rst_n),          // power-on only: a master clear does not restart the panel chip
+      .cyc_en   (r_p1834_cyc),
+      .dp_5_1_n (s_dp_5_1_n),
+      .keys     (PANEL_KEYS),
+      .lock     (PANEL_LOCK),
+      .pa6      (PANEL_TELEFIX),
+      .pa7      (1'b0),               // 1 would make the chip ignore START
+      .timer_pin(1'b0),
+      .out_byte (PANEL_OUT_BYTE),
+      .lcd_line  (PANEL_LCD_LINE),
+      .lcd_column(PANEL_LCD_COLUMN),
+      .lcd_char  (PANEL_LCD_CHAR),
+      .lcd_cursor(),
+      .lcd_on    (PANEL_LCD_ON),
+      .fault     (PANEL_FAULT)
+  );
+  wire s_panel_stop_n    = ~PANEL_OUT_BYTE[0];
+  wire s_panel_swmcl_n   = ~PANEL_OUT_BYTE[1];
+  wire s_panel_load_n    = ~PANEL_OUT_BYTE[2];
+  wire s_panel_console_n = ~PANEL_OUT_BYTE[3];
+  wire s_panel_lock_n    = ~PANEL_OUT_BYTE[7];
+`else
+  // No operator panel on the A plug: its lines rest high.
+  wire s_panel_stop_n    = 1'b1;
+  wire s_panel_swmcl_n   = 1'b1;
+  wire s_panel_load_n    = 1'b1;
+  wire s_panel_console_n = 1'b1;
+  wire s_panel_lock_n    = 1'b1;
 `endif
 
   // SMD: how long the controller holds ACTIVE after a GO before reporting
@@ -1427,10 +1522,10 @@ module ND120_CORE #(
       .CLOCK_2(clk_cpu),  // XTAL2 = 35 MHZ (for slow operations?)
 
       // Signal from C-PLUG to CPU Board (and some signals duplicated on A-PLUG)
-      .LOAD_n(s_high),        // Load button  C-B12, A-C15
+      .LOAD_n(s_panel_load_n),  // Load button  C-B12, A-C15 (the operator panel, when built in)
       .BREQ_n(s_bus_breq_n),  // Bus Request  C-C12 (wired-AND with DMA masters)
       .CONTINUE_n(s_high),    // Continue button C-B15
-      .STOP_n(s_high),        // Stop button C-B16, A-C17
+      .STOP_n(s_panel_stop_n),  // Stop button C-B16, A-C17 (the operator panel, when built in)
 
       .BINT10_n(s_bus_bint10_n),  // Bus Interrupt 10 C-A15 (wired-AND with Verilog devices)
       .BINT11_n(s_bus_bint11_n),  // Bus Interrupt 11 C-C15
@@ -1493,9 +1588,9 @@ module ND120_CORE #(
       .OSCCL_n  (s_high),     // Oscillator Clock
       .OC_1_0   (oc_select),  // Oscillator Clock Select
       .XTR      (s_low),      // External Transmit/Receive Clock (not used)
-      .LOCK_n   (s_high),     // Lock signal (from key)
-      .CONSOLE_n(s_high),     // Console signal (from key)
-      .SWMCL_n  (s_high),     // Software Master Clear (MCL)
+      .LOCK_n   (s_panel_lock_n),     // Lock signal (from key; the operator panel, when built in)
+      .CONSOLE_n(s_panel_console_n),  // Console signal (from key; the operator panel, when built in)
+      .SWMCL_n  (s_panel_swmcl_n),    // Software Master Clear (MCL; the operator panel, when built in)
       .EAUTO_n  (s_high),     // External Auto
       .RXD      (RXD),        // UART Receive A-C8
 

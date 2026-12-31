@@ -53,9 +53,13 @@
 module nd120_nexys4ddr_top (
     input wire clk100,      // E3, 100 MHz oscillator
     input wire cpu_resetn,  // C12, red CPU RESET button (ACTIVE LOW)
-    input wire btnc,        // N17, centre button
+    input wire btnc,        // N17, centre button: reset; LOAD key while the ND panel with the LCD is shown
+    input wire btnu,        // M18, up button:    START/MCL key of the ND panel with the LCD
+    input wire btnl,        // P17, left button:  STOP key
+    input wire btnr,        // M17, right button: LISTEN ON/OFF key
+    input wire btnd,        // P18, down button:  OPCOM key
 
-    input  wire [15:0] sw,  // [0] 7-seg source  [1] US/Norwegian  [3] operator panel  [4] cache OFF  [7] console 9600 baud  [8] TDV Extended Control Mode OFF
+    input  wire [15:0] sw,  // [0] 7-seg source  [1] US/Norwegian  [3] operator panel  [4] cache OFF  [7] console 9600 baud  [8] TDV Extended Control Mode OFF  [9] which panel  [10] LOCAL/REM. key
     input  wire        uart_txd_in,   // C4, PC -> FPGA
     output wire        uart_rxd_out,  // D4, FPGA -> PC
 
@@ -264,7 +268,14 @@ module nd120_nexys4ddr_top (
   *  MMCM is unlocked, then released after a    *
   *  counter in each domain.                    *
   ***********************************************/
+`ifdef ND120_PANEL_1834
+  //! While the ND panel with the LCD is shown (sw[9] up) the centre button is
+  //! that panel's LOAD key and no longer resets; the red CPU RESET button
+  //! always resets.
+  wire rst_req_n = cpu_resetn & ~(btnc & ~sw[9]) & mmcm_locked;
+`else
   wire rst_req_n = cpu_resetn & ~btnc & mmcm_locked;
+`endif
 
   reg [7:0] por_cpu = 8'd0;
   reg       sys_rst_n_r = 1'b0;
@@ -646,6 +657,84 @@ module nd120_nexys4ddr_top (
       .banner_done()
   );
 
+`ifdef ND120_PANEL_1834
+  /**********************************************
+  *  The ND operator panel with the LCD          *
+  *  (panel control board PCB 1834)              *
+  ***********************************************/
+  //! The board itself (the panel chip with its ROM, the frame store, the LCD
+  //! controller) is inside ND120_CORE, on the A plug. Here are its keys, and
+  //! the copy of its LCD for the picture.
+  //!
+  //!   sw[9]  up: this panel is on the screen in place of the designed one, and
+  //!              the five push buttons are its keys. Down: the keys are off.
+  //!   left   = STOP            (key 1)
+  //!   up     = START / MCL     (key 2)
+  //!   centre = STOP / LOAD     (key 3)
+  //!   down   = TERMINATE/OPCOM (key 4)
+  //!   sw[10] = LOCAL / REM.    (key 5): every move of the switch, up or down,
+  //!            is one press of the key
+  //!   right  = LISTEN ON/OFF   (key 6)
+  //!
+  //! The panel chip's program debounces the keys itself (five equal readings),
+  //! so the buttons are only brought into the CPU clock domain.
+  wire [6:0] s_p1834_lcd_addr;
+  wire [7:0] s_p1834_lcd_char;
+  wire [7:0] s_p1834_lcd_char_cpu;
+  wire       s_p1834_lcd_line;
+  wire [5:0] s_p1834_lcd_column;
+  wire       s_p1834_lcd_on;
+  wire [7:0] s_p1834_out_byte;
+  wire       s_p1834_fault;
+
+  reg [6:0] s_p1834_in_a = 7'd0, s_p1834_in_b = 7'd0;   // {sw[10], sw[9], btnr, btnd, btnc, btnu, btnl}
+  always @(posedge clk_cpu) begin
+    s_p1834_in_a <= {sw[10], sw[9], btnr, btnd, btnc, btnu, btnl};
+    s_p1834_in_b <= s_p1834_in_a;
+  end
+
+  //! sw[10]: a move of the switch holds key 5 for a tenth of a second. The
+  //! switch must have rested 10 ms in its new position first (contact bounce).
+  localparam integer P1834_10MS  = `BOARD_CLK_FREQ / 100;
+  localparam integer P1834_100MS = `BOARD_CLK_FREQ / 10;
+  reg        s_p1834_sw_seen  = 1'b0;   // the position last acted on
+  reg [31:0] s_p1834_sw_rest  = 32'd0;  // how long the switch has differed from it
+  reg [31:0] s_p1834_key5_cnt = 32'd0;  // key 5 is held while this is not 0
+  always @(posedge clk_cpu) begin
+    if (!sys_rst_n) begin
+      s_p1834_sw_seen  <= s_p1834_in_b[6];
+      s_p1834_sw_rest  <= 32'd0;
+      s_p1834_key5_cnt <= 32'd0;
+    end else begin
+      if (s_p1834_key5_cnt != 32'd0) s_p1834_key5_cnt <= s_p1834_key5_cnt - 32'd1;
+      if (s_p1834_in_b[6] == s_p1834_sw_seen) begin
+        s_p1834_sw_rest <= 32'd0;
+      end else if (s_p1834_sw_rest == P1834_10MS) begin
+        s_p1834_sw_seen  <= s_p1834_in_b[6];
+        s_p1834_sw_rest  <= 32'd0;
+        s_p1834_key5_cnt <= P1834_100MS;
+      end else begin
+        s_p1834_sw_rest <= s_p1834_sw_rest + 32'd1;
+      end
+    end
+  end
+
+  wire [5:0] s_p1834_keys = s_p1834_in_b[5]
+                          ? {s_p1834_in_b[4], s_p1834_key5_cnt != 32'd0, s_p1834_in_b[3:0]}
+                          : 6'd0;
+
+  PANEL_LCD_SHADOW P1834_LCD (
+      .clk       (clk_cpu),
+      .reset_n   (sys_rst_n),
+      .lcd_line  (s_p1834_lcd_line),
+      .lcd_column(s_p1834_lcd_column),
+      .lcd_char  (s_p1834_lcd_char_cpu),
+      .rd_clk    (clk_pix),
+      .rd_addr   (s_p1834_lcd_addr),
+      .rd_char   (s_p1834_lcd_char)
+  );
+`endif
+
   terminal_top #(
       .FONT_FILE("font8x16.hex"),  // Vivado resolves $readmemh next to the .v
       // TDV2200 is 80x25 (the status-line row PED uses), VT100 is 80x24 -
@@ -728,6 +817,16 @@ module nd120_nexys4ddr_top (
       // BCD digits once a second. See mips_counter.v; crossing is inside
       // terminal_top, same as ACTLV.
       .panel_mips        (s_panel_mips),
+
+`ifdef ND120_PANEL_1834
+      // sw[9] up = the ND panel with the LCD in place of the panel above
+      .panel_1834_select  (sw[9]),
+      .panel_1834_lcd_addr(s_p1834_lcd_addr),
+      .panel_1834_lcd_char(s_p1834_lcd_char),
+      .panel_1834_lcd_on  (s_p1834_lcd_on),
+      .panel_1834_out_byte(s_p1834_out_byte),
+      .panel_1834_keys    (s_p1834_keys),
+`endif
 
       .colour   (s_colour),
       .dim      (s_dim),
@@ -1134,6 +1233,17 @@ module nd120_nexys4ddr_top (
       .DBG_PTW_LVL    (s_dbg_ptw_lvl),
       .DBG_PANEL      (s_dbg_panel),
       .PANEL_ACTLV    (s_panel_actlv),
+`ifdef ND120_PANEL_1834
+      .PANEL_KEYS      (s_p1834_keys),
+      .PANEL_LOCK      (1'b0),          // no key switch on this board: ON, not locked
+      .PANEL_TELEFIX   (1'b1),          // so that the LOCAL/REM. and LISTEN keys act
+      .PANEL_LCD_LINE  (s_p1834_lcd_line),
+      .PANEL_LCD_COLUMN(s_p1834_lcd_column),
+      .PANEL_LCD_CHAR  (s_p1834_lcd_char_cpu),
+      .PANEL_LCD_ON    (s_p1834_lcd_on),
+      .PANEL_OUT_BYTE  (s_p1834_out_byte),
+      .PANEL_FAULT     (s_p1834_fault),
+`endif
       .DBG_CACHE      (s_dbg_cache)
 `endif
   );
@@ -1638,11 +1748,17 @@ module nd120_nexys4ddr_top (
   );
 
   assign {cg, cf, ce, cd, cc, cb, ca} = nd_seg;
+`ifdef ND120_PANEL_1834
+  // All decimal points light if the model of the panel chip or of its LCD met
+  // something it does not cover (they then no longer act like the hardware).
+  assign dp = ~s_p1834_fault;
+`else
   assign dp = 1'b1;                 // decimal points off (active low)
+`endif
   assign an = nd_an;
 
   /* verilator lint_off UNUSEDSIGNAL */
-  wire _unused = &{1'b0, sw[15:5], sd_cd, s_debug_ca_9_0,
+  wire _unused = &{1'b0, sw[15:5], btnu, btnl, btnr, btnd, sd_cd, s_debug_ca_9_0,
                    s_debug_fetch, s_debug_clear_n, s_debug_refrq_n,
                    s_debug_intrq_n, s_debug_powfail_n, s_debug_fidbo,
                    s_ireq_15_0_n, s_xmic_dbg, s_cpu_led[6:2], s_sd_status[1],

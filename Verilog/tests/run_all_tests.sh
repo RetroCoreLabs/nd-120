@@ -100,6 +100,9 @@ REGISTRY=(
   # regression test: the first decay constant took 28 minutes, which would have
   # shown every level permanently lit and looked entirely plausible.
   "Terminals/sim :: test-panel :: TB_RESULT: PASS"
+  # term_panel_1834: the picture of the ND operator panel with the LCD. Every
+  # LCD cell, the front print, the bright legends and a held key, pixel by pixel.
+  "Terminals/sim :: test-panel-1834 :: TB_RESULT: PASS"
   # the panel's MIPS counter - window arithmetic, idle clear, saturation
   # (30-AUG-2026, with the MIPS field on the panel)
   "Terminals/sim :: test-mips-counter :: TB_RESULT: PASS"
@@ -508,6 +511,10 @@ REGISTRY=(
   "OPERATOR-PANEL/circuit/sim :: test-p3-chip :: TB_RESULT: PASS"
   # HD44780_2X40: the panel's LCD controller against the HD44780U data sheet
   "OPERATOR-PANEL/circuit/sim :: test-lcd     :: TB_RESULT: PASS"
+  # PANEL_BOARD_1834: the two panel ROMs together. Frames from the CPU-board
+  # chip's ROM (emulator) go into the Verilog board; the LCD picture and the
+  # bytes latched for STOP and START must be the panel ROM's own. Verilator.
+  "OPERATOR-PANEL/circuit/sim :: test-board   :: TB_RESULT: PASS"
   # MM58274 clock chip (34A) against its data sheet
   "CPU-BOARD-3202/circuit/sim :: test-mm58274         :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-mmucache  :: TB_RESULT: PASS"

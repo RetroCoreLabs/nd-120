@@ -58,6 +58,16 @@ PANEL_U3 ?= 0
 ifeq ($(PANEL_U3),1)
   SIM_DEFINES += -DND120_PANEL_U3
 endif
+# PANEL_1834=1: the ND operator panel with the LCD (PANEL_BOARD_1834, the panel
+# chip's own ROM) on the A plug: it takes the panel processor's frames (so
+# build with PANEL_U3=1 too) and drives STOP~, SWMCL~, LOAD~, CONSOLE~, LOCK~.
+# The harness presses its keys (ND120_PANEL_KEYS) and prints its LCD, its
+# output byte and the RUN lamp. Off by default.
+PANEL_1834 ?= 0
+ifeq ($(PANEL_1834),1)
+  SIM_DEFINES += -DND120_PANEL_1834
+  override EXTRA_CFLAGS += -DND120_PANEL_1834
+endif
 PANEL_U3_FIX ?= 0
 ifeq ($(PANEL_U3_FIX),1)
   SIM_DEFINES += -DND120_PANEL_U3_FIX
@@ -180,7 +190,7 @@ ifeq ($(SD_STORAGE),1)
 endif
 
 # -I.. = the Verilog root, where ND120_CORE.v (instantiated by ND120_TOP.v) lives
-VERILATOR_DIRS = -I.. $(TOP_3202D_COMPONENTS) $(CGA_COMPONENTS) $(DGA_COMPONENTS) $(BUSDEV_COMPONENTS) $(SDFAT_COMPONENTS) -I../PAL
+VERILATOR_DIRS = -I.. -I../OPERATOR-PANEL/circuit $(TOP_3202D_COMPONENTS) $(CGA_COMPONENTS) $(DGA_COMPONENTS) $(BUSDEV_COMPONENTS) $(SDFAT_COMPONENTS) -I../PAL
 # Specify C++ source files here
 CPP_SOURCES = Run120.cpp ../simDevices/NDDevices.cpp ../simDevices/NDBus.cpp ../simDevices/NDConsoleScript.cpp
 

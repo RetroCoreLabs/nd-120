@@ -16,9 +16,14 @@
 **    as 0xFF. Only port A reads its pins. This is the emulator          **
 **    p3_sim.py, which the ROM analysis and its 33 checks were made      **
 **    with; the chip's RAM and port latches are undefined after power-on.**
-**    The data direction registers are stored and do nothing: the        **
-**    program makes port A inputs and ports B and C outputs once and     **
-**    never changes it.                                                  **
+**  - The data direction registers of ports B and C: a pin is an output **
+**    only where its direction bit is 1, and RESET clears the direction  **
+**    bits, so every pin is an input until the program has set it        **
+**    (MC68(7)05P data sheet, section 8.1). pb_dir and pc_dir say which  **
+**    pins the chip drives. The output registers are not set by RESET on **
+**    the chip; here they start as 0xFF (above). Port A's direction      **
+**    register is stored and does nothing: the program keeps port A as   **
+**    inputs.                                                            **
 **  - The timer: the data register counts down by one for each rising    **
 **    edge of TIMER_PIN, whatever the control register says. The program **
 **    sets external clock with prescaler 1 (TCR = 0x78) and only tests   **
@@ -38,8 +43,10 @@ module PANEL_68705_P3 (
     input  wire       int_pin,    //! INT pin, 1 = high
     input  wire       timer_pin,  //! TIMER pin
 
-    output wire [7:0] pb_out,     //! port B pins: LCD data bus and the byte for the output latch
-    output wire [3:0] pc_out,     //! port C pins: PC3 LCD E, PC2 LCD RS, PC1 frame bit clock, PC0 output latch clock
+    output wire [7:0] pb_out,     //! port B output register: LCD data bus and the byte for the output latch
+    output wire [3:0] pc_out,     //! port C output register: PC3 LCD E, PC2 LCD RS, PC1 frame bit clock, PC0 output latch clock
+    output reg  [7:0] pb_dir,     //! port B: 1 = the chip drives this pin with pb_out, 0 = the pin is an input (all 0 after RESET)
+    output reg  [3:0] pc_dir,     //! port C: the same for pc_out
 
     output wire        sync,      //! 1 in the cycle that fetches an opcode (tests)
     output wire [10:0] dbg_pc,    //! (tests)
@@ -1872,6 +1879,17 @@ module PANEL_68705_P3 (
 
   assign pb_out = s_io[1];
   assign pc_out = s_io[2][3:0];
+
+  // Data direction of ports B (0x05) and C (0x06): cleared by RESET, set by the program.
+  always @(posedge clk or negedge reset_n) begin
+    if (!reset_n) begin
+      pb_dir <= 8'h00;
+      pc_dir <= 4'h0;
+    end else if (cyc_en && s_we && s_is_io) begin
+      if (s_addr[3:0] == 4'd5) pb_dir <= s_wdata;
+      if (s_addr[3:0] == 4'd6) pc_dir <= s_wdata[3:0];
+    end
+  end
 
   /* verilator lint_off PINCONNECTEMPTY */
   MC6805_CORE #(
