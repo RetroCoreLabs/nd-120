@@ -317,8 +317,7 @@ silicon run and was parked at 0. That was true for one day. Three
 silicon-only bugs were then found and fixed - the nested-ternary pad
 idiom that yosys collapsed to an always-on OBUF, a mount reader parked
 mid-CMD17, and an RCA snooped off the CMD line instead of taken from
-the reader's CMD3 export. The speed plan these rungs came from,
-`Verilog/docs/sd-speed-plan.md`, was deleted - git history.)
+the reader's CMD3 export.)
 
 ## Simulation (run BEFORE hardware, in this order)
 

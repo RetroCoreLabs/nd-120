@@ -5,8 +5,8 @@ floppy/Winchester/tape served as image files from the Linux (HPS/ARM) side, the
 console on the machine's own screen and keyboard (a TDV2200 terminal, also on
 the HPS serial line), and microcode loaded from files instead of baked-in hex.
 
-**The port is done.** SINTRAN III boots on real hardware (DE10-Nano), verified
-02-SEP-2026: it comes up at the `#` MOPC monitor, and with a Winchester image
+**The port is done.** SINTRAN III boots on real hardware (DE10-Nano):
+it comes up at the `#` MOPC monitor, and with a Winchester image
 mounted in the OSD, `&` boots SINTRAN. The self-test passes (green `G` lamp),
 and the TDV2200 box-drawing font and keyboard work. Shipping build: 20 MHz CPU
 clock, 4 MB main memory in the SDRAM module, WCS in block RAM, cache off. The

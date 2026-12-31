@@ -4,8 +4,7 @@
 
 ## Status
 
-**ACTIVE - the owner has the board, and the build has been run** (the build files
-had sat unrun since 13-JUL). Configuration: block-RAM main memory, CPU at
+**ACTIVE - the build has been run.** Configuration: block-RAM main memory, CPU at
 27 MHz, console on the on-board USB chip; see "First build" below.
 
 **It fits the part easily and does NOT meet timing: WNS -89.814 ns at 27 MHz.**
@@ -21,8 +20,8 @@ Board docs live with the board, not in `Verilog/docs/`.
 
 ## Build history
 
-The build files sat unbuilt from 13-JUL to 04-SEP-2026. Two things were wrong
-with them, both found on the first run and both now fixed in `build.tcl`:
+Two things were wrong
+with the build files, both found on the first run and both now fixed in `build.tcl`:
 
 1. **Missing include paths.** Synthesis stopped with 17 errors before touching
    any logic: `cannot open include file 'nd_storage_status.vh'` and
@@ -204,7 +203,7 @@ The XC7A35T has **50 block-RAM tiles (~1,800 Kbit)**. Main memory is stored
 16 bits wide with parity regenerated on read (`MEM_RAM_49_BLOCKRAM.v:110`),
 so roughly **32 Kbit usable per tile**.
 
-Measured from the Cmod's own `util.rpt` after the 04-SEP build - and note
+Measured from the Cmod's own `util.rpt` after the first build - and note
 `SKIP_WCS_LOAD` is already on, so the microcode PROM's ROM arrays are
 already out of the netlist (`CPU_CS_PROM_19.v:43`) and cost nothing:
 
@@ -272,7 +271,7 @@ Tang/QMTECH SDRAM.
 ## Pin source of truth
 
 [`Cmod-A7-Master.xdc`](Cmod-A7-Master.xdc) - Digilent's official master XDC
-(rev. B board), fetched 2026-07-08 from
+(rev. B board), fetched from
 <https://github.com/Digilent/digilent-xdc>. Every subsystem is in it:
 clock `L17`, LEDs `A17`/`C16`, RGB LED `C17`(r)/`B16`(g)/`B17`(b), buttons
 `A18`/`B18`, Pmod JA (8 signals), UART `J17`/`J18` (matches the reference
@@ -364,11 +363,10 @@ Online (from the resource center, <https://digilent.com/reference/programmable-l
   [XADC](https://digilent.com/reference/programmable-logic/cmod-a7/demos/xadc),
   and a [community project exercising XADC/GPIO/buttons/LEDs/**SRAM**](https://forum.digilent.com/topic/2866-cmod-a7-35t-demo-project/)
   - the SRAM part is a useful reference for the `MEM_RAM_49_SRAM` bridge.
-- Purchase (2026-07-08): Farnell Norway, **1039 NOK** -
+- Purchase: Farnell Norway, **1039 NOK** -
   <https://no.farnell.com/digilent/410-328-35t/development-board-artix-7-fpga/dp/2614574>
 
 ## See also
 
 - [`../README.md`](../README.md) - all FPGA targets
 - [`../basys3/README.md`](../basys3/README.md) - same FPGA part, same Vivado flow
-- `Verilog/TODO.md` - "Future boards / peripherals" section (open Cmod work)

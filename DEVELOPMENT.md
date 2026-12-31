@@ -7,7 +7,6 @@ follows, and what to read before changing anything.
 - Hardware components and specifications: [HARDWARE.md](HARDWARE.md)
 - Building, simulating and testing: [BUILDING.md](BUILDING.md)
 - Microword field layout and CPU signal names: [Verilog/nd120-plan.md](Verilog/nd120-plan.md)
-- Current issues and task list: [Verilog/TODO.md](Verilog/TODO.md)
 
 ## Where the code lives
 
@@ -33,8 +32,7 @@ schematics are now both maintained by hand, which means:
 
 - A fix has to be made in **both** places, or the two drift apart.
 - A schematic sheet that is still wrong is a regeneration hazard: anyone who
-  regenerates from it re-introduces the bug. Every such sheet is listed in
-  `Verilog/TODO.md`.
+  regenerates from it re-introduces the bug.
 - The original 1988 design documents in `DesignDocuments/` outrank both. Where
   the Verilog and the paper disagree, the paper wins until proven otherwise.
 
@@ -145,7 +143,7 @@ Rules that keep the suite honest:
 
 The acceptance gate for the CPU self-test is the count of execution-phase STERR
 visits, which must be zero. Instruction-level correctness is measured by the
-INSTRUCTION-B campaign in `Verilog/tests/instruction-verify/`.
+INSTRUCTION-B gates in `Verilog/tests/instruction-verify/`.
 
 ## Working on this project
 

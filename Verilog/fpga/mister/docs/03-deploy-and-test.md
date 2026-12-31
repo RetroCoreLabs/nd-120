@@ -2,7 +2,7 @@
 
 A fast edit-compile-run loop. Three deploy paths, fastest first. (For the
 user-facing copy-and-boot steps see [`../../QUICKSTART-mister.md`](../../QUICKSTART-mister.md).)
-All links verified 2026-07-08.
+
 
 ## 1. The everyday loop: scp + hot-load (no SD card swapping, no cable)
 
@@ -37,7 +37,7 @@ the menu, `mbc load_rom ...`).
 ### Mounting images at core load: use an MGL
 
 For this core the framework automount (`boot<n>.vhd` in
-`/media/fat/games/ND120/`) does NOT attach anything - measured 02-SEP-2026
+`/media/fat/games/ND120/`) does NOT attach anything - measured
 with the `ND120_STORAGE_PROBE` console probe (`MNT=00000`). Use an MGL:
 `load_core /media/fat/ND120-storage-test.mgl` mounts floppy 0, floppy 1,
 WD0 and the tape (probe shows MNT 10000 -> 11000 -> 11100 -> 11101, bit

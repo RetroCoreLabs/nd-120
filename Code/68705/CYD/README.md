@@ -12,7 +12,7 @@ compared with their ROMs, are compiled into the firmware.
 | MC68705U3 on the CPU board (panel processor) | [`../U3/u3_code/u3.c`](../U3/u3_code/u3.c), with the year-2000 and December faults switched off ([`U3-COMPLETE.MD`](../U3/U3-COMPLETE.MD) section 18.5) | `../U3/u3_code/test_u3_c.py`, `test_u3_fixed.py` |
 | MC68705P3 on the panel (LCD and keys) | [`../P3/p3_code/p3.c`](../P3/p3_code/p3.c) | `../P3/p3_code/test_p3_c.py` |
 
-**State, 2026-12-21.** The panel itself (`src/panel_core.c`, `src/panel_ui.c`) is built for the PC and
+**State.** The panel itself (`src/panel_core.c`, `src/panel_ui.c`) is built for the PC and
 passes its checks (`make test`, 27 checks). The board file `src/main.cpp` and `platformio.ini` have NOT
 been compiled or run on a CYD: no ESP32 tool chain was installed when they were written. The link has no
 sender yet on ODIN or the Nexys; `tools/link_demo.py` plays that part from a PC and is not run against a

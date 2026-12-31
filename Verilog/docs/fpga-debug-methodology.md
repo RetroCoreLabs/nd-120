@@ -1,7 +1,6 @@
 # ND-120 FPGA Debug Methodology — Step-by-Step
 
 **Full path:** `Verilog/docs/fpga-debug-methodology.md`
-**Last updated:** 2026-09-28 (written 2026-07-03, when no board booted yet)
 
 A followable procedure for finding and fixing any divergence between a
 board and the Verilator reference. SINTRAN now boots on the Tang, Nexys and
@@ -195,8 +194,8 @@ does not model. Check these in order:
 
 ### 3.2 Timing closure on the Xilinx boards
 
-> **Numbers below the 2026-07 line were superseded on 21-AUG-2026.** Measured
-> then, Vivado 2026.1: Basys3 **WNS -29.778 ns** at 16.667 MHz, TNS -44293.688,
+> **The older numbers below are superseded.** Measured
+> later, Vivado 2026.1: Basys3 **WNS -29.778 ns** at 16.667 MHz, TNS -44293.688,
 > 1714 failing endpoints of 44510 — with **hold CLEAN** (WHS +0.035 ns) and the
 > **Inter Clock Table EMPTY**. The asynchronous clock grouping works, so every
 > remaining violation is inside the CPU clock domain and is genuine logic depth

@@ -3,7 +3,7 @@
 The discipline is the one this repo already practices for Basys3: Verilator is the
 reference, the board is the suspect, and you instrument until they disagree at a
 specific signal. What changes is the toolbox: SignalTap instead of Vivado ILA, JTAG
-instead of the Digilent cable. All links verified 2026-07-08.
+instead of the Digilent cable.
 
 ## 0. The ladder — cheapest signal first
 

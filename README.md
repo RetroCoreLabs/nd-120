@@ -345,7 +345,6 @@ checkouts.
 | [DEVELOPMENT.md](DEVELOPMENT.md) | Architecture, coding rules and how to contribute |
 | [HARDWARE.md](HARDWARE.md) | Hardware details, part by part |
 | [HISTORY.md](HISTORY.md) | Project history, milestone by milestone |
-| [Verilog/TODO.md](Verilog/TODO.md) | Open work |
 
 ### Technical Reference
 
@@ -387,8 +386,6 @@ Latest release: **[`bitstreams-2026-09`](https://github.com/RetroCoreLabs/nd-120
 
 1. Cache and a fast clock together on the Nexys (~9.5 MIPS if the 28 ns path can be cut)
 2. The Cmod A7 SRAM bridge, so a small Xilinx board can run the OS
-
-The live task list is [Verilog/TODO.md](Verilog/TODO.md).
 
 ---
 

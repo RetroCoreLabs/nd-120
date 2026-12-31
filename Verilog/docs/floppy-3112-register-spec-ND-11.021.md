@@ -121,8 +121,8 @@ values in both emulators are un-sourced TODO guesses.
 
 ## Applied
 
-All of it is applied (July 2026): `ND_FLOPPY_DMA.v` returns the hardware
+All of it is applied: `ND_FLOPPY_DMA.v` returns the hardware
 status word (`s_hwstat`) on IOX +2 and +4 and writes Status Word 1 (`s_sw1`,
 error code in bits 9-14) at CB+6, with the octal error codes above; nd100x has
-the same fix (nd100x commit efed8ae, "floppy DMA status words"). The +0 idle
+the same fix. The +0 idle
 value is still undocumented in the manual - left as it is, not invented.

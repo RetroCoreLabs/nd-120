@@ -1,6 +1,6 @@
 # ILA probe semantics on the ND-120 (Nexys 4 DDR)
 
-Last verified: 24-AUG-2026, during the LIST-FILE-NAMES campaign. Every rule
+Every rule
 below was learned by producing a WRONG root cause first. Read this before
 interpreting any capture.
 

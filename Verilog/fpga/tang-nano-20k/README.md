@@ -13,14 +13,12 @@
 > start 13.2 s). `fast20` is a Gowin EDA build only - the OSS `Makefile`
 > offers `slow`, `crawl` and `full`.
 > The old page-fault / silicon-hang / level-14 livelock / bank-decode
-> campaigns are all RESOLVED - that is why it boots. Details below.
+> faults are all RESOLVED - that is why it boots. Details below.
 
 Gowin build/flow for the Sipeed **Tang Nano 20K**. This is the **primary FPGA
 target** going forward - chosen for faster synthesis than Vivado, a Linux-native
 open-source toolchain option, and 8 MB of SDRAM that lets the FPGA run the full
-memory config like the simulator. (The pre-port analysis and staged plan,
-`Verilog/docs/tang-nano-20k-port.md`, is finished and was deleted;
-git history keeps it.)
+memory config like the simulator.
 
 ## Bring-up: getting the board talking (do this first)
 
@@ -105,7 +103,7 @@ official examples: [sipeed/TangNano-20K-example](https://github.com/sipeed/TangN
 | Big RAM | **8 MB SDRAM** (64 Mbit, 32-bit SDR, embedded in the GW2AR package; no package pins - see sdram-test/) |
 | Config flash | 64 Mbit |
 | Clock | 27 MHz crystal + MS5351 clock chip (3 extra clocks, BL616-controlled), 2 PLLs (use a Gowin `rPLL` for the CPU clock) |
-| Programmer | BL616 onboard USB (JTAG + USB-UART + USB-SPI + MS5351 control); openFPGALoader-compatible; enumerates as one USB serial port (COM5 on Ronny's machine) |
+| Programmer | BL616 onboard USB (JTAG + USB-UART + USB-SPI + MS5351 control); openFPGALoader-compatible; enumerates as one USB serial port (for example COM5) |
 | Peripherals | HDMI, 40-pin RGB LCD connector, TF-card slot, MAX98357A audio amp |
 | UI | 6 LEDs (active low, pins 15-20), 1 WS2812 RGB LED, 2 buttons (S1 = pin 88, S2 = pin 87) |
 
@@ -222,8 +220,8 @@ the oss-cad-suite CI downloads): yosys maps it to 22254-22626 LUT4 against
 the placer until they are stopped (CI run 33664876050: 2 h), newer ones stop
 at once with `no BELs remaining`. No timeout fixes that. Gowin EDA fits the
 same design (it maps it differently), so bitstreams come from Gowin.
-Synthesis-setting work that brings it to 19790 LUT4 but still does not place
-is recorded in `Verilog/TODO.md` (the OSS-fit item). No bitstream is built in
+Synthesis-setting work brings it to 19790 LUT4 but it still does not place.
+No bitstream is built in
 CI.
 
 ## Full ND-120 build
@@ -235,7 +233,7 @@ The complete ND-120 CPU has a Tang top-level and Gowin project here:
 | `src/ND120_TANG20K_TOP.v` | Board top: instantiates `ND3202D`, ties off the external bus, S1 = Master Clear, OPCOM UART 115200 on the BL616 (pins 69/70), 6 LEDs: block-read/write activity, tape byte served, SD status pair, heartbeat (see the LED table below) |
 | `src/tang20k_defines.v` | **Must stay FIRST in the project** - defines `GOWIN`, `TARGET_TANG20K`, `FPGA_FF_MODE`, `SKIP_WCS_LOAD`, `MAIN_RAM_SDRAM`, `BOARD_CLK_FREQ` (per clock variant), `UART_BAUD_RATE=115200` |
 | `src/gowin_rpll_27_54.v` | One rPLL: 54 MHz (SDRAM ctrl) + 54 MHz shifted (SDRAM chip) + 27 MHz (CPU/bus/OSC) |
-| `src/nd120_tang20k.cst` / `.sdc` | Pins (verified 20K pinout); the 27 MHz input clock plus three reasoned `set_false_path` exceptions (see [Clock variants](#clock-variants-and-measured-boot-timings), 31-AUG and 01-SEP notes) |
+| `src/nd120_tang20k.cst` / `.sdc` | Pins (verified 20K pinout); the 27 MHz input clock plus three reasoned `set_false_path` exceptions (see [Clock variants](#clock-variants-and-measured-boot-timings)) |
 | `nd120_tang20k.gprj` | Gowin GUI project - 247 files, generated from the Verilator dependency list (single source of truth for the tcl too) |
 | `gowin_build.tcl` / `gowin_build.ps1` | Scripted build on the Windows host: `.\gowin_build.ps1` copies the 32 WCS preload hex files (`Code/Microcode/wcs/`), runs `gw_sh` from the Gowin EDA install (`ND120_GOWIN` in `local.mk` at the repository root - see [Local settings](#local-settings)) -> `<build>\nd120_tang20k_build\impl\pnr\nd120_tang20k_build.fs`, `<build>` = `$ND120_BUILD_DIR\tang-nano-20k` |
 | `lint/rpll_stub.v` | Lint-only rPLL stub (Verilator elaboration check; not in the Gowin build) |
@@ -267,7 +265,7 @@ slow/mid/full share one 864 MHz VCO, `fast20` uses 648 MHz.
 | `fast20` | **20.25 MHz** | 40.5 MHz | **0** | **22.932 MHz** (was 20.556) |
 | `full` | 27 MHz | 54 MHz | **1667** | 19.55 MHz |
 
-The `slow`/`mid`/`full` Fmax figures above predate the 31-AUG `.sdc` work
+The `slow`/`mid`/`full` Fmax figures above predate the `.sdc` false-path work
 and are therefore PESSIMISTIC by an unmeasured amount - they were taken
 while the storage crossings were still being analysed as synchronous. Only
 the `fast20` row has been re-measured.
@@ -343,8 +341,8 @@ off on a number you cannot trust is the thing this whole exercise was
 correcting. The usable rungs are 6.75, 13.5, 20.25 and 27 MHz.
 
 27 MHz remains 0.839 ns short on 13 endpoints, all WCS -> WCS by the
-microcode-JUMP and TVEC routes. Those are real; see commit 9dc8507 for why
-they must not be constrained away.
+microcode-JUMP and TVEC routes. Those are real and
+must not be constrained away.
 
 Console: **115200 baud 7E1 on every variant**
 (`UART_BAUD_RATE` is unconditional in `src/tang20k_defines.v:554`). The
@@ -415,7 +413,7 @@ was right only for `slow`; fixed, it is now derived from
 Reading it: `led[4]`+`led[3]` both lit = the whole SD-FAT chain works. After
 `400$`, `led[2]` dark = the CPU never got tape bytes. `led[0]`/`led[1]` are
 the disc activity lights: one flash per block, a steady glow during a
-transfer burst. (Before 07-AUG, `led[0]`/`led[1]` were the bring-up
+transfer burst. (In older builds `led[0]`/`led[1]` were the bring-up
 indicators tape-request-seen / SD-clock-seen; those are retired.)
 
 ## Storage build: SD-FAT + floppy + SMD (measured)
@@ -502,7 +500,7 @@ All build switches: `../../docs/build-defines.md`.
 | File | Purpose |
 |------|---------|
 | [`sdram-test/`](sdram-test/README.md) | **Standalone SDRAM bring-up test** - nand2mario controller + ND-120 UART (9600 8N1) reporting every read/write. Gowin EDA project + OSS Makefile + iverilog testbench. **PASSES on hardware** (OSS-flow bitstream, **full 8 MB** write+verify OK). |
-| [`sdram18-test/`](sdram18-test/) | **Standalone sdram18.v hardware test** - drives the ND-120 18-bit-word controller with the full build's exact 13.5 MHz slow-bring-up clocking (same PLL module). 4-word demo + full 2M-word write/verify over UART. **PASSES on hardware** (OSS flow) - exonerates the controller; the deposit bug was full-build cross-domain timing (fixed; the handoff is in git history). |
+| [`sdram18-test/`](sdram18-test/) | **Standalone sdram18.v hardware test** - drives the ND-120 18-bit-word controller with the full build's exact 13.5 MHz slow-bring-up clocking (same PLL module). 4-word demo + full 2M-word write/verify over UART. **PASSES on hardware** (OSS flow) - exonerates the controller; the deposit bug was full-build cross-domain timing (fixed). |
 | [`sdram-bridge/`](sdram-bridge/README.md) | **ND-120 sheet-49 SDRAM backend** - `MEM_RAM_49_SDRAM.v` maps the measured ND-120 DRAM protocol onto the SDRAM (2x-clock bridge, self-scheduled refresh, 2 banks = 4 MB). In the booting build (4 MB main memory). Design doc: [`../../docs/nd120-dram-memory.md`](../../docs/nd120-dram-memory.md). |
 
 ## Memory architecture (the key design point)
@@ -517,7 +515,7 @@ the WCS (~512 Kbit), unlike the Basys3. So:
 | Main memory | **8 MB SDRAM** via the [nand2mario Tang-Nano-20K controller](https://github.com/nand2mario/sdram-tang-nano-20k), through [`sdram-bridge/`](sdram-bridge/README.md) |
 
 **BSRAM is the binding resource on this board** - 96% in the storage build
-above. The one reclaim still open (repack the UUA half of the WCS, 8 blocks) is
+above. The one reclaim left (repack the UUA half of the WCS, 8 blocks) is
 analysed in [`BSRAM-BUDGET.md`](BSRAM-BUDGET.md), not implemented.
 
 ## Resource budget (what uses the GW2AR-18, measured, OSS flow)

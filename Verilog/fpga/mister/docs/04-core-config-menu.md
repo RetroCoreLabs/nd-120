@@ -8,7 +8,7 @@ source (`user_io.cpp` reads the string from the FPGA via `user_io_read_confstr()
 and `parse_config()` builds the whole menu from it —
 https://github.com/MiSTer-devel/Main_MiSTer).
 
-All links verified 2026-07-08.
+
 
 ## 1. How it plugs together
 

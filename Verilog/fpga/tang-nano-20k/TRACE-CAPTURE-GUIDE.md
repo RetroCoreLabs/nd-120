@@ -131,9 +131,7 @@ Reading the trace:
   `WRITE` rises at next CLK -> `ECREQ` -> `CGNT_n` low (grant) -> `RAS`
   rises (row on AA) -> `CAS` rises (column on AA, write data on DD) ->
   window ends. See `../../docs/nd120-dram-memory.md` for the protocol
-  ground truth (the v1/v2 annotated traces of the 8-JUL write bug were in
-  `Verilog/docs/HANDOFF-basys3-memory-write.md`, deleted - git
-  history keeps them).
+  ground truth.
 - Compare against the Verilator/iverilog sim of the same access when in
   doubt - the sim is the working reference.
 
@@ -168,7 +166,7 @@ Reading the trace:
 
 ## 8. Case study (why this works)
 
-The 8-JUL-2026 memory-write investigation, three capture generations in
+A memory-write investigation, three capture generations in
 one evening, each build ~10 min end-to-end:
 
 - **v1 (WRITE-generation chain):** disproved the standing theory - the
@@ -185,9 +183,8 @@ inference. That is the method: probe, decode, move one layer, repeat.
 
 ## 9. The nd100x oracle traces (the reference side)
 
-Moved here from the finished page-fault campaign plans (git
-history keeps them). Recorded 23-AUG-2026; the files live outside the repo
-under `$ND120_ORACLE_DIR` and were not re-checked since.
+The files live outside the repo
+under `$ND120_ORACLE_DIR` and were not re-checked since they were recorded.
 
 - **Oracle side = trace files, not debugger stepping.** `oracle_full.trc` =
   25,000,001 lines with full register columns, past the banner threshold

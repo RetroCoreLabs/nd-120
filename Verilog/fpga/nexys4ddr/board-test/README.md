@@ -1,7 +1,6 @@
 # Nexys 4 DDR board check
 
 **Full path:** `Verilog/fpga/nexys4ddr/board-test/`
-**Date:** 20-AUG-2026.
 
 A small design that proves the board resources the ND-120 build depends on,
 so that a later failure can be blamed on the CPU instead of the hardware.

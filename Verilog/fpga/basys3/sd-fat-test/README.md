@@ -1,7 +1,7 @@
 # Basys3 SD-FAT test - SD-card Pmod on JB (top-right connector)
 
 **Full path:** `Verilog/fpga/basys3/sd-fat-test/`
-**Date:** 13-JUL-2026. Basys3 port of the hardware-proven Tang Nano 20K
+Basys3 port of the hardware-proven Tang Nano 20K
 SD-FAT test (`Verilog/fpga/tang-nano-20k/sd-fat-test/`).
 The test design and all SD/FAT RTL are reused unchanged from
 `Verilog/SD-FAT/circuit/` and the Tang `sd-fat-test/src/`; only this thin

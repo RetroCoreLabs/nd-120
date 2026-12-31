@@ -4,7 +4,7 @@
 
 Vivado build/flash flow for the Digilent **Basys3** board. This was the first
 FPGA target. OPCOM booted on hardware (tag
-fpga-opcom-working-basys3, commit f5821fe); the 21-AUG build failed timing
+fpga-opcom-working-basys3); a later build failed timing
 (WNS -29.8 ns at 16.667 MHz) and no build since has been tried on the board -
 see [Status](#status).
 
@@ -12,7 +12,7 @@ see [Status](#status).
 
 24K words at most, measured on the Cmod (same die); the Basys3's own free tile
 count is UNMEASURED. Full table and reasoning:
-[../cmod-a7-35t/README.md](../cmod-a7-35t/README.md#main-memory-ceiling---measured-07-sep-2026).
+[../cmod-a7-35t/README.md](../cmod-a7-35t/README.md#main-memory-ceiling---measured).
 Neither board can ever run SINTRAN.
 
 ## Board / device

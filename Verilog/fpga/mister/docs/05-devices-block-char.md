@@ -2,15 +2,13 @@
 
 Reference for how the shipped core serves storage and console: floppy/Winchester/
 tape as image files on the Linux side, the console on the machine's own screen and
-keyboard, microcode uploaded from the HPS at core load. All links verified
-2026-07-08.
+keyboard, microcode uploaded from the HPS at core load.
 
 What actually shipped: five OSD mount slots (floppy 0/1, Winchester 0/1, paper
 tape) served over the block interface by `rtl/nd_storage_hps.v`; a clean-room
 TDV2200 terminal on the MiSTer's own screen + keyboard (shared with the MEGA65
 port); and 4 MB main memory in the DE10-Nano SDRAM add-on module. Sections 2 and
-5 keep, in short, the reference material that informed those choices (trimmed
-28-SEP-2026; the full case study is in git history).
+5 keep, in short, the reference material that informed those choices.
 
 ## 1. Block devices — the hps_io protocol
 
@@ -123,7 +121,7 @@ warn it needs careful reset handling.
 
 ---
 
-## Addendum, 27-AUG-2026 - the built-in terminal, and why we cannot vendor PDP2011's
+## Addendum - the built-in terminal, and why we cannot vendor PDP2011's
 
 PDP2011's VT100/VT105 terminal files carry a **non-commercial-use-only**
 header (Sytse van Slooten, 2008-2021), which is NOT the repo's GPL-2.0
@@ -132,5 +130,5 @@ header (Sytse van Slooten, 2008-2021), which is NOT the repo's GPL-2.0
 Decision (carried out): the terminal was re-implemented clean-room, using
 PDP2011 only as a feature checklist, and shared with the MEGA65 port. The
 shipped console is a TDV2200 terminal on the MiSTer's own screen + keyboard
-(box-drawing font and keyboard confirmed on hardware 02-SEP-2026), not a VT100.
+(box-drawing font and keyboard confirmed on hardware), not a VT100.
 Terminal core: [`../../../Terminals/`](../../../Terminals/).

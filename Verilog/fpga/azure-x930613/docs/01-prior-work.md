@@ -58,7 +58,7 @@ found no further write-ups.
 
 ## The two stand-in parts compared
 
-Source: an answer from ChatGPT that Ronny passed on. **Not checked
+Source: second hand, no document behind it. **Not checked
 against an Altera datasheet** - treat every number as a claim until it is.
 Its prices come from FPGAKey's single-piece catalogue; no in-stock price
 was found at Mouser or Digi-Key for either part (Digi-Key lists the

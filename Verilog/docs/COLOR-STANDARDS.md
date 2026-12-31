@@ -1,7 +1,6 @@
 # Colour standard for ND-120 documentation and generated diagrams
 
 **Full path:** `Verilog/docs/COLOR-STANDARDS.md`
-**Date:** 20-AUG-2026
 
 One palette for everything this project draws: Mermaid diagrams, generated
 waveforms (`tests/vcd2png.py`), module symbols (`tests/module_doc.py`) and any

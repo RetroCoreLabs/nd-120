@@ -25,7 +25,7 @@ The CPU period in ns equals the divider (`clk_table` in `build.tcl`).
 |-------|-----------|----------------|---------|
 | 16 | 60 ns (16.667 MHz) | +26.455 | PASS - the 25-AUG build, SINTRAN boots; the high-margin fallback |
 | 25 | 40 ns | +9.293 | PASS |
-| 33 | 30 ns | +1.282 | PASS - with the cache ON this is the deployed clock (see the 30/31-AUG sections below) |
+| 33 | 30 ns | +1.282 | PASS - with the cache ON this is the deployed clock (see the two cache sections below) |
 | 35 | 28 ns | +1.308 | PASS |
 | 38 | 26 ns | +0.316 | PASS |
 | 40 | 25 ns | +0.319 | PASS |
@@ -100,7 +100,7 @@ design-wide WNS and are unaffected by the CPU divider.
 
 ## What STA does NOT prove (read before shipping a fast clock)
 
-1. **Functional validation.** Both Ronny-verified on
+1. **Functional validation.** Both verified on
    the board, one boot each:
    - **SINTRAN III boots at 50 MHz** (the 9600-baud `physopt` build,
      WNS +0.007).
@@ -149,7 +149,7 @@ for the phys_opt flow. **Every passing run overwrites
 `nd120_nexys4ddr.bit`** - rebuild at the intended clock before programming
 the board.
 
-## 30-AUG-2026: 45.45 MHz with the REAL cache - parked, and why
+## 45.45 MHz with the REAL cache - parked, and why
 
 Every earlier 45.45 boot ran the broken cache (dead logic after synthesis).
 With the cache real (builds 9+), 45.45 fails and the record is:
@@ -171,11 +171,10 @@ With the cache real (builds 9+), 45.45 fails and the record is:
 
 Routes to 45 with cache, rising cost: placement/strategy runs to recover
 route delay; a masking-proof analysis for the WRF launch family;
-pipelining the TVGEN/ACAL cone (RTL surgery). Parked (Ronny) in
-favour of test-3 and MIPS work; the deployed cache clock is 33.333 MHz
+pipelining the TVGEN/ACAL cone (RTL surgery). Parked; the deployed cache clock is 33.333 MHz
 (build 11: WNS +0.037, physopt required).
 
-## 31-AUG-2026: why 45 MHz with cache is not a build-flow problem
+## Why 45 MHz with cache is not a build-flow problem
 
 Measured, so nobody re-runs it: the cone is ~28 ns whichever endpoint the tool
 picks (27.986 / 28.039 / 28.047 ns across builds 10, 12 and 18, on three

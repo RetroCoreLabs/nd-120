@@ -49,8 +49,7 @@ testbench exists that neither the registry reaches nor `ORPHAN_BASELINE` in
 now a build failure, not a silent loss.
 
 The baseline may only **shrink**. Every entry carries a specific reason, and
-that reason in `tb_catalog.py` is the one live list - read it there (there were
-17 entries on 28-SEP-2026). They fall into these groups:
+that reason in `tb_catalog.py` is the one live list - read it there. They fall into these groups:
 
 - **Detectors and reproducers for open faults** - deliberately red against
   today's RTL (for example the CGA_TRAP TVGEN trap-vector timing benches and

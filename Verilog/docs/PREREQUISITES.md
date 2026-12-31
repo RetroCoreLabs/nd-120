@@ -1,7 +1,7 @@
 # Prerequisites: every tool this repo needs, how to install it, how it is used
 
 **Full path:** `Verilog/docs/PREREQUISITES.md`
-**Last verified:** 20-AUG-2026 — every version below was read off this machine
+**Verified:** every version below was read off a working machine
 with the command shown next to it, not copied from documentation.
 **Corrected:** the open-source Tang flow, the MiSTer and the
 MEGA65 entries (§3.1-§3.3).

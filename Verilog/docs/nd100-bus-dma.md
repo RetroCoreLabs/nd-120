@@ -709,7 +709,7 @@ measurements before relying on details.
    values exist in this manual for BD vs BDAP/BDRY. New number found:
    the BCU delays the OUTGRANT search approx. 100 ns after the BMEM
    leading edge (Figure V.5.1), which is the settling window for the
-   request freeze. ASK RONNY if numeric bus setup/hold values exist
+   request freeze. Check whether numeric bus setup/hold values exist
    in another document (e.g. ND-06.026 or the schematics in
    Appendix G) before depending on them.
 5. Semaphore / bus lock: no SEMRQ or read-modify-write locked cycle
@@ -752,7 +752,7 @@ Read directly from the original scanned PDF
 mattered. PDF page numbers below are the scan's page numbers; manual
 page numbers (II-4-4 etc.) are the printed ones. Everything in this
 section is what the figures actually draw - where a figure is
-ambiguous it is flagged "ASK RONNY", not guessed.
+ambiguous it is flagged as ambiguous, not guessed.
 
 ### 10.1 Drawing conventions (Appendix F.3, manual page F-8, PDF 220)
 
@@ -900,7 +900,7 @@ BDRY      ----------------------v________________^----------
     BIOXE(trail) -> interface releases BINPUT/BDRY/data, CPU releases
     BINACK. (The rotated scan makes the exact BINPUT/BINACK trailing
     order hard to call - the readable arrows are the BIOXE/BDRY
-    pair. ASK RONNY only if the BINPUT/BINACK release order ever
+    pair. Settle it only if the BINPUT/BINACK release order ever
     matters to an implementation; for the slave FSM "drop everything
     when BIOXE goes inactive" matches III.2.4's text.)
 
@@ -1002,7 +1002,7 @@ BDRY    -------------------------------v__________^--------
       to BMEM/INGRANT trailing edges). BINPUT's trailing edge is
       drawn here, at the BDRY leading edge; the stretch of BINPUT's
       active level immediately before it is hatched.
-      RESOLVED (Ronny): BINPUT is an ADDRESS-PHASE
+      BINPUT is an ADDRESS-PHASE
       signal only. The memory latches the transfer direction at BAPR;
       once BAPR is inactive BINPUT carries no meaning - the data
       phase is governed by BDAP (data present, memory reads BD) and

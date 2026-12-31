@@ -1,13 +1,12 @@
 # Verilog/docs - index
 
-Design notes, references, open plans and solved-problem write-ups for the
+Design notes and references for the
 ND-120 Verilog work. Every tracked file in this folder is listed below once.
 Links are relative to this folder (repo-root path `Verilog/docs/<file>`).
 
 The one-line hooks say what each file is for. They are not a re-check of its
 claims: open the file, and trust the RTL and the cited manuals over any
-summary. Finished work is kept only as a short root-cause record; the full
-history of any deleted handoff or plan is in git.
+summary. Finished work is kept only as a short root-cause record.
 
 ## Start here
 

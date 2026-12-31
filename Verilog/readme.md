@@ -256,8 +256,7 @@ Key shared facts:
   build flags per board, and the runSim runtime probe env vars — in one
   reference: [`docs/build-defines.md`](docs/build-defines.md).
 - Expected boot sequence for validation: [`docs/boot-golden-spec.md`](docs/boot-golden-spec.md).
-- Open work: [`TODO.md`](TODO.md).
-- All design docs, handoffs, and plans are indexed in [`docs/README.md`](docs/README.md);
+- All design docs are indexed in [`docs/README.md`](docs/README.md);
   the ND-100 bus protocol (IOX / IDENT / DMA) is written up in
   [`docs/nd100-bus-dma.md`](docs/nd100-bus-dma.md) with a slide deck at
   [`docs/nd100-bus-deck.pptx`](docs/nd100-bus-deck.pptx).

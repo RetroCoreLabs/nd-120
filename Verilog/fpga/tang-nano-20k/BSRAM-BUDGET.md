@@ -1,22 +1,22 @@
 # Tang Nano 20K — BSRAM budget: what uses it, how to get more, what will not fit
 
-> **Status (checked 28-SEP-2026).** Written 14-JUL-2026.
+> **Status.**
 >
 > - **Part 1** - reclaim **8 blocks** by repacking the UUA half of the WCS.
->   **Still open, not implemented** (`CPU_CS_WCS_21_22.v` still instantiates
+>   **Not implemented** (`CPU_CS_WCS_21_22.v` still instantiates
 >   32 `IDT6168A_20` chips). Optional; do it when you need the space.
-> - **Part 2** - the floppy / SMD sector-buffer sync-read refactor. **DONE**
->   (commit `cd9b94f`): `ND_FLOPPY_DMA.v` and `ND_SMD.v` each hold
+> - **Part 2** - the floppy / SMD sector-buffer sync-read refactor. **DONE**:
+>   `ND_FLOPPY_DMA.v` and `ND_SMD.v` each hold
 >   one synchronous-read buffer, and both devices are in the Tang storage build
->   (BSRAM 96%, measured 3-AUG-2026 - see `README.md`, "Storage build").
+>   (BSRAM 96%, measured - see `README.md`, "Storage build").
 >
-> The block counts in "The situation" are the 10-JUL-2026 build, before the
+> The block counts in "The situation" are from a build made before the
 > storage devices went in.
 
 ## The situation
 
 The Tang Nano 20K build is BSRAM-bound and nothing else is close. From the PnR
-report of 10-JUL-2026
+report
 (`build/nd120_tang20k_build/impl/pnr/nd120_tang20k_build.rpt.txt`,
 part `GW2AR-LV18QN88C8/I7`, device GW2AR-18, 828 Kbit BSRAM = 46 blocks):
 
@@ -257,7 +257,7 @@ port and one registered read port whose address follows the active consumer
 same template is `Verilog/Shared/support/IDT6168A_20.v`, and the same fix
 serves Basys3 (RAMB18 has the same constraint).
 
-**Still open:** `Verilog/ND-BUS-DEVICES/FLOPPY/circuit/ND_FLOPPY_PIO.v:94`
+**Not done:** `Verilog/ND-BUS-DEVICES/FLOPPY/circuit/ND_FLOPPY_PIO.v:94`
 still reads its buffer asynchronously (lines 171 and 182). It is not in any
 Tang build today; decide whether it needs the same treatment or stays
 Verilator-only before it goes on a board.
@@ -295,15 +295,14 @@ unaffordable, this is where to look next.
 
 # Budget summary
 
-| | blocks (10-JUL build) | after Part 1 | note |
+| | blocks (before storage) | after Part 1 | note |
 |---|---|---|---|
 | WCS LUA (`_C`) | 16 | 16 | all 4096 words live, already optimal, do not touch |
 | WCS UUA (`_D`) | 16 | **8** | only 1356 words live; rest is a computable addr ramp |
 | `tmm_` / `am_` / `ims_` | 9 | 9 | untouched |
 | **subtotal** | **41 (90%)** | **33 (~72%)** | |
 
-The storage build since added the floppy and SMD buffers and more (96% on
-3-AUG-2026). Part 1 is still the way to buy room for whatever comes next.
+The storage build since added the floppy and SMD buffers and more (96%). Part 1 is still the way to buy room for whatever comes next.
 
 # References
 

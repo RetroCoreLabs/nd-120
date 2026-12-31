@@ -6,10 +6,6 @@ Reference IOX traces for the Winchester controller, captured from a
 **working** machine. They exist so a silicon or Verilator run can be diffed
 against known-good behaviour instead of against somebody's memory of it.
 
-These were regenerated from scratch more than once because the only copy
-lived in a temporary directory that was deleted with the session. They are
-committed now.
-
 ## `fsi-lifi-nd100x.trace`
 
 The File System Investigator (FILSYS-INV-Q04) opening the Winchester, reading

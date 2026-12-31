@@ -1,8 +1,6 @@
 # ND-120 Boot Golden Spec — Microcode Execution Reference
 
 **Full path:** `Verilog/docs/boot-golden-spec.md`
-**Last updated:** 2026-07-03 (stale FPGA-failure notes removed:
-the Tang Nano 20K and Nexys 4 DDR boot SINTRAN, so the phase 3 stall below is history)
 
 Ground-truth description of the ND-120 microcode boot flow: what address the
 CPU executes, in what order, and the per-phase assertions that let tooling
@@ -139,7 +137,7 @@ All addresses verified against the Verilator trace from address 0. Ticks are
   `PANEL(o000050) -> o000051 -> o000052 -> o003761 -> MS20 -> MOPC/MRET1`.
   Verilator shows LC = o01 loaded at the first PANVC dispatch;
   the ND110Compile emulator asserts the same in its unit test
-  `PanelInterruptDispatch_TakesPanvcEntry1_MS20` (commit 4376d46, both RASK
+  `PanelInterruptDispatch_TakesPanvcEntry1_MS20` (both RASK
   and DELILAH-L).
 - Observed RTC/PANVC dispatches begin ~cycle 755,233 in the trace.
 

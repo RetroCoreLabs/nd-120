@@ -17,7 +17,7 @@ core with two or more drives and a settings file), fixed by a firmware
 override in `CORE/m2m-rom/framework-overrides/`. Both in
 [`docs/00-plan.md`](docs/00-plan.md), the design and build notes. R3 has not been on hardware yet.
 
-**Two memories, picked by the board revision at build** (Ronny's decision):
+**Two memories, picked by the board revision at build**:
 
 | Boards | CPU clock | Memory | Path |
 |---|---|---|---|

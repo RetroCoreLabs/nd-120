@@ -114,7 +114,7 @@ resolve automatically (REWRITE and SPEED need WRITE):
 Stripped commands answer `NOT IMPLEMENTED`; all configurations are
 elaboration-checked by the registered `lint-configs` target.
 
-## Full FAT client / FORMAT - the decision (11-JUL-2026 research)
+## Full FAT client / FORMAT
 
 A FULL client (create/delete/rename/mkdir/subdirectory traversal/LFN
 write/format/exFAT - the complete 34-function FatFs API) does not
@@ -126,8 +126,7 @@ f_mkfs formatting and exFAT, ~4 KB RAM) on a small RISC-V softcore
 nand2mario's NESTang), with a one-page mailbox diskio driving THIS
 library's sector engine. FatFs's ffconf.h config model mirrors the
 feature-flag philosophy above. The pure-Verilog ops in this library
-remain the fast boot/device path; the softcore tier is not built and no
-live plan schedules it (the old device plan was retired).
+remain the fast boot/device path; the softcore tier is not built.
 
 ## Block access (ND-120 1-kiloword blocks)
 

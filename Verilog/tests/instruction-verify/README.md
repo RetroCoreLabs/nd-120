@@ -1,4 +1,4 @@
-# Instruction-verify campaign - ND-120 RTL vs ND-110 golden traces
+# Instruction verify - ND-120 RTL vs ND-110 golden traces
 
 Goal: validate and bug-fix ALL macro instructions by comparing our ND-120
 RTL (Verilator, runSim) against reference traces from a known-good ND-110

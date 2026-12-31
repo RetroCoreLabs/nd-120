@@ -3,7 +3,6 @@
 What each board indicator means on the ND-120 build, and how to use them in
 a debugging session. Wiring lives in `nd120_nexys4ddr_top.v` (LED assigns,
 RGB drives, `panel_value`); pin constraints in `nd120_nexys4ddr.xdc`.
-Last verified: 25-AUG-2026.
 
 ## The 16 plain LEDs (LD0-LD15, left of the switches)
 
@@ -109,9 +108,8 @@ exactly as it would on a 3202 board.
 ## Using dbg_stuck in a debugging session
 
 The scenario it exists for: the machine freezes silently - console dead,
-no ERRFATAL, heartbeat still blinking. Before 25-AUG-2026 that state gave
-no information at all (the stale-word hunt in `SINTRAN-BOOT-25AUG.md` cost
-a full day partly for this reason). Now, in order:
+no ERRFATAL, heartbeat still blinking. Without `dbg_stuck` that state gives
+no information at all. In order:
 
 1. **Look at LD16.** RED = the DDR2 port stopped answering: the fault is in
    the MIG/`nd_ddr2_port.v`/power domain - STOP hunting in the CPU,

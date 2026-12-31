@@ -153,9 +153,9 @@ family, without the rule, misses by 89.814 ns at 27 MHz.
   microword field decoded into distinct minterms, with the pass-through as the
   default (see above).
 - The same source, with the same loops, boots SINTRAN III on the Tang Nano
-  20K, the Nexys 4 DDR and the MiSTer, and the instruction-verify campaign
-  against the ND-110 reference passes with it (see the project `CLAUDE.md`
-  status and `tests/instruction-verify/CAMPAIGN-STATUS.md`).
+  20K, the Nexys 4 DDR and the MiSTer, and the instruction-verify comparison
+  against the ND-110 reference passes with it (see
+  `tests/instruction-verify/CAMPAIGN-STATUS.md`).
 - What it costs: Vivado's analysis through these paths is not trustworthy, so
   every CPU WNS on a board carrying the loop is a floor, not a guarantee.
 

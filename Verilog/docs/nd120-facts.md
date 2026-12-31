@@ -1,8 +1,7 @@
 # ND-120 machine facts - the invariants that keep getting re-derived
 
-Last verified: 24-AUG-2026. Board table, panel, interrupt sources and
-software notes updated 28-SEP-2026. Every entry is measured or drawing-verified in
-this repo's campaigns; each names its source. Add new facts WITH their
+Every entry is measured or drawing-verified in
+this repo; each names its source. Add new facts WITH their
 evidence; correct wrong ones rather than appending contradictions.
 
 ## Address spaces
@@ -82,8 +81,7 @@ evidence; correct wrong ones rather than appending contradictions.
 - The word layout: bits [15:0] = PROM RF=0 group ... [63:48] = RF=3;
   PROM byte index = LUA*4 + RF (see `Code/Microcode/gen_wcs_image.py`).
 - TWO variants of word 0o2002 (MACL+1) exist historically: raw PROM
-  (0x...60e0) and the run-simulator patch (0x...00e0,
-  commit 895f360). Decoded: the patch changes the A-operand
+  (0x...60e0) and the run-simulator patch (0x...00e0). Decoded: the patch changes the A-operand
   field (RF0 bits 15:12) from `A,6` to `A,0`; the word is
   `A,6 B,R1 ALUF,PASSD ALUD,B IDBS,BMG`, so R1 <- 1<<A is the outer count
   of the master-clear wait loop (listing 001777-002003, "% WAITING LOOP
@@ -91,27 +89,23 @@ evidence; correct wrong ones rather than appending contradictions.
   power-on wait, a simulator speed-up, not a bug fix (the old "clears the
   COND/F,JMP bits" wording here was wrong; those are bits 7:0, untouched).
   BOTH pass everything (measured: rig raw PASS, rig patched PASS,
-  Tang raw PASS; MiSTer boots SINTRAN raw). **DECIDED
-  (Ronny): raw on the boards, patched in the simulators.** That decision
+  Tang raw PASS; MiSTer boots SINTRAN raw). **The boards
+  preload the raw word; the simulators run the patched word.** That split
   covers word 0o2002 only - see 0o2003 below.
   `gen_wcs_image.py` writes `Code/Microcode/wcs/` (raw - Nexys, Tang,
   Basys3, MEGA65 and `Shared/support` for the MiSTer) and, with `--sim`,
   `wcs-sim/` (patched, for SKIP_WCS sim runs; equal to the sims' patched
   `AM27256_45133L.hex`). `test-microcode-sync` checks every copy of both
   the PROM images and the 33 WCS images against the variant its directory
-  must hold. Builds made 24-AUG..02-SEP from `Code/Microcode/wcs` (Nexys
-  builds since 24-AUG, the MEGA65 02-SEP cores, the MiSTer 18:42 02-SEP
-  .rbf) carry the PATCHED word; they boot, and the only visible effect is
+  must hold. Some older Nexys, MEGA65 and MiSTer
+  builds carry the PATCHED word; they boot, and the only visible effect is
   the shorter power-on wait.
 - A second patch, word 0o2003 (MACL3, the last word of the same wait loop):
   `Code/Microcode/AM27256_45132L.hex` byte 4109 (= LUA 0o2003 x 4 + RF 1) is
-  0x01 where the PROM dump `AM27256_45132L.bin` has 0x81 - commit d6799aa
-  (07-DEC-2024, "Patched microcode address 002003 to disable waiting
-  loop"). `gen_wcs_image.py` reads that `.hex`, so the board WCS preloads
+  0x01 where the PROM dump `AM27256_45132L.bin` has 0x81. `gen_wcs_image.py` reads that `.hex`, so the board WCS preloads
   (`Code/Microcode/wcs/`, `Shared/support/wcs_*.hex`) carry this patch too;
   the `CPU-BOARD-3202/circuit/BIF_BCTL_SYNC_8/sim/AM27256_45132L.hex` fixture
-  is the copy that holds the raw byte. Measured. Whether the
-  boards should get the raw byte is an open owner decision.
+  is the copy that holds the raw byte. Measured.
 
 ## Boards - intended configuration differences (Tang vs Nexys)
 
@@ -171,8 +165,7 @@ Board-parity sim builds: `make rig-nexys` / `make rig-tang` in
 
 ## SINTRAN crash decode
 
-Recorded in August 2026 while chasing the Nexys/Tang disc hangs (retired
-floppy-DMA handoff, git `c4896a4`; retired page-fault plans, git `043c460`).
+Recorded while chasing the Nexys/Tang disc hangs.
 The addresses are for the SINTRAN image booted then; not re-checked since.
 
 - `ERRFA` = 004356 is ERRFATAL itself. It saves X -> 004347, T -> 004350,

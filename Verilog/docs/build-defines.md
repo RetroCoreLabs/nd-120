@@ -1,7 +1,6 @@
 # ND-120 Verilog build options - the one reference
 
 **Full path:** `Verilog/docs/build-defines.md`
-**Last updated:** 2026-09-28
 
 Every knob that changes what gets built or how the built machine behaves,
 grouped by the LAYER where you meet it:

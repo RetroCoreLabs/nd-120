@@ -1,7 +1,7 @@
 # ND-120 main memory: how MEM_RAM_49 and the DRAM protocol work, and how to map it per board
 
 **Full path:** `Verilog/docs/nd120-dram-memory.md`
-**Date:** 8-JUL-2026. Measured numbers come from a Verilator run with `-DDBG_MEM`
+Measured numbers come from a Verilator run with `-DDBG_MEM`
 (25,008 memory accesses captured, see [Measured protocol](#measured-protocol-ground-truth-from-simulation)).
 
 ---
@@ -295,4 +295,3 @@ SDRAM ~= 66 MHz** until the controller timing parameters are revisited.
 - `Shared/support/SIP1M9.v` - the original chip model + `DBG_MEM` instrumentation
 - [`../fpga/tang-nano-20k/sdram-test/`](../fpga/tang-nano-20k/sdram-test/README.md) -
   hardware-validated SDRAM controller + board bring-up findings
-- `Verilog/TODO.md` - "Tang Nano 20K bring-up" section tracks this work

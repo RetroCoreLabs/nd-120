@@ -6,7 +6,7 @@ This document details the hardware components, specifications, and requirements 
 > The component and status tables below have been re-checked against the RTL.
 > The timing, power, environmental, mechanical, bus and expansion figures that
 > stood further down were never traced back to the original Norsk Data
-> documentation; they were removed (still in git history).
+> documentation; they were removed.
 
 ## System Overview
 
@@ -251,6 +251,5 @@ The 6 extra bytes are not on the wire: pyserial at 7E1 and .NET with `ParityRepl
 that was read from the numbers, not shown. SINTRAN puts software parity in bit 7 of its boot
 text, so that text passes a 7E1 check; only bytes with bit 7 = 0 and an odd number of ones in
 the low 7 bits fail, which is why the failures sit on echoes and prompts. Whether exactly 6 of
-the 42 bytes fail was never checked: the byte lists were not kept (open item in
-`Verilog/TODO.md`). The rule does not depend on it: connect at 8N1.
+the 42 bytes fail was never checked: the byte lists were not kept. The rule does not depend on it: connect at 8N1.
 

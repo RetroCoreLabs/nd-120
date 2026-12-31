@@ -7,7 +7,7 @@ platform. SINTRAN III boots on real hardware (DE10-Nano).
 
 ![ND-120 MiSTer boot screen at the MOPC `#` monitor](docs/images/boot-screen-mopc.png)
 
-*The core on real hardware (DE10-Nano, 02-SEP-2026), at the `#` MOPC monitor
+*The core on real hardware (DE10-Nano), at the `#` MOPC monitor
 before SINTRAN is loaded: the four-line power-on banner (core / console / build
 stamp / board+clock+memory), the operator panel across the bottom, and the CPU
 `G` lamp lit green (self-test passed). Mount a Winchester image in the OSD and
@@ -94,7 +94,7 @@ before any ND-120 RTL - the floor every figure sits on):
 | DSP | 33 | 112 |
 | PLLs | 3 | 6 |
 
-**Licence note (Ronny's decision):** this repo is MIT; the MiSTer
+**Licence note:** this repo is MIT; the MiSTer
 framework in `sys/` is **GPL-2.0** (`LICENSE-MiSTer-framework-GPLv2`), and every
 MiSTer core must ship `sys/` as-is, so the two licences sit in one repo. That is
 accepted for now - it keeps the work in one place. Standard MiSTer practice is
@@ -118,8 +118,8 @@ then.** The framework in `sys/` is copied as-is from Template_MiSTer and must
 
 ## Bring-up history
 
-The port was brought up in stages on Ronny's call: this board
-was made the priority because it sits on his desk, so a bad bitstream costs
+The port was brought up in stages: this board
+was made the priority because it is on the desk, so a bad bitstream costs
 minutes rather than the days a remote board (MEGA65) would cost, and because
 its SDRAM add-on is ordinary SDR SDRAM on FPGA pins - the same interface shape
 as the MEGA65's, so the memory backend (where the silicon-only bugs live) was

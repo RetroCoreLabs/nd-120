@@ -2,7 +2,6 @@
 
 **Full path:** `Verilog/docs/hw-timing-vs-verilog.md`
 **Source:** design intent per **Lasse Bockelie**, who designed the ND-110 and ND-120 CPUs.
-**Last updated:** 2026-07-05
 
 Keep this in the back of your mind for ALL signal / timing analysis on this project.
 

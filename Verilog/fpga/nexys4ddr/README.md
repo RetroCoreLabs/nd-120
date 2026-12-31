@@ -278,7 +278,7 @@ means an empty microcode ROM, which looks like a dead CPU).
 | CPU clock | **33.333 MHz** (`clk 33` + `physopt`) with the cache ON - the deployed clock (7.52 MIPS) | Boots SINTRAN on silicon. 45.45 MHz and 50 MHz also boot (cache-off builds); 45.45 with the real cache is parked as routing-bound. The frequency search, the cache-clock analysis and the bottleneck writeup are in [`timing.md`](timing.md); `clk=16` remains the high-margin fallback. |
 | WCS load | runtime load from the PROM images | The -100T has BRAM to spare; `-skipwcs` switches to the Basys3-style bitstream preload. |
 | CPU cache | compiled in (default); **runtime on/off on slide switch `sw[4]`: down = on, up = off** (the console's SW1, sheet 25 CON) | All 8 cache tests pass on the board; the earlier CACHE-120-A00 failure (used bit never set) is fixed. Root causes and how to test: `Verilog/docs/CACHE-STATUS.md`. `nocache` / `make CACHE=0` compiles the RAMs out. |
-| VGA console | `ND120_CONSOLE_VGA` (default) - console on the VGA connector + USB keyboard, serial console kept in parallel | Every deployed image since 28-AUG had it. `novgaconsole` / `make VGACONSOLE=0` leaves it out to save space; the screen is then dark and only the serial console works. |
+| VGA console | `ND120_CONSOLE_VGA` (default) - console on the VGA connector + USB keyboard, serial console kept in parallel | Every deployed image has it. `novgaconsole` / `make VGACONSOLE=0` leaves it out to save space; the screen is then dark and only the serial console works. |
 | Panel clock | `ND120_PANEL_CLOCK` (default) - the MC68705/MM58274 hardware clock emulated in `CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v`, 1 Hz tick derived from `BOARD_CLK_FREQ` so it follows `clk=` | Proven on the Tang (SINTRAN takes the time across a master clear, TPE starts without "clock is not updated"). `-NoPanelClock` / `make PANELCLOCK=0` brings back the old stub if the space is needed for something else; then SINTRAN prints "ND-100 PANEL CLOCK INCORRECT" at every boot. Details: `Verilog/docs/panel-clock-68705.md`. |
 | Console | **115200** 7E1 on the USB-UART | The physical rate is the `UART_BAUD_RATE` build constant alone: the emulated SC2661 stores the microcode's BAUDV mode value (thumbwheel 8 = 9600 - the 1988 table tops out there) but times every bit off the compile-time divider, and TX-ready is a polled flag. The machine believes 9600; the wire runs 115200. |
 
@@ -294,8 +294,8 @@ reconfigures it a second time.
 
 ### Vivado working rules (each cost a build to learn)
 
-- Build from a separate worktree pinned to a commit, not the shared tree
-  other sessions are editing. A partial sync of the terminal files once gave
+- Build from a separate worktree pinned to a commit, not a tree
+  that is being edited. A partial sync of the terminal files once gave
   `byte_fifo not found`, and a shared-tree build once gave a dead console.
 - Launch Vivado detached (on Windows: WMI, `Invoke-CimMethod
   Win32_Process Create`), not from a foreground call with a timeout: a
@@ -318,8 +318,7 @@ reconfigures it a second time.
 The board oscillator is 100 MHz and the MMCM branch `TARGET_NEXYS4DDR` in
 `Verilog/ND120_TOP.v` takes the divider as a build flag, so `clk=<MHz>` selects
 CPU speed. Supported: **16, 20, 25, 27, 33, 35, 38, 40, 42, 45, 50, 100** MHz
-(VCO fixed at 1000 MHz; the 35-45 entries are fractional dividers added by the
-clock-up campaign).
+(VCO fixed at 1000 MHz; the 35-45 entries are fractional dividers).
 
 The measured post-route STA result for every clock (one run each, Vivado
 2026.1, `ilaslim` config) is the table in [`timing.md`](timing.md); the
@@ -478,8 +477,8 @@ The serial console is kept live in parallel - the build define
 `ND120_CONSOLE_VGA` *adds* the screen, it does not remove the UART - so
 `console.ps1`, the board tests and the soak scripts keep working.
 
-**That parallel serial console is the whole reason this board goes first**
-(Ronny). `Terminals/rtl/ps2_ascii_table.v` says of itself that
+**That parallel serial console is the whole reason this board goes first**.
+`Terminals/rtl/ps2_ascii_table.v` says of itself that
 every scancode in it is "a claim, not a fact" until someone types on a real
 keyboard - and this is the only board where the claim can be CHECKED, because
 you can watch both paths at once. Press a key: the screen shows what our table

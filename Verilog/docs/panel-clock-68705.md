@@ -188,10 +188,10 @@ fixes the message came between the banner and the HELP line.)
 DEVICECORE_FLOPPY=1 PANEL_CLOCK=1 EXTRA_VDEFINES="-DND120_PANEL_CLOCK_TRACE"
 EXTRA_CFLAGS="-DSCRIPT_INPUT -DSCRIPT_CMD_FBOOT"` then
 `ND120_FLOPPYCORE_IMG=FLOPPY1.IMG ND120_MAX_CNT=400000000 ./obj_dir/VND120_TOP`
-boots the TPE Monitor B01 floppy with `1560&`. NOTE: on 28-AUG-2026 the Verilator
-builds in `sim/` and `runSim/` stop on 82 pre-existing `-Wall` warnings
+boots the TPE Monitor B01 floppy with `1560&`. NOTE: when these runs were made the Verilator
+builds in `sim/` and `runSim/` stopped on 82 `-Wall` warnings
 (IMPLICIT `DBG_PPN`/`DBG_PTW`/`PF_CAPTURED`/`DBG_WDSTAGE`, PINMISSING
-`DBG_PTW_LVL`/`DBG_PANEL`, all from the 25-AUG squash); the runs above passed
+`DBG_PTW_LVL`/`DBG_PANEL`); the runs above passed
 `SUPPRESS_FLAGS="... -Wno-IMPLICIT -Wno-PINMISSING"` on the make line only.
 
 DONE on the Tang (fast20, config flash). All three checks pass:
@@ -216,6 +216,5 @@ TWO TRAPS, both of which produced convincing false results first:
    nothing reboots - a `@DATCL` afterwards then reads the still-running
    software clock and looks like a pass. `@OPCOM` is the way there.
 
-Still open: the Nexys round trip (the Nexys README still says "Proven on the
-Tang" only), and the power-up preset (the clock starts at
+Not done: the Nexys round trip, and the power-up preset (the clock starts at
 1979-01-01, so the first boot after power-on always reports it incorrect).

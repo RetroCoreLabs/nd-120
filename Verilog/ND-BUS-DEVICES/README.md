@@ -170,8 +170,7 @@ discrepancy that does not exist.
 
 A device with a green unit bench and no entry in `BUSDEV_COMPONENTS`
 (`Verilog/sim/Makefile`, `Verilog/runSim/Makefile`) has never met the CPU -
-check that list before believing any "it works". The Winchester went from
-unit benches straight to the Tang until 06-AUG-2026 for that reason.
+check that list before believing any "it works".
 
     cd Verilog/sim
     make probe-wd USE_LATCHES=0 EXTRA_WD_DEFINES=-DND120_DEV_DELAY_TICKS=216000

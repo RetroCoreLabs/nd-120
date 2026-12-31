@@ -65,8 +65,7 @@ Not pulled up on the CPU board, by sheet:
 
 ## Backplane termination
 
-Taken from the ND-Schematics project (`src/docs/BUGS.md`, "ND-100 bus
-termination: open, not modelled"):
+Taken from the ND-Schematics project:
 
 - ND-80.001.2, printed page 40: crate positions 0 and 23, the two ends of the
   bus, are "used for bus terminations".
@@ -88,7 +87,7 @@ termination: open, not modelled"):
 - ND-06.017.01: no copy found by file name anywhere on the development drives.
 - A search of the OCR'd manuals found no ND-100 terminator values, no wiring
   direction and no list of terminated lines.
-- The "1K to +5 V" bus pull-up in ND-Schematics (BUGS.md B36/B38) is **NORD-10
+- The "1K to +5 V" bus pull-up in ND-Schematics is **NORD-10
   only**: on the NORD-10 CPU's I/O cards (sheets 2A27 and 2A11). It says
   nothing about the ND-100.
 - 3207 SCSI card (ND-Schematics transcriptions, `3207-readings/p22.txt`): R5,

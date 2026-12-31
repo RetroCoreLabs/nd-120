@@ -96,8 +96,7 @@ address/difference, 6 R test data, 7 W sector/test byte.
 - KNOWN HACKS in the models (do NOT blindly copy): RSR1 read
   fabricates bits 9/10/11 from bufferPointer bits ("for testprogram to
   succeed"); autoload memcpys a hardcoded 388-byte boot blob instead
-  of reading track 0 sector 1. Ask Ronny per the standing rule before
-  porting either hack.
+  of reading track 0 sector 1.
 
 ## Floppy DMA (deviceFloppyDMA.{h,c}) - default-registered in nd100x
 

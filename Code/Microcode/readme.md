@@ -21,8 +21,8 @@ address, LUA): for example MACL3 is at 002003 in the listing and at word
 0o2003 in the PROM images. The L listing has no symbol index; for that, use the
 scanned PDF below.
 
-It took a long OCR-correction campaign (every suspect line verified against the
-page scans) to get here, and the payoff is the full K->L diff: Norsk Data bumped
+Every suspect OCR line was verified against the
+page scans, and the payoff is the full K->L diff: Norsk Data bumped
 the version word, inserted **one** `COMM,SLOW` word in the CPU-init sequence,
 removed the P/B/X register-read delay (an assembler token-table change - no
 source lines touched), adjusted six condition-false sequencing specs, and made
@@ -85,8 +85,8 @@ listing lines 5105-5123 of `ND-120-DELILAH-L.LISTING.txt`
 
 | Word (octal) | Listing | PROM byte | Raw | Patched | Where the patched byte is |
 |---|---|---|---|---|---|
-| 002003 (MACL3) | line 5121-5123, `MACL3: B,1 ... MACL4 CONDENABL` | `AM27256_45132L`, byte 0o10015 (RF=1) | 0o201 | 0o001 | `AM27256_45132L.hex` here (commit d6799aa, 07-DEC-2024, "Patched microcode address 002003 to disable waiting loop") and so in every copy made from it, **including `wcs/` and `Verilog/Shared/support/wcs_*.hex`, which the boards preload**. Only `AM27256_45132L.hex.bak` and `Verilog/CPU-BOARD-3202/circuit/BIF_BCTL_SYNC_8/sim/AM27256_45132L.hex` hold the raw byte. |
-| 002002 (MACL+1) | line 5117-5119, `A,6 B,R1 ... IDBS,BMG` | `AM27256_45133L`, byte 0o10010 (RF=0) | 0o140 | 0o000 | Only the simulator copies of `AM27256_45133L.hex` (`Verilog/sim`, `runSim`, `dmaSim`, `ND-120-Yosys`; commit 895f360) and `gen_wcs_image.py --sim` (`wcs-sim/`). |
+| 002003 (MACL3) | line 5121-5123, `MACL3: B,1 ... MACL4 CONDENABL` | `AM27256_45132L`, byte 0o10015 (RF=1) | 0o201 | 0o001 | `AM27256_45132L.hex` here and so in every copy made from it, **including `wcs/` and `Verilog/Shared/support/wcs_*.hex`, which the boards preload**. Only `AM27256_45132L.hex.bak` and `Verilog/CPU-BOARD-3202/circuit/BIF_BCTL_SYNC_8/sim/AM27256_45132L.hex` hold the raw byte. |
+| 002002 (MACL+1) | line 5117-5119, `A,6 B,R1 ... IDBS,BMG` | `AM27256_45133L`, byte 0o10010 (RF=0) | 0o140 | 0o000 | Only the simulator copies of `AM27256_45133L.hex` (`Verilog/sim`, `runSim`, `dmaSim`, `ND-120-Yosys`) and `gen_wcs_image.py --sim` (`wcs-sim/`). |
 
 What each bit is, read from the ND110Compile token table (`ND120Tokens.cs`),
 not from a simulation:

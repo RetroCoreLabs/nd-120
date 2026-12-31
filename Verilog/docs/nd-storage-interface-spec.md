@@ -8,7 +8,7 @@ built against the client contract in section 4.
 
 Status: the contract (client port, no-queue arbiter, write-through before
 done) is what the built stack implements. Two things in the first version of
-this spec were replaced by owner decision and are corrected below: images are
+this spec were replaced and are corrected below: images are
 no longer preloaded into SDRAM (block cache instead), and files
 no longer have to be contiguous (the engine walks the FAT chain).
 The as-built design is `Verilog/docs/nd-storage-design.md`.
@@ -137,7 +137,7 @@ ready-for-transfer flag low - exactly the C model's EOF behavior.
 
 The first version of this section gave every client a fixed SDRAM slot,
 streamed the whole file into it at open, and refused a file larger than
-its slot. That was replaced (owner decision: no image is
+its slot. That was replaced (no image is
 preloaded). Now:
 
 - open_req: FAT-mount (reusing the sd_file_reader mount logic), find the

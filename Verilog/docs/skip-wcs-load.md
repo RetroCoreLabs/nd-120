@@ -1,7 +1,6 @@
 # SKIP_WCS_LOAD — Preload the WCS and Skip the Microcode Load Phase
 
 **Full path:** `Verilog/docs/skip-wcs-load.md`
-**Last updated:** 2026-09-28
 
 How to preload the Writable Control Store (WCS) directly and skip the ~573K-cycle
 runtime microcode load, behind one compile-time define `SKIP_WCS_LOAD`. Derived

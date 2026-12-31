@@ -35,7 +35,7 @@ read from a mirror because intel.com returned 404).
 
 | Item | Value | Source |
 |---|---|---|
-| Product | Microsoft Azure FPGA card, part X930613-001, PCB DAT6MTHUEB0 | label on Ronny's card |
+| Product | Microsoft Azure FPGA card, part X930613-001, PCB DAT6MTHUEB0 | label on the card |
 | Codename | "Storey Peak", Microsoft Catapult v2 | community: [DL], [SP], [C213] |
 | Sister card | "Pikes Peak" - its PCB, heatsink and mezzanine PCIe do NOT apply to this card | community: [PP] |
 
@@ -144,7 +144,7 @@ powers up and runs standalone. This card is a datacenter PCIe accelerator:
   supports power-on auto-config is unverified - the flash-size claim in
   the table above has no confirmed source.
 - **PCIe bifurcation is a new, real requirement - CONFIRMED SUPPORTED on
-  Ronny's board.** The x16 edge connector is two bifurcated
+  the host board.** The x16 edge connector is two bifurcated
   Gen3 x8 links, not a native x16 link. ASUS's own official bifurcation
   table (support FAQ #1037507) lists the PRIME Z690-P WIFI D4's
   CPU-connected slot (`PCIEX16(G5)_1`) as supporting **2 (X8+X8)** -
@@ -161,7 +161,7 @@ powers up and runs standalone. This card is a datacenter PCIe accelerator:
   independent community projects (see Links) document working JTAG
   access and PCIe driver stacks for this exact card, which weighs against
   the "Microsoft-signed-only" concern raised earlier. Still confirm on
-  Ronny's own card before relying on this.
+  the card itself before relying on this.
 - **No open-source escape from Quartus licensing - checked, confirmed
   absent.** Unlike the Tang Nano 20K's mature yosys+nextpnr+apicula Gowin
   flow in this same repo, Yosys's two Intel/Altera synthesis backends
@@ -205,8 +205,8 @@ verified on the card and the host, and for the build, flash and console steps.
 | <https://github.com/corundum/corundum/issues/213> | GitHub issue tracking a port of the `corundum` open-source PCIe NIC framework to this card family - independent confirmation of the PCIe/memory/JTAG facts above, and a working PCIe driver stack worth reading before building our own |
 | <https://github.com/wirebond/catapult_v2_pikes_peak> | Sibling card (Pikes Peak, OCP mezzanine form factor, different part number) - same FPGA family, JTAG pin mapping documented |
 | <https://theretroweb.com/expansioncards/s/microsoft-azure-x930613-001-fpga-card> | Card listing, used to cross-check the codename/part-number claim |
-| <https://dlcdnets.asus.com/pub/ASUS/mb/LGA1700/PRIME_Z690-P_WIFI_D4/E19403_PRIME_Z690-P_WIFI_D4_V2_UM_WEB.pdf> | Real ASUS user manual (E19403, Rev V2) for Ronny's host board, pulled directly from ASUS's own CDN - confirms the expansion-slot table and the bifurcation footnote on the CPU x16 slot |
-| <https://www.asus.com/support/faq/1037507/> | ASUS's official PCIe bifurcation compatibility FAQ - the linked "Intel 600 Series" table lists **PRIME Z690-P WIFI D4** by name with its CPU slot (`PCIEX16(G5)_1`) supporting **2 (X8+X8)** bifurcation, confirming Ronny's host motherboard can electrically support this card's PCIe interface |
+| <https://dlcdnets.asus.com/pub/ASUS/mb/LGA1700/PRIME_Z690-P_WIFI_D4/E19403_PRIME_Z690-P_WIFI_D4_V2_UM_WEB.pdf> | Real ASUS user manual (E19403, Rev V2) for the host board, pulled directly from ASUS's own CDN - confirms the expansion-slot table and the bifurcation footnote on the CPU x16 slot |
+| <https://www.asus.com/support/faq/1037507/> | ASUS's official PCIe bifurcation compatibility FAQ - the linked "Intel 600 Series" table lists **PRIME Z690-P WIFI D4** by name with its CPU slot (`PCIEX16(G5)_1`) supporting **2 (X8+X8)** bifurcation, confirming the host motherboard can electrically support this card's PCIe interface |
 | <https://github.com/ruurdk/jtag-quartus-ft232h> | Working driver + exact recipe for using the onboard FT232H as a Quartus JTAG interface on Linux (OpenOCD init, `libjtag_hw_otma.so`, udev rule) - confirms JTAG IDCODE `0x029070dd` matches this Stratix V part |
 | <https://github.com/ruurdk/sv_second_pcie_hip> | Working `LD_PRELOAD` shim to unlock the second PCIe hard IP block, which Quartus's stock device database disables for this part by default - required for the full bifurcated x8+x8, not just one x8 link |
 | <https://hub.docker.com/r/alterafpga/quartus-std> | Official Altera Quartus Prime Standard 25.1 Docker image - tested, the `-all` tag does NOT include Stratix V device files (only Cyclone V + MAX 10), ruling out this specific container as a build environment |

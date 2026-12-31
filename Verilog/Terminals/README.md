@@ -1,7 +1,6 @@
 # Terminals - the ND-120's console on a screen and a keyboard
 
 **Full path:** `Verilog/Terminals/`
-Created 27-AUG-2026.
 
 Every ND-120 FPGA target so far puts the OPCOM/SINTRAN console on a UART and
 you attach a PC terminal program to the other end. Two of the new targets -
@@ -20,7 +19,7 @@ This folder is **board-independent RTL**. It knows nothing about MiSTer,
 MEGA65, Tang or Nexys. Each board supplies the two ends - a source of key
 events and a video sink - and the board folder owns that wiring.
 
-## Module list (31-AUG-2026)
+## Module list
 
 | File | What it is | Used by |
 |---|---|---|
@@ -48,10 +47,10 @@ events and a video sink - and the board folder owns that wiring.
 **VT100 and TDV2200 are two genuinely separate module pairs, never both
 elaborated in the same build** - selected by `` `ifdef ND120_TERMINAL_VT100 ``
 in `terminal_top.v` and each board's top level (Nexys: `-VT100Terminal`
-build flag). Default is TDV2200 (type 93) since 31-AUG-2026: PED and LED are
+build flag). Default is TDV2200 (type 93): PED and LED are
 built for the Tandberg keyboard's own key set, not VT100 CSI input - see
 `docs/SPEC-tdv2200.md`. The MiSTer runs TDV2200 too: its TDV keyboard path
-(`ps2_decoder_tdv` + `key_tdv2200`) was wired 02-SEP-2026, and
+(`ps2_decoder_tdv` + `key_tdv2200`) is wired, and
 `fpga/mister/rtl/nd120_console_mister.v` warns not to re-add the VT100 define.
 
 The keyboard is split in two on purpose. MiSTer's `hps_io` delivers scancodes
@@ -66,7 +65,7 @@ and its length can never disagree - and in fact no length constant survives at
 all, because the ROM returns 0x00 past the end and the sender stops there.
 
 
-## TDV 2200 keyboard and the Extended Control Mode setting (07-DEC-2026)
+## TDV 2200 keyboard and the Extended Control Mode setting
 
 The TDV build sends what the real **TDV 2200/9 S with its 4580 keyboard**
 sends. Every special key's bytes come from RetroCore
@@ -76,8 +75,7 @@ both modes"), measured on the real firmware with each key's own ROM code.
 ### The setting
 
 **Extended Control Mode** is the terminal's own set-up switch (Function
-Switches page). Here it is a board setting, **On by default** (owner's
-decision 2026-12-07): Off is TDV 2115 compatibility, and PED/LED at type 93
+Switches page). Here it is a board setting, **On by default**: Off is TDV 2115 compatibility, and PED/LED at type 93
 need On. (The real terminal leaves the factory with it Off.)
 
 | | Off | On (default) |
@@ -123,14 +121,13 @@ keyboard send nothing here.
 | keypad 0 1 3 5 6 7 9 - . | the 4580 keypad | the digit, `2D`, `2E` | same |
 | Scroll Lock | C0 LOCK | latches Shift; Shift releases it | same |
 
-The map is the owner's decision of 07-DEC-2026 ("RetroCore's map + nd-120's
-Alt keys"), the shared spec's `pc-keymap.json`: F1-F8 = P1-P8 (empty after
+The map is the shared spec's `pc-keymap.json` (RetroCore's map plus the
+Alt keys here): F1-F8 = P1-P8 (empty after
 power-on), F11 = HJELP, F12 = SLUTT, Page Up = RollUp, Page Down = RollDown.
-Before that F1-F8 were the 4580's F1-F8, F11 SKRIV and F12 ANGRE (SKRIV and
-ANGRE are still on Alt+P and Alt+A). Under LOCK the special keys with the
+SKRIV and ANGRE are on Alt+P and Alt+A. Under LOCK the special keys with the
 `ESC [ nn _` pattern send nothing, the typewriter keys their shifted
 character. On the Nexys the USB bridge drops E0 from Up/Down/Left, so keypad
-8, 2, 4 act as arrows on every board - an open decision, `BUGS.md` T1.1.
+8, 2, 4 act as arrows on every board.
 
 ### Alt + letter: the TDV keys a PC keyboard lacks
 
@@ -176,34 +173,22 @@ host-sequence case. `sim/tdv_spec_vectors.py` turns the spec JSON into
 `sim/tdv_measured/tdv_measured_host.vec`: 203 more cases measured on the 9 S
 firmware (set-up switches, Underline mode, double-width lines, the printer,
 the privacy message), made from `sim/tdv_measured/measured.json` by
-`sim/tdv_measured_vectors.py`. What the core still does not do is listed in
-`BUGS.md` (T1.13).
+`sim/tdv_measured_vectors.py`.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `rtl/` | the terminal RTL (Verilog, not VHDL - see the plan for why) |
+| `rtl/` | the terminal RTL (Verilog) |
 | `sim/` | testbenches, per the repo convention; every one gets registered in `Verilog/tests/run_all_tests.sh` with a strict pass pattern |
 | `font/` | character-generator ROM data + the script that builds it |
-| `docs/` | the plan and the spec notes |
+| `docs/` | the spec notes |
 
-## History: the VT100 decision of 30-AUG-2026 (reversed 31-AUG-2026)
+## The VT100 build
 
-TDV2200 has been the default since 31-AUG-2026 (see the module table above).
-The text below is the 30-AUG reasoning, kept as a record; the "80x24" and "TDV
-build REMOVED" statements are no longer true of the default build.
-
-**Decision (Ronny): plain VT100, matching SINTRAN terminal type 6
-(`@SET-TERMINAL-TYPE <n> 6`), not TDV2200.** RetroTerm's own class hierarchy
-settled the question: its TDV2200 emulator derives from the same ECMA-48 core
-its VT100 is, adding ND private CSI finals, rectangles, work areas and nine
-character sets on top - so a TDV2200 is a VT100 plus a delta, and the delta is
-not needed to give SINTRAN a working console. The earlier TDV-native C0 build
-(FF=roll up, EM=erase page, DLE cursor addressing, 80x25) was REMOVED with the
-30-AUG rewrite of `terminal_ctrl.v`; the geometry is now the VT100's **80x24**
-and the C0 codes have their ASCII meanings. If TDV2200 is ever wanted it is a
-delta on this parser (the header of `terminal_ctrl.v` says exactly where).
+The VT100 build (`ND120_TERMINAL_VT100`) is a plain VT100, matching SINTRAN
+terminal type 6 (`@SET-TERMINAL-TYPE <n> 6`). TDV2200 is the default build (see
+the module table above).
 
 What the controller implements - the list, with the reasons, is the header of
 `rtl/terminal_ctrl.v`:
@@ -226,7 +211,7 @@ scroll is a real row copy through the character RAM's second port (~96 us
 worst case at 40 MHz), which is why `byte_fifo.v` now sits in front of the
 controller - one 115200 byte time is only 87 us and the UART does not wait.
 
-**Keyboard: the full DEC key set (30-AUG-2026).** Every special key leaves
+**Keyboard: the full DEC key set.** Every special key leaves
 `ps2_ascii_table.v` as a sequence marker (bit 7 flag, 2 family bits, 5
 payload bits) and `key_vt100.v` expands it on the way to the console UART:
 arrows `ESC[A-D`; Home/Insert/Delete/End/PgUp/PgDn as the DEC editing six
@@ -239,30 +224,8 @@ analysis + the VTM-side evidence: [docs/SPEC-vt100-keys.md](docs/SPEC-vt100-keys
 Wired on the Nexys top; MiSTer build 1 has no UART, its local-echo path
 drops the markers harmlessly (noted in `nd120_console_mister.v`).
 
-**Verilator lint clean** (`make lint` in `sim/`, using the SAME suppression
-set as `Verilog/sim` and `Verilog/runSim` - deviating would make "clean" mean
-something different here than everywhere else), and **zero inferred latches**
-with `-Wno-LATCH` removed, checked separately because the repo suppresses that
-warning by default and latches are the one thing this project cannot have.
-
-**All nine testbenches pass** (`cd Terminals/sim && make`, iverilog under
-WSL) and are registered in `Verilog/tests/run_all_tests.sh`.
-`sim/terminal_ctrl_tb.v` was rewritten with the VT100 controller: it checks
-the parser against sequences split across gaps, CAN aborts, the last-column
-flag, region scrolls through the copy engine, SGR attribute bits landing in
-the cells, charset shifts, DECOM addressing and RIS - seventeen sections.
-**Synthesized and timing-clean on the Nexys 4 DDR (30-AUG-2026)**: first
-Vivado run failed the 1080p pixel clock (139.7 MHz) on the cursor-move
-paths; two rounds of fixes (defer the moves into the apply state, then
-latch their operands before use - commits 191bdee, e26f44b) closed it at
-WNS +0.211 ns, all endpoints met, better margin than the build before the
-rewrite. Utilization delta vs the old TDV terminal: +695 LUTs, +494 regs,
-+2.5 BRAM. Flashed to the board 30-AUG 06:22 as part of the CACHEFIX
-session's cache build 8; first hardware exercise (TPE console traffic) ran
-right after - what a human sees on the screen is still unreported.
-
 **The scancode table is verified against the standard, not against fingers.**
-Every set-2 code in `ps2_ascii_table.v` was cross-checked 30-AUG-2026 against
+Every set-2 code in `ps2_ascii_table.v` was cross-checked against
 two independent published references - the OSDev wiki set-2 table and Vetra
 Systems' translation table - and both agree with every entry, F7=0x83
 included. Scan code set 2 is a fixed standard, so the codes are settled by
@@ -283,7 +246,7 @@ The ND-120 console UART is `IO_UART_42` inside the board;
   console chip is a programmable `SC2661_UART` (`IO_UART_42.v:179`) and this
   repo's own `console.ps1:17` says the OPCOM console is "7E1 in some
   configurations", board checks 8N1. The "7E2" in the MEGA65 plan is not
-  confirmed anywhere. On the Nexys test rig we instead deserialize `cpu_txd`,
+  confirmed anywhere. On the Nexys we instead deserialize `cpu_txd`,
   which needs no shared-RTL change and proves the real framing.
 - **RX:** keyboard bytes are injected as if they had been received.
 
@@ -297,10 +260,10 @@ Identical on every board. Only the ends differ:
 
 ## Where the specification comes from
 
-**RetroTerm** (its own repository) is Ronny's own MIT-licensed terminal
+**RetroTerm** (its own repository) is an MIT-licensed terminal
 emulator and it already implements VT100, VT52, ECMA-48, TDV and Tektronix.
 That makes it a clean, unrestricted specification source - unlike PDP2011's
-VT100, whose files are non-commercial-only and cannot be touched. Verified paths, 27-AUG-2026:
+VT100, whose files are non-commercial-only and cannot be touched. Paths:
 
 - `src/RetroTerm.Core/Terminal/Emulators/` - `TerminalEmulatorBase.cs` (360 KB,
   the real behaviour), `VT100Emulator.cs`, `Vt52Emulator.cs`,
@@ -313,84 +276,3 @@ VT100, whose files are non-commercial-only and cannot be touched. Verified paths
   against the manual.
 - `spec/TDV2200/DOC TDV2200/` - keyboard documentation + a ROM disassembly
 - `spec/TDV2200/Export2215Code/` - Ghidra export of TDV2215 firmware
-
-## What that source already tells us (read 27-AUG-2026)
-
-**Read the ordering warning first.** Two of the facts below came from
-`TDV-Keys.md`, which is a *derived* implementation guide, and one of them was
-wrong. The RetroTerm session (`retroterm-09`, which owns that code) corrected
-it the same day. Treat the OCR text and the derived guides as **claims** until
-they agree with the ROM disassembly or with RetroTerm's actual behaviour -
-that repo has had three of its own documents turn out wrong, two of which
-would have hidden a real defect.
-
-### Corrected by retroterm-09, 27-AUG-2026 - the important one
-
-> **Overtaken 30-AUG-2026:** the paragraphs below are the case for a TDV
-> layer, kept as history. The decision went the other way - the terminal is a
-> plain VT100 and SINTRAN's line is set to terminal type 6, where VT100 IS the
-> right grammar. The TDV facts stay true; they just describe type 53, which we
-> no longer emulate.
-
-**TDV 2200 is NOT "ANSI with extras".** It is a genuinely different grammar,
-and a plain VT100 pointed at SINTRAN will not do. Keys come back as **TDV grid
-positions** - e.g. `ESC [ 4 6 _`, note the **underscore terminator**, which is
-not in the ANSI final-byte set at all. RetroTerm resolves every key through a
-TDV key registry with **deliberately no VT100 fallback**: a key with no TDV
-equivalent returns null rather than degrading to something ANSI.
-
-So the plan stands - build the VT100/ECMA-48 core first - but **the TDV layer
-is not a small delta on top of it.** Budget it as its own parser and its own
-key registry.
-
-(What `TDV-Keys.md` §1 says - "conforms largely to ISO 6429/VT100 with
-proprietary enhancements" - is about the TDV **1200**, and is a derived claim.
-Do not carry it over to the 2200.)
-
-### Where to read the keyboard truth (paths from retroterm-09)
-
-Do **not** start from `TerminalEmulatorBase.cs` - 360 KB, and it is the
-ECMA-48 core, not the TDV story. For keys:
-
-- `src\RetroTerm.Core\Terminal\Input\KeyboardMapper.cs` - `TDV2200KeyboardMapper`,
-  keyed by **VK code**. This is the one the factory actually builds.
-- `src\RetroTerm.Core\Terminal\Emulators\TDV\TDVKeyboardMapper.cs` - keyed by
-  key **name**. A DIFFERENT class. Conflating the two has already cost time
-  over there; do not repeat it.
-- the `TDV2200KeyRegistry` both resolve through.
-
-### From TDV-Keys.md - useful, but still claims
-
-- **Screen model:** **80x25** cells (corrected 27-AUG by retroterm-09 from RetroTerm's EmulatorFactory - the TDV-Keys.md figure of 80x24 is the TDV 1200); per-cell attributes are character code,
-  bold/reverse/underline, a protection bit (SPA/EPA) and a G0-G3 character-set
-  selector. Double height/width lines take two lines of memory.
-- **Mode switching exists:** `CSI > 0 c` answers with firmware ID **115** (the
-  TDV signature); `CSI ? 40 h/l` selects TDV 2115 compatibility.
-- **The unique keys are the hard part** (Ronny, 27-AUG). HELP, DO, CANCEL,
-  COMMAND, FIND, SELECT, REMOVE, INSERT HERE, PREV/NEXT, KEY 21-32, plus soft
-  keys reprogrammable over DCS. The sequences listed in that guide are in ANSI
-  `ESC [ n ~` form, which the correction above says is **not** how a 2200
-  actually reports keys - so read them as "these functions exist", not as the
-  wire format. Mapping them onto a PS/2 or a MEGA65 keyboard is a design
-  problem either way - **stretch goal, not the first build.**
-
-### Still coming from retroterm-09
-
-Asked 27-AUG-2026; it is mid-session with Ronny on a Sixel test and will send:
-the must-have / nice-to-have / never-seen split of what SINTRAN III actually
-exercises, the geometry and attribute answer, and the traps list. Folded in
-here when it lands.
-
-## Scope - where the stages landed (30-AUG-2026)
-
-- **Stage A (TDV C0 glass TTY)** - built 27-AUG, **removed 30-AUG** when the
-  VT100 decision landed. Its history and the TDV C0 facts live on in
-  [docs/SPEC-tdv2200.md](docs/SPEC-tdv2200.md).
-- **Stage B (VT100 proper)** - **BUILT, and it is the terminal now.** See
-  "The terminal is a VT100" above.
-- **Stage C (TDV 2200)** - not planned. If it ever returns it is a delta on
-  the VT100 parser; `terminal_ctrl.v`'s header says where the ND finals and
-  private modes would hook in.
-- **Open:** eyes on the real screen (rendering confirmed good by Ronny
-  30-AUG) and the Norwegian layout positions at the real keyboard - the
-  set-2 scancodes themselves are settled against published references.

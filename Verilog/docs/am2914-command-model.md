@@ -381,9 +381,8 @@ Notes / uncertainties for this sequence:
   (LAA 5) after step 4 (loads status = winning V+1) and confirm a same-or-lower
   vector no longer asserts `IRQN` until cleared or status is reloaded via
   `LOSTA`. The FIDBO→status mapping is **straight-through** (`s_fidbo_2_0[i]=
-  FIDBO[i]`, `CGA_INTR_CNTLR.v:110-112`) — a 1↔2 swap here was a real fixed bug
-  (`CGA_INTR_CNTLR_tb.v` regression-guards it; see the 15-JUL entry in the RUN
-  analysis).
+  FIDBO[i]`, `CGA_INTR_CNTLR.v:110-112`) — a 1↔2 swap here is a bug
+  (`CGA_INTR_CNTLR_tb.v` regression-guards it).
 
 ---
 

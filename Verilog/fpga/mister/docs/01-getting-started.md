@@ -5,7 +5,7 @@ compile the core. If you only want to run the ready-built `.rbf`, use
 [`../../QUICKSTART-mister.md`](../../QUICKSTART-mister.md) instead - this doc is
 for setting up a build/debug environment.
 
-All links verified 2026-07-08.
+
 
 ## 1. Hardware checklist
 

@@ -1,7 +1,6 @@
 # Nexys 4 DDR SD-FAT test, with memory tests in the menu
 
 **Full path:** `Verilog/fpga/nexys4ddr/sd-fat-test/`
-**Date:** 20-AUG-2026.
 
 The hardware-proven SD/FAT test tool, ported to this board's **on-board
 microSD slot**, with two memory-test commands added to its menu.
