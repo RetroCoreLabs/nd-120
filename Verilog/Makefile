@@ -330,8 +330,8 @@ test-smd-boot:
 	@echo "  SMD BOOT GATE PASSED (1540& BPUN-booted and EXECUTED the program)"
 	@echo "===================================================================="
 
-# NDDeviceCore character-device RTL equivalence gate (Axis A of
-# ../../NDDeviceCore/docs/rtl-gate-plan.md). The portable C99 nd_lineprinter
+# NDDeviceCore character-device RTL equivalence gate (character devices: no
+# DMA, no memory backdoor). The portable C99 nd_lineprinter
 # core is registered on the C-model bus path (simDevices/NDDeviceCoreAdapter)
 # at IOX 0430-0433, and an ND-100 program hand-assembled by
 # tests/gen_democore_img.py drives it: write control (activate), then per

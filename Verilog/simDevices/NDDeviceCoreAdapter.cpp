@@ -5,7 +5,7 @@
 ** is the ONLY place the harness learns that NDDeviceCore exists, and it   **
 ** is compiled ONLY under -DND120_DEVICECORE (runSim: make DEVICECORE=1).  **
 **                                                                       **
-** Registered today (Axis A of docs/rtl-gate-plan.md - CHARACTER devices,  **
+** Registered today (CHARACTER devices,                                  **
 ** no DMA, no memory backdoor):                                            **
 **                                                                       **
 **   nd_lineprinter, thumbwheel 0  -> IOX 0430-0433, ident 03, level 10    **
