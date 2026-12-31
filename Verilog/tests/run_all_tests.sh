@@ -506,6 +506,8 @@ REGISTRY=(
   # service mode. Registers before each of 2.5 million instructions, every
   # write, every latch and LCD byte. About 15 minutes.
   "OPERATOR-PANEL/circuit/sim :: test-p3-chip :: TB_RESULT: PASS"
+  # HD44780_2X40: the panel's LCD controller against the HD44780U data sheet
+  "OPERATOR-PANEL/circuit/sim :: test-lcd     :: TB_RESULT: PASS"
   # MM58274 clock chip (34A) against its data sheet
   "CPU-BOARD-3202/circuit/sim :: test-mm58274         :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-mmucache  :: TB_RESULT: PASS"

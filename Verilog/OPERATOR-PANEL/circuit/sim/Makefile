@@ -24,7 +24,13 @@ test-p3-chip: | $(BUILD)
 	@grep -q "TB_RESULT: PASS" $(BUILD)/p3_chip.log
 	@rm -f $(BUILD)/p3_trace.txt $(BUILD)/p3_events.txt
 
+# The LCD controller model against the HD44780U data sheet.
+test-lcd: | $(BUILD)
+	$(IVERILOG) -g2012 -o $(BUILD)/HD44780_2X40_tb HD44780_2X40_tb.v $(CIRCUIT)/HD44780_2X40.v
+	$(VVP) $(BUILD)/HD44780_2X40_tb | tee $(BUILD)/lcd.log
+	@grep -q "TB_RESULT: PASS" $(BUILD)/lcd.log
+
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: test-p3-rom test-p3-chip clean
+.PHONY: test-p3-rom test-p3-chip test-lcd clean
