@@ -1,12 +1,13 @@
 # Multicycle proof: LAA_REG/LBA_REG -> WCS address pins (Nexys, FF mode)
 
-Written from static reading of the RTL only. No sim was run for
-this document; the one thing that still wants a sim check is listed at the
+This derivation is from reading the RTL only. It is not checked in
+simulation; what is not checked is listed at the
 end. All file references are the evidence; read them before doubting a step.
+The exception itself is in `nd120_timing.xdc`.
 
 ## The question
 
-Build 10 (clk=45, 22 ns) failed with the worst path
+At clk=45 (22 ns) with the cache on, the build fails timing with the worst path
 
 ```
 From: CORE/CPU_BOARD/CPU/PROC/CGA/DELILAH/MIC/LAA_REG/gen_enable.q_r_reg[2]_replica_5/C
@@ -120,8 +121,8 @@ capture:
   (Verilog/DELILAH-CPU/CGA_TRAP/circuit/CGA_TRAP_BRKDET.v:256-263,
   GATES_16, NAND with all-inverted inputs). ETRAP_n=1 forces TRAPN=1 no
   matter what the ALU is doing: TVEC deselected, the IPOS selector pinned.
-  The 1988 designers built this fence for exactly this hazard; we are
-  re-using their proof.
+  The 1988 designers built this fence for exactly this hazard; the
+  exception re-uses their proof.
 - **MAP fence.** MAP_n = ~(FORM & BRK_n & CC2 & TERM_n)
   (PAL_44307C.v:124). TERM_n=0 (TERM pulse) or CC2=0 (state a) forces
   MAP_n=1: the CD branch is deselected and the ALU-derived BRK_n cannot move
@@ -171,54 +172,49 @@ Sources deliberately NOT included, and why:
 
 - regREP / regW / regIW (MIC/MASEL): genuinely single-cycle. This is
   the microcode-JUMP route whose same-cycle transparency is load-bearing - a
-  1-cycle lag here was the Tang o06000 boot hang (CPU_CS_ACAL_17.v history
-  block). Relaxing it corrupts the machine.
-- WRF register file outputs: REJECTED. WRF write strobes fire in state b
+  1-cycle lag here hangs the boot at o06000 (seen on the Tang; see the
+  comment block in CPU_CS_ACAL_17.v). Relaxing it corrupts the machine.
+- WRF register file outputs: not included. WRF write strobes fire in state b
   (WRFSTB, PAL_44307C.v:102), so a WRF launch can be 1 clk before an
   open RWCS capture window with the trap fence already open - the +1 masking
-  proof does not hold for them. If they surface as the next worst source
-  they need their own analysis, not a copy of this exception.
+  proof does not hold for them.
 - ALUCLK-domain registers (ALU Q/F/flags): their enable is TERM-aligned like
-  MCLK, so the same proof likely holds, but I have not walked their extra
-  routes (CSEL/SC5/SC6 feed regREP_comb every cycle). Left out; add only
-  with the route walk done.
+  MCLK, but their extra
+  routes (CSEL/SC5/SC6 feed regREP_comb every cycle) are not walked. Left out.
 
-## Why this was never done before (timing.md lines 91-99)
+## Why the exception is this narrow
 
-Verilog/fpga/nexys4ddr/timing.md says a multicycle was "not done,
-deliberately" because the old Tang "52 ns WCS->ACAL" idea had no RTL proof
-and 45-50 MHz closed without it. Both halves were right: a blanket
+A blanket
 WCS->ACAL or ACAL->WCS multicycle would be WRONG (the regREP jump route is
-truly single-cycle - relaxing it re-creates the Tang o06000 hang class), and
-the cache-off build did close 22 ns without any exception (WNS +0.020 with
-physopt). Build 10 is a different netlist (the cache work); the added logic
-pushed this one family to 27.986 ns. This document is the missing RTL proof,
-and it is deliberately narrower than the Tang idea: source-scoped to the two
+truly single-cycle - relaxing it re-creates the o06000 hang class). The
+cache-off build closes 22 ns without any exception (WNS +0.020 with
+physopt); the cache logic pushes this one family to 27.986 ns. The exception
+is source-scoped to the two
 MCLK_EN operand-address registers.
 
 ## What this does NOT fix
 
-Build 10 reports 4248 failing endpoints; only the subset from LAA/LBA_REG to
+The clk=45 build with the cache has 4248 failing endpoints; only the subset
+from LAA/LBA_REG to
 the CS address pins is relieved here. The OTHER known family
 (WCS output -> CSIDBS decode -> ALU -> ALUCLK_EN -> WRF CE fanout,
-timing.md lines 47-68) is genuinely single-cycle (the microword decides
+see Verilog/fpga/nexys4ddr/timing.md) is genuinely single-cycle (the microword decides
 within its own cycle whether the WRF clocks at its end) and gets no
-exception from this work.
+exception.
 
-## Not established statically - how to settle it
+## What is not checked
 
-1. **The one load-bearing claim without a sim measurement:** that every
+1. **The one load-bearing claim without a simulation measurement:** that every
    MCLK rise is immediately followed by a cycle in which the machine is in
    TERM or state a (equivalently: at every posedge that closes a MACLK-high
-   cycle exactly 1 clk after MCLK_EN, TRAPN==1 and MAP_n==1). Derived from
-   the PAL equations above; a cheap check is an assertion in a CYC_36
-   testbench, or one run of the existing cycle-timeline tb
+   cycle exactly 1 clk after MCLK_EN, TRAPN==1 and MAP_n==1). It is derived from
+   the PAL equations above. A check is an assertion in a CYC_36
+   testbench, or the cycle-timeline tb
    (CPU-BOARD-3202/circuit/sim, make test-cycle-timeline) extended with
-   that predicate over a full runSim boot. Not run here (no-sim rule for
-   this task).
-2. RWCS cycles under a simultaneous trap: I claim spacing-2 captures are
-   possible there and sized N accordingly (the conservative direction). A
-   trace of TRAPN during RWCS would show whether even those exist.
-3. Whether LAA/LBA -> ICA -> MCA(L8) -> MAC endpoints (not constrained
-   here) are anywhere near failing. They did not appear as the worst path;
-   if they show up they are a separate family.
+   that predicate over a full runSim boot; it is not run for this
+   derivation.
+2. RWCS cycles under a simultaneous trap: spacing-2 captures are taken to be
+   possible there and N is sized accordingly (the conservative direction).
+   Whether they occur is not measured.
+3. The LAA/LBA -> ICA -> MCA(L8) -> MAC endpoints are not constrained
+   here. They do not appear as the worst path.

@@ -1,65 +1,76 @@
-# MEGA65 port - the living plan
+# ND-120 on the MEGA65: design and build notes
 
-**Next:** act on what the testers send back. Both `.cor` files are attached
-to the live release `bitstreams-2026-09` (uploaded 05-SEP-2026); the tester
-instructions are `../../QUICKSTART-mega65.md`. Nothing of this port is
-recorded as having run on a real MEGA65 yet.
+The core is a full ND-120: the CPU board, a TDV terminal with a working
+keyboard, floppy, tape and Winchester - for BOTH memory revisions of the
+MEGA65. There are no console-only or memtest-only cores. What a user does
+with the `.cor` files is in `../../QUICKSTART-mega65.md`.
 
-Rebuilt 04-SEP-2026 (both cores, ~19 min each): `nd120_mega65_r6_20MHz_115200.cor`
-(SDRAM, CPU 20 MHz, WNS +0.249 / WHS +0.002 ns, stamp `bc612ad+ 04-Sep-2026
-09:25`) and `nd120_mega65_rev3_13MHz_115200.cor` (HyperRAM, CPU 13.33 MHz,
-WNS +0.093 / WHS +0.032 ns, stamp `3e1f90c+ 04-Sep-2026 09:46`; the stamps
-differ only by a commit the build does not read - same sources). What
-changed since the 02-SEP cores: the boards' microcode preload is the RAW
-PROM word 0o2002 (decision of 02-SEP, `Verilog/docs/nd120-facts.md`), and
-RUN/STOP sends EXIT (SLUTT) - Alt+X proven on this path too
-(`sim/nd120_console_mega65_tb.v`). If a 02-SEP core (stamp `e5bdea5+`)
-is already out there, it has neither: RUN/STOP does nothing on it. Timing-clean incl. hold; the CGA IDB-loop DRC downgraded exactly as
-on the Nexys. Two hold constraints on the framework's clk live in
-`CORE/CORE.xdc` (a divider-feedback analysis artefact, and 100 ps of hold
-uncertainty because the router's hold estimate sat ~70 ps above sign-off).
+## The two cores
 
-Rewritten 02-SEP-2026. Ronny's requirement: the bitstream shall have a
-fully working ND-120 CPU, a TDV terminal with keys working, floppy, tape
-and Winchester working - for BOTH memory revisions. No console-only or
-memtest-only bitstreams go out.
+| Core | Memory | CPU clock | Timing |
+|---|---|---|---|
+| `nd120_mega65_r6_20MHz_115200.cor` | SDRAM | 20 MHz | WNS +0.249 / WHS +0.002 ns |
+| `nd120_mega65_rev3_13MHz_115200.cor` | HyperRAM | 13.33 MHz | WNS +0.093 / WHS +0.032 ns |
 
-## Decisions (Ronny, 02-SEP-2026)
+Each takes about 19 minutes to build. Both are timing-clean including hold;
+the CGA IDB-loop DRC is downgraded exactly as
+on the Nexys. The boards' microcode preload is the RAW
+PROM word 0o2002 (`Verilog/docs/nd120-facts.md`). RUN/STOP sends EXIT
+(SLUTT); Alt+X does the same (`sim/nd120_console_mega65_tb.v`).
+
+### The two hold constraints
+
+Two hold constraints on the framework's clk live in
+`CORE/CORE.xdc`: a false path for a divider-feedback analysis artefact, and
+100 ps of hold
+uncertainty because the router's hold estimate sits ~70 ps above sign-off.
+`build.tcl` also runs `phys_opt_design -hold_fix` after routing, and the
+timing gate checks hold as well as setup.
+
+### On hardware
+
+The R6 core has run on a real MEGA65: the CPU reaches the OPCOM `#` prompt.
+The R3 core is not tested on hardware.
+
+## Design choices
 
 1. **Both memories, two backends, picked by the board revision at build.**
    - R3 / R3A: the 8 MiB HyperRAM (all it has), through the framework's
      Avalon-MM port and the Nexys variable-latency seam.
    - R4/R5/R6: the 64 MB SDRAM, on the MiSTer/Tang sheet-49 bridge.
 2. **MiSTer2MEGA65 (M2M) for everything else:** per-revision tops, keyboard,
-   video (VGA + HDMI), virtual drives, OSD, `.cor` packaging. Costs accepted:
-   GPL-3 framework as a submodule of an MIT repo, mixed VHDL + Verilog
-   build, the QNICE disc-throughput question (unmeasured).
-3. **No MEGA65 here. Friends test.** Every bitstream must show its own
-   result on the MEGA65's screen and the case LED; one variable per send;
-   ask the tester's revision first.
+   video (VGA + HDMI), virtual drives, OSD, `.cor` packaging. What that
+   costs: a GPL-3 framework as a submodule of an MIT repo, a mixed VHDL +
+   Verilog build, and disc traffic served by QNICE (its throughput is not
+   measured).
+3. **Every core shows its own result on the MEGA65's screen and the case
+   LED**, because the cores are tested on machines far from where they are
+   built (see "Why the banner carries a build stamp").
 
-## What is built (02-SEP-2026)
+## What is built
 
 The whole machine, two revisions, one `build.tcl`:
 
-| Piece | File | Proof so far |
+| Piece | File | Proof |
 |---|---|---|
 | CPU board, bus devices, WCS microcode | `ND120_CORE` + the MiSTer `files.qip` list, defines as `fpga/mister/nd120.qsf` minus Quartus-only | boots SINTRAN on the DE10-Nano at these settings |
 | Main memory R4-R6 | `MEM_RAM_49_SDRAM` + `sdram18` (ND_SDRAM_PACK16 + DQ16, refresh 7 us), pins through `CORE/vhdl/framework-overrides/top_mega65-r{4,5,6}.vhd` | proven on the DE10-Nano's 16-bit module; the R6 chip is the same shape (32M x 16, A[12:0], BA[1:0]) |
 | Main memory R3 | `MEM_RAM_49_DDR2` (Nexys cache + MEM_HOLD) over `rtl/nd_avalon_port.v` on the framework's `hr_core_*` port, window at word 0x200000 | seam proven on the Nexys DDR2; the port passes `sim/nd_avalon_port_tb.v` (burst and single-beat, random wait/latency, 300 random ops); the HyperRAM controller is the framework's, proven in every M2M core |
 | Storage | `rtl/nd_storage_vdrives.v` (the MiSTer `nd_storage_hps.v` on vdrives' byte-wide bus) + `rtl/nd_storage_mega65_devices.v` (fd0 fd1 wd0 wd1 tape) | `sim/nd_storage_vdrives_tb.v` (8 checks) and `sim/nd_storage_mega65_devices_tb.v` (floppy R/W both drives, Winchester R/W both units, tape stream/rewind/EOF) against `sim/vdrives_model.v`; the vdrives side is the framework's, proven in the C64 core |
-| Console | `Verilog/Terminals/` on the framework's video, `rtl/m65_keys_to_ps2.v` + the shared TDV decoder, 7E1 UART bridge at 115200 | `sim/m65_keys_to_ps2_tb.v` (60 keycap checks), `sim/nd120_console_mega65_tb.v`; **`make vtest` (`sim/nd120_mega65_machine_tb.v`): the whole R6 machine booted in Verilator on a 16-bit SDRAM model, RETURN typed through the framework's key scan answered by MOPC with a new `#`, twice** - the full keyboard path scan -> decoder -> UART -> SC2661 -> MOPC, after the first tester reported the console keyboard dead; the console-only bitstreams (B1) closed timing on both revisions |
+| Console | `Verilog/Terminals/` on the framework's video, `rtl/m65_keys_to_ps2.v` + the shared TDV decoder, 7E1 UART bridge at 115200 | `sim/m65_keys_to_ps2_tb.v` (60 keycap checks), `sim/nd120_console_mega65_tb.v`; **`make vtest` (`sim/nd120_mega65_machine_tb.v`): the whole R6 machine booted in Verilator on a 16-bit SDRAM model, RETURN typed through the framework's key scan answered by MOPC with a new `#`, twice** - the full keyboard path scan -> decoder -> UART -> SC2661 -> MOPC |
 | Machine top | `rtl/nd120_mega65_machine.v` (Verilog) under `CORE/vhdl/main.vhd` + `mega65.vhd` (VHDL skin, vdrives x5, HyperRAM port, SDRAM pins, OSD: text colour, panel, cache, HDMI mode) | Verilator lint clean in both memory configurations (`sim/lint_machine.sh sdram|hyperram`); Vivado elaborates and synthesises the whole thing |
 | Clocks | `CORE/vhdl/clk.vhd`: one MMCM -> 40 MHz main (SDRAM bridge, the framework's keyboard scan), **25.197 MHz console clock** on the fractional CLKOUT0 (the whole console: 640x480@60 pixels, keyboard decoder, UART bridge; see the budget below), CPU 20 MHz on R4-R6 / **13.333 MHz on R3** (the R3 netlist times the CGA IDB ring through a longer loop-break, 57 ns; the period is made to fit it rather than untiming the internal data bus), 40 MHz @180 SDRAM chip; `CORE.xdc` names them; `build.tcl` bounds cpu_clk<->qnice_clk, cpu_clk<->hr_clk and the crossings into pix_clk with `set_max_delay -datapath_only` | the bridge's "same PLL" rule holds by construction |
-| Packaging | `make all BOARD=r6` / `r3` -> `build/<board>/nd120_mega65_<board>.cor` via `coretool` (model byte, CRC, FPGA-part check); `.cor` version = the banner stamp | `--verify` on both |
+| Packaging | `make all BOARD=r6` / `r3` -> `<build>/<board>/nd120_mega65_<board>.cor` (`<build>` is `$ND120_BUILD_DIR/mega65`) via `coretool` (model byte, CRC, FPGA-part check); `.cor` version = the banner stamp | `--verify` on both |
 | Boot verdict without a monitor | case power LED: amber = self-test running / halted, green = MACL2 reached (self-test passed) | wired from the CPU board's own green lamp |
 
 ### Video data rate and the HyperRAM budget
 
-The first R6 tester's picture tore in every HDMI mode above 480p (diagonal
-streaks, colour noise, the panel drawn twice) and showed red flecks in
-720x480; the welcome screen and the framework menu were clean. The cause is
-the data rate of our picture into the framework's HDMI path, not sync:
+The console picture is 640x480 at 16 bpp on its own 25.197 MHz clock. An
+800x600, 24 bpp picture tears in every HDMI mode above 480p (diagonal
+streaks, colour noise, the panel drawn twice) and shows red flecks in
+720x480, while the welcome screen and the framework menu stay clean. The
+cause is the data rate of the console picture into the framework's HDMI
+path, not sync:
 
 - The framework's `ascal` rescaler stores every input pixel in the board's
   HyperRAM and reads it back for the HDMI mode. That is ONE 8-bit chip at
@@ -72,49 +83,52 @@ the data rate of our picture into the framework's HDMI path, not sync:
   2 + 75 + 74 = **151 clocks** of filling, or the input overwrites it and that
   chunk is lost. At 24 bpp a 128-byte chunk is 42 2/3 pixels, so a lost chunk
   also rotates R/G/B for the rest of the line - the colour noise.
-- 800x600 at 40 Mpx/s x 24 bpp filled a half every **107 clocks**: lost
-  chunks whenever the output side was reading, which in 720p is nearly
+- 800x600 at 40 Mpx/s x 24 bpp fills a half every **107 clocks**: chunks
+  are lost whenever the output side is reading, which in 720p is nearly
   always. The other M2M cores feed the rescaler 7.9 Mpx/s (C64) and
-  14.3 Mpx/s (Apple II); we fed it 2.8x anything it had been used with.
+  14.3 Mpx/s (Apple II); 40 Mpx/s is 2.8x anything it had been used with.
 
 | console into the rescaler | half-buffer fill | margin vs 151 | chip load, 720p60 |
 |---|---|---|---|
-| 800x600 @ 40 MHz, 24 bpp (first release) | 107 clocks | **-44** | 105 % |
+| 800x600 @ 40 MHz, 24 bpp (tears) | 107 clocks | **-44** | 105 % |
 | 800x600 @ 40 MHz, 16 bpp | 160 | +9 (+2 after the 5-clock toggle delay) | 72 % |
 | 640x480 @ 25.2 MHz, 24 bpp | 169 | +18 | 67 % |
-| **640x480 @ 25.2 MHz, 16 bpp (now)** | 254 | **+103** | 45 % |
+| **640x480 @ 25.2 MHz, 16 bpp (as built)** | 254 | **+103** | 45 % |
 
 Load = (write bursts + read bursts per second) x 75 clocks / 100 MHz; reads
 are one input line per input line per frame (nearest-neighbour, `o_readlev`).
-In 480p/576p the rescaler downscales first and the first release ran at
-~75 %, which is why those modes were nearly clean. Where it is implemented:
+In 480p/576p the rescaler downscales first and 800x600 at 24 bpp runs at
+~75 %, which is why those modes are nearly clean. Where it is implemented:
 the pixel clock in `CORE/vhdl/clk.vhd`, the 640x480 parameters in
 `rtl/nd120_console_mega65.v`, the 16 bpp format in
 `CORE/vhdl/framework-overrides/digital_pipeline.vhd` (the framework hard-wires
 24 bpp), `VGA_DX/DY` in `globals.vhd`, the OSM texts re-wrapped to 38
 columns in `config.vhd`.
 
-**First full R6 build (02-SEP 15:32):** synthesis and implementation went
-through; WNS -0.174 ns on 17 endpoints that were ONE bug (vdrives' mount
-records left in the wrong clock domain - fixed), and 26 hold misses on the
-framework's MMCM DRP pins that the router believed it had fixed (its own
-summary said +0.053, sign-off said -0.491) - `phys_opt_design -hold_fix`
-added after routing, and the timing gate now checks hold too. The
-combinatorial-loop DRC alerts (16 loops, same nets, same sizes) exist in
-the deployed Nexys build.
+The router's own hold summary can pass while sign-off fails on the
+framework's MMCM DRP pins (its
+summary said +0.053, sign-off said -0.491 on 26 endpoints), which is why
+`phys_opt_design -hold_fix`
+runs after routing and the timing gate checks hold. The
+combinatorial-loop DRC alerts (16 loops, same nets, same sizes) are the
+ones of the deployed Nexys build.
 
-## Remote-testing gate (still binding)
+## Why the banner carries a build stamp
+
+The cores are not tested where they are built: there is no MEGA65 at the
+build machine, and a core goes to someone else's MEGA65. So:
 
 1. Every bitstream diagnoses itself on the MEGA65's own screen and LED.
-2. Results come back as a photograph: banner with git hash + date + board
-   revision + memory, the SINTRAN start-up text, the LED colour.
-3. One variable per send.
-4. Ask the revision first (RESTORE ~2 s, HELP: "MEGA65 MODEL"); the flash
+2. A result is a photograph: the banner with git hash + date + board
+   revision + memory, the SINTRAN start-up text, the LED colour. The stamp
+   says exactly which build the photograph is of, and the banner's memory
+   line says which backend.
+3. The board revision is read on the MEGA65 itself (RESTORE ~2 s, HELP:
+   "MEGA65 MODEL"); the flash
    menu refuses a wrong-model `.cor`.
-5. Everything provable in simulation is proven there first; every new file
-   has a bench registered in `Verilog/tests/run_all_tests.sh`.
+4. Every file has a bench registered in `Verilog/tests/run_all_tests.sh`.
 
-## Toolchain facts (B0, 02-SEP-2026)
+## Toolchain facts
 
 1. `.v` files of the framework must be read as SystemVerilog under 2026.1.
 2. `auto_detect_xpm` before `synth_design`, or the XPM CDC false paths are
@@ -137,65 +151,64 @@ the deployed Nexys build.
    and the build stops when that file changes (a submodule bump), so an
    override is re-made, never silently kept.
 7. VHDL file paths in `globals.vhd` resolve relative to the reading VHDL
-   file; our `CORE/` is one level above the submodule, so the firmware
-   path gained one `../`.
+   file; this port's `CORE/` is one level above the submodule, so the firmware
+   path has one more `../`.
 
-## Found by the first tester: keyboard and Help key dead
+## Keyboard and Help key dead: the framework firmware freeze (issue #58)
 
-The report was "the keyboard does not work at all, the Help key neither",
-with the CPU at the OPCOM `#` prompt. The whole keyboard path of OUR code
-(framework scan -> `m65_keys_to_ps2` -> `ps2_decoder_tdv` -> UART -> CPU)
-answers a RETURN in the full-machine Verilator bench (`make vtest`), so the
-fault was looked for in what runs beside it: the framework's QNICE Shell.
+The symptom: the keyboard does not work at all, the Help key neither,
+with the CPU at the OPCOM `#` prompt. It is not the keyboard path of this
+core (framework scan -> `m65_keys_to_ps2` -> `ps2_decoder_tdv` -> UART -> CPU),
+which answers a RETURN in the full-machine Verilator bench (`make vtest` in
+`sim/`). It is the framework's QNICE Shell, which runs beside it.
 
 The cause is a V2.0.1 firmware bug, upstream issue sy2002/MiSTer2MEGA65#58:
 `ROSM_SAVE` (`M2M/rom/options.asm`) walks the virtual drives before saving
 the menu settings and keeps the drive number in R8, the register
 `VD_DRV_READ` returns its result in. With clean write caches R8 alternates
-0,1,0,1 for ever. The loop is left by accident with one drive; we have five
-(`C_VDNUM`), and the code only runs with a settings file on the card - we
-ship `/nd120/nd120cfg`. So QNICE froze the moment the tester closed the
-Help menu (the HDMI-mode photo proves the menu was used). The keyboard is
+0,1,0,1 for ever. The loop is left by accident with one drive; this core has five
+(`C_VDNUM`), and the code only runs with a settings file on the card - the
+core ships `/nd120/nd120cfg`. So QNICE freezes the moment the Help menu is
+closed. The keyboard is
 disconnected from the core while the menu is open (`KEYBOARD_AT_OSD` false,
 `gencfg.asm RP_OPTM_START`) and reconnected only AFTER `ROSM_SAVE`
-(`HELP_MENU`), so the freeze left the core without a keyboard and the Help
-key dead - both symptoms, one fault. The shipped ROM's listing has the loop
-at 0x2BE5-0x2BF0, where the upstream reporter found QNICE stuck.
+(`HELP_MENU`), so the freeze leaves the core without a keyboard and the Help
+key dead - both symptoms, one fault. In the unfixed ROM's listing the loop
+is at 0x2BE5-0x2BF0, where the upstream reporter found QNICE stuck.
 
-Upstream fixed it on `develop` (commit `bcb34f4`, planned for V2.1.0); that
+Upstream fixed it on `develop` (planned for V2.1.0); that
 fix is `CORE/m2m-rom/framework-overrides/options.asm` here (toolchain fact 6
-above). Related upstream reports worth knowing when a tester says "no
+above). `make rom` prints an `OVERRIDE:` line when the fixed file is used.
+Related upstream reports worth knowing for "no
 keyboard, no menu": #82 (a short reset while QNICE waits on a HyperRAM read
-hangs QNICE; watchdog in `qnice2hyperram` on `develop`, R3 only for us) and
+hangs QNICE; watchdog in `qnice2hyperram` on `develop`, R3 only for this
+port) and
 #59 (QNICE stuck in `HANDLE_DRV_RD` with disc images in HyperRAM; open).
 
-## Open questions only the board can answer
+## Not measured, not tested on hardware
 
-- **HyperRAM latency vs SINTRAN (R3).** MEM_HOLD absorbs it; the number is
-  unmeasured. The banner's memory line says which backend a photo is of.
-- **QNICE-served disc throughput.** Sized for floppy-class traffic in the
+- **HyperRAM latency under SINTRAN (R3).** MEM_HOLD absorbs it; the number is
+  not measured.
+- **QNICE-served disc throughput.** It is sized for floppy-class traffic in the
   framework's own cores; SINTRAN pages at Winchester rates. If the machine
-  runs but crawls, this is where to look; the fallback is a small
-  standalone benchmark bitstream (random-LBA `sd_rd -> ack` on a 75 MB
-  image) - never a probe on the SINTRAN console (Ronny, 02-SEP-2026).
+  runs but crawls, this is where to look. It is not measured.
 - **The R6 SDRAM bridge on this chip.** Same geometry as the DE10-Nano
-  module; refresh 7 us for 8192 rows. Unverified on the MEGA65's pins and
-  trace lengths; no I/O timing constraints, as on the MiSTer.
-- Automount / image folder conventions of the framework (`/nd120`).
+  module; refresh 7 us for 8192 rows. There are no I/O timing constraints,
+  as on the MiSTer.
 
 ## Layout under `Verilog/fpga/mega65/`
 
 | Path | What |
 |---|---|
 | `m2m/` | git submodule -> sy2002/MiSTer2MEGA65 @ `423ba6e`; its own `M2M/QNICE` submodule inside |
-| `CORE/` | our side of M2M's `CORE/` contract (the framework's template, edited): `vhdl/mega65.vhd` (wrapper), `vhdl/main.vhd` (VHDL skin over the Verilog machine), `vhdl/clk.vhd`, `vhdl/config.vhd` (OSD texts + menu), `vhdl/globals.vhd` (5 vdrives), `vhdl/framework-overrides/top_mega65-r*.vhd` (SDRAM pins into the core), `CORE.xdc`, `m2m-rom/` (firmware build; `m2m-rom/framework-overrides/` = fixed copies of framework `M2M/rom/` files). Capital CORE because the framework's `#include "../../CORE/..."` depends on it |
+| `CORE/` | this port's side of M2M's `CORE/` contract (the framework's template, edited): `vhdl/mega65.vhd` (wrapper), `vhdl/main.vhd` (VHDL skin over the Verilog machine), `vhdl/clk.vhd`, `vhdl/config.vhd` (OSD texts + menu), `vhdl/globals.vhd` (5 vdrives), `vhdl/framework-overrides/top_mega65-r*.vhd` (SDRAM pins into the core), `CORE.xdc`, `m2m-rom/` (firmware build; `m2m-rom/framework-overrides/` = fixed copies of framework `M2M/rom/` files). Capital CORE because the framework's `#include "../../CORE/..."` depends on it |
 | `rtl/` | the Verilog: `nd120_mega65_machine.v`, `nd120_console_mega65.v`, `m65_keys_to_ps2.v`, `nd_storage_mega65_devices.v`, `nd_storage_vdrives.v`, `nd_avalon_port.v` |
 | `sim/` | one bench per file + `vdrives_model.v`, `lint_machine.sh`; `make all` runs them; registered in `Verilog/tests/run_all_tests.sh` |
-| `build.tcl`, `Makefile` | `make toolchain` once, `make all BOARD=r3|r4|r5|r6` -> `.bit` + `.cor` under `build/<board>/` |
-| `../QUICKSTART-mega65.md` | what goes to a tester |
+| `build.tcl`, `Makefile` | `make toolchain` once, `make all BOARD=r3|r4|r5|r6` -> `.bit` + `.cor` under `<build>/<board>/` (`<build>` is `$ND120_BUILD_DIR/mega65`) |
+| `../QUICKSTART-mega65.md` | what goes with the `.cor` files to a user |
 | `tools/` | gitignored; `coretool` lands here |
 
-**Isolation rule (Ronny, 27-AUG):** everything for this port lives under
-`fpga/mega65/`. The one shared-RTL change: `Verilog/Terminals/` gained
-`hblank`/`vblank` outputs (additive; the framework needs the two halves of
+Everything for this port lives under
+`fpga/mega65/`. The one shared-RTL piece: `Verilog/Terminals/` has
+`hblank`/`vblank` outputs (the framework needs the two halves of
 `de`).

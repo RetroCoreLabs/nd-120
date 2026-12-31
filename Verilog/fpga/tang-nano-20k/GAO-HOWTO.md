@@ -1,14 +1,13 @@
 # GAO (Gowin Analyzer Oscilloscope) capture on the Tang Nano 20K
 
-Date: 17-JUL-2026. Written for the S1 experiment from
-Verilog/docs/tang-masked-grant-audit.md (deleted, in git history) - capture the CGA_INTR grant chain
-(int_req_q, INTRQN, PICV, mask/request bit 10, CSA) around a spurious
-PIL 0 -> 10 grant. **That fault was solved (see
-`ANALYSIS-cga-intr-masked-grant-root-cause.md`).** The GAO mechanics below
-(build hook, cable handover, launching the analyzer, troubleshooting) are
-general; the signal list and trigger are what `src/nd120_tang20k_gao.rao`
-holds today - change the .rao for a different question. The campaign-only
-"what decides S1" reading guide was cut (git history keeps it).
+How to capture internal nets of the running ND-120 with Gowin's on-chip
+logic analyzer. The GAO mechanics below (build hook, cable handover,
+launching the analyzer, troubleshooting) are general. The signal list and
+trigger are what `src/nd120_tang20k_gao.rao` holds: the CGA_INTR grant chain
+(int_req_q, INTRQN, PICV, mask/request bit 10, CSA) around a
+PIL 0 -> 10 grant with no cause (described in
+`ANALYSIS-cga-intr-masked-grant-root-cause.md`). Change the .rao for a
+different question.
 
 Every claim in this document is tagged VERIFIED (read from the named
 Gowin document / repo file / synthesized netlist) or INFERRED (labelled).
@@ -16,7 +15,7 @@ Sources with URLs are at the end.
 
 ---
 
-## 1. What was built
+## 1. What is in the repository
 
 - GAO config file (RTL-mode, Standard):
   Verilog/fpga/tang-nano-20k/src/nd120_tang20k_gao.rao
@@ -25,7 +24,7 @@ Sources with URLs are at the end.
   (adds `add_file -type gao src/nd120_tang20k_gao.rao` when
   build/gao_enable.flag exists)
   Verilog/fpga/tang-nano-20k/gowin_build.ps1
-  (new `-Gao` switch writes/removes the flag; a build WITHOUT -Gao is
+  (the `-Gao` switch writes/removes the flag; a build WITHOUT -Gao is
   always GAO-free)
 - Inert keep-pragmas (`/* synthesis syn_keep=1 */`, a trailing comment
   that Verilator, iverilog and yosys all ignore - verified by compiling a
@@ -38,10 +37,10 @@ Sources with URLs are at the end.
   - Verilog/DELILAH-CPU/CGA_INTR/circuit/CGA_INTR_CNTLR_IRQ.v (s_lreq_15_0, s_picmask_15_0_n_out)
   - Verilog/fpga/tang-nano-20k/src/ND120_TANG20K_TOP.v (CSA_12_0)
 
-Why RTL mode (.rao) and not post-synthesis (.gao): the synthesized
-netlist on disk
-(Verilog/fpga/tang-nano-20k/build/nd120_tang20k_build/impl/gwsynthesis/nd120_tang20k_build.vg)
-was inspected directly: deep module boundaries are restructured and most
+Why RTL mode (.rao) and not post-synthesis (.gao): in the synthesized
+netlist
+(`impl/gwsynthesis/nd120_tang20k_build.vg` in the build folder)
+deep module boundaries are restructured and most
 of the wanted nets are renamed to synthetic `n7_*` style names
 (s_int_req_qn, HVE, INTRQN etc. do not survive under their RTL names).
 Post-synthesis signal selection would therefore break on every rebuild.
@@ -74,23 +73,23 @@ Hierarchy prefix (instance names VERIFIED in the RTL):
 All of these net and instance names were VERIFIED by reading the RTL
 files listed in section 1 (they are declared wires in those modules).
 
-## 3. Trigger choice (documented decision)
+## 3. Trigger choice
 
 Trigger = **M0: rising edge of HVE while PICV == 2** (match value
 `R010` over the 4-bit trigger port {s_hve, s_picv[2], s_picv[1],
 s_picv[0]}). That is the high-chip claim of vector 2 = the level-10
-grant itself - exactly the fatal event, and nothing else:
+grant itself, and nothing else:
 
-- Plain "falling edge of INTRQN" (the task's first suggestion) is wired
+- Plain "falling edge of INTRQN" is wired
   as match unit M1 but NOT used in the trigger expression, because
-  INTRQN also asserts on every panel/RTC/console event (audit section
-  1e: PANN reaches INTRQN with no mask term), so it would trigger on the
-  first console keystroke instead of the bug.
+  INTRQN also asserts on every panel/RTC/console event (PANN reaches
+  INTRQN with no mask term), so it would trigger on the
+  first console keystroke.
 - "PIL changes" is not directly triggerable: PIL is microcode-held state
   (register file), not a discrete RTL net in the grant chain.
 - Normal RTC/panel dispatches claim vector 5 (level 13), and the
   tape/SD storm pends level 12 (vector 4) - neither matches `010`, so
-  the first trigger IS the spurious level-10 claim.
+  the first trigger IS a level-10 claim.
 
 Trigger position 512 of 1024: 512 samples of pre-trigger history (the
 IOF decode, MCLK phases, int_req_q state leading in) and 512 samples of
@@ -108,11 +107,11 @@ so plan trigger changes via the .rao.
 
 ## 4. Resource budget (why the window is 1024 samples, not 4096)
 
-On 17-JUL-2026 the GAO-free Gowin EDA build used 43 of 46 BSRAM blocks (94%,
-SP 34 + SDPB 9 - VERIFIED in
-Verilog/fpga/tang-nano-20k/build/nd120_tang20k_build/impl/pnr/nd120_tang20k_build.rpt.txt).
-Only 3 blocks were free. (The storage build measured 3-AUG-2026 is at
-96% - re-read the current `.rpt` before sizing a capture.)
+The capture is sized for a GAO-free Gowin EDA build that uses 43 of 46 BSRAM
+blocks (94%, SP 34 + SDPB 9 - VERIFIED in
+`impl/pnr/nd120_tang20k_build.rpt.txt` in the build folder), which leaves 3
+blocks free. A build with the storage devices is at 96% - read the `.rpt`
+of your own build before sizing a capture.
 
 - 28 capture bits x 1024 depth fits in 2 BSRAM (1Kx18 mode x2 = 36
   bits) - leaves 1 block spare. (BSRAM mode geometry is standard GW2A;
@@ -131,8 +130,7 @@ Only 3 blocks were free. (The storage build measured 3-AUG-2026 is at
     cd Verilog/fpga/tang-nano-20k
     .\gowin_build.ps1 -Variant full -Gao
 
-Pick the variant the fault shows on (`-Variant full` was used for the
-17-JUL capture). `-Gao` writes build\gao_enable.flag; gowin_build.tcl then
+Pick the variant the fault shows on. `-Gao` writes build\gao_enable.flag; gowin_build.tcl then
 adds the .rao. A later build WITHOUT `-Gao` removes the flag - no sticky
 state.
 
@@ -159,22 +157,19 @@ Verify GAO really got inserted before flashing:
   Cable (FT2CH), Gowin USB Cable (WINUSB), Parallel Port (VERIFIED,
   SUG114). **Select "Gowin USB Cable (FT2CH)"** - that is the
   FTDI-2232-protocol option.
-- That the BL616's FT2232 emulation is good enough for the Gowin
-  programmer/GAO is INFERRED from the FTDI emulation + community usage
-  of Gowin IDE with Sipeed Tang boards; it is NOT verified on this
-  board here. If the cable scan finds nothing on FT2CH:
+- The BL616's FT2232 emulation works with the Gowin programmer and GAO
+  on this board (see "The cable" below). If the cable scan finds nothing
+  on FT2CH:
   1. check the USB attachment (next section),
-  2. try the WINUSB option,
-  3. worst case the Gowin tools need a real FTDI/Gowin dongle on the
-     board's external JTAG pins - report back and we wire that.
+  2. try the WINUSB option.
 
 ### usbipd handover (the single most likely stumbling block)
 
 GAO runs on WINDOWS, so the board must NOT be attached to WSL during
 capture. In an admin PowerShell:
 
-    usbipd list                     # find the Sipeed/FTDI device (task notes busid 2-3;
-                                    # earlier sessions saw 3-3 - trust `usbipd list`, not memory)
+    usbipd list                     # find the Sipeed/FTDI device (the busid changes;
+                                    # read it from this list every time)
     usbipd detach --busid <busid>   # give it back to Windows
 
 After the session, to return to the WSL flow:
@@ -185,11 +180,11 @@ After the session, to return to the WSL flow:
 Verilog/fpga/tang-nano-20k/usb-attach.sh, or `make usb`.)
 
 Console note: while the board is on Windows, the OPCOM console (115200
-7E1 since 27-AUG-2026; 9600 before) is the OTHER channel of the same USB device - use a Windows
+7E1) is the OTHER channel of the same USB device - use a Windows
 terminal (PuTTY / TeraTerm) on the COM port that appears, NOT the WSL
 picocom. JTAG and UART are separate channels of the FT2232 emulation, so
 GAO capture and the console can run at the same time (INFERRED - the
-channels are independent in a real FT2232; verify on first session).
+channels are independent in a real FT2232; not tested on this board).
 
 ### Launching the tools (VERIFIED on this board)
 
@@ -207,9 +202,9 @@ the `.rao` from the GUI (File -> Open ->
 
 (From WSL, prefix with `powershell.exe -Command "..."`.)
 
-### The cable / "Can not set device" resolution (VERIFIED)
+### The cable, and "Can not set device" (VERIFIED)
 
-"Can not set device" here was NOT a wrong device name - it is the tool
+"Can not set device" is NOT a wrong device name - it is the tool
 not being pointed at a JTAG cable PORT. Confirm and select the cable via
 the **Programmer** first (it shares the cable stack), then use the SAME
 port in the analyzer:
@@ -218,14 +213,12 @@ port in the analyzer:
     Cable found: Gowin USB Cable(FT2CH)/0/4913/null   (USB location 4913)
     Cable found: Gowin USB Cable(FT2CH)/1/4914/null   (USB location 4914)
   Series GW2AR, Device **GW2AR-18C**, IDCODE reads back - so the FT2232
-  emulation IS good enough (this retires the "might need a real dongle"
-  worry from section 6 for THIS board).
+  emulation is good enough on this board; no separate dongle is needed.
 - **Two ports**: `/0/4913` = channel 0 = the JTAG interface the analyzer
   wants (4914 is the other FT2232 channel). Frequency 0.5 MHz is fine.
 - **DO NOT press Program in the Programmer.** Its default FS File may
-  point at a STALE bitstream (seen: `...\ND-120-Gowin\...`, NOT our
-  tang-nano-20k build) - programming it would overwrite the running GAO
-  bitstream. The Programmer is only used here to confirm/Save the cable;
+  point at a STALE bitstream from another project - programming it would
+  overwrite the running GAO bitstream. The Programmer is only used here to confirm/Save the cable;
   the board is already flashed (openFPGALoader `make load-gowin`, or the
   Programmer pointed at the CORRECT
   `...\build\nd120_tang20k_build\impl\pnr\nd120_tang20k_build.fs`).
@@ -234,7 +227,7 @@ port in the analyzer:
   bitstream. (If a driver-layer failure appears instead - the tool cannot
   see any cable while the COM terminal works - Windows has only the FTDI
   VCP driver bound; install the FTDI CDM combined driver (D2XX+VCP),
-  replug once, retry. Not needed on this board as of 17-JUL.)
+  replug once, retry. It was not needed on this board.)
 
 ## 7. Capture session, step by step
 
@@ -246,16 +239,10 @@ port in the analyzer:
      (`<Gowin install>\IDE\bin\gw_ide.exe`), menu
      Tools -> Gowin Analyzer Oscilloscope, then toolbar Open and select
      Verilog/fpga/tang-nano-20k/src/nd120_tang20k_gao.rao
-   - Standalone exe:
-     <Gowin install>\IDE\bin\gao_analyzer.exe
-       -series GW2AR -device GW2AR-18C
-       -gao Verilog/fpga/tang-nano-20k/src/nd120_tang20k_gao.rao
-       -fs Verilog/fpga/tang-nano-20k/build/nd120_tang20k_build/impl/pnr/nd120_tang20k_build.fs
-     (-series and -device are mandatory, -gao and -fs optional -
-     VERIFIED argument list from SUG114; the exact -series/-device
-     strings for this part are INFERRED from the SUG114 example format
-     "GW1N-4D = type + version". Our part is GW2AR-18C, device version
-     C.)
+   - Standalone exe: `<Gowin install>\IDE\bin\gao_analyzer.exe`, started
+     with no arguments, then open the .rao from the GUI (section 6).
+     SUG114 documents `-series`, `-device`, `-gao` and `-fs` arguments,
+     but passing them gives "Can not set device" on this install.
 4. Cable: select Gowin USB Cable (FT2CH); use the scan button so the
    location/SN fills in.
 5. Program the FPGA with the GAO bitstream (the analyzer's built-in
@@ -269,8 +256,8 @@ port in the analyzer:
 7. Reproduce the fault on the Windows COM console. The trigger fires and
    the waveform view fills with 512 pre / 512 post samples.
    - If nothing triggers, click Force Trigger (F3) to grab a window
-     anyway and look at the state, and consider the M1 (INTRQN)
-     expression for the next build.
+     anyway and look at the state; the M1 (INTRQN) expression is the
+     other trigger (section 3).
 8. Export: toolbar Export -> format CSV (also VCD if wanted - GTKWave
    reads it with the existing tooling). Default export dir is
    impl/wave under the project, i.e.
@@ -299,8 +286,8 @@ port in the analyzer:
   GUI project as a GAO config file - .rao files are referenced in
   .gprj as `type="file.gao"`, VERIFIED in the nestang reference
   project - or double-click it), use the Search Nets dialog to re-pick
-  the signal, save. Names were verified against today's RTL; a future
-  rename in CGA_INTR will break the config loudly, not silently.
+  the signal, save. A rename in CGA_INTR breaks the config loudly, not
+  silently.
 - Match-type dropdown: the .rao sets match_type="1" intending "Basic
   w/edges" (needed for the R and F edge values). The numeric encoding
   of that enum is INFERRED from the documented dropdown order (Basic,
@@ -330,7 +317,7 @@ VERIFIED (from the named source):
 - `add_file -type gao <file>.rao` in a gw_sh Tcl script: SUG1220
   (add_file supports type gao) + two real gw_sh build scripts (pctang
   build.tcl, MSXgoauld_tn20k fpga/build.tcl).
-- Analyzer usage: Tools menu / gao_analyzer.exe and its arguments,
+- Analyzer usage: Tools menu / gao_analyzer.exe,
   cable list incl. FT2CH, Start/AutoRun/ForceTrigger/Stop = F1-F4,
   Export CSV/VCD/PRN/GWD and default impl/wave path, jtagserver:
   SUG114-3.4.4E; GAO time/resource lines in reports: SUG100-4.4.6E.
@@ -340,16 +327,16 @@ VERIFIED (from the named source):
   build/nd120_tang20k_build/impl/gwsynthesis/nd120_tang20k_build.vg.
 - BSRAM 43/46 headroom: build/.../impl/pnr/nd120_tang20k_build.rpt.txt.
 - syn_keep comment pragma inert for Verilator/iverilog/yosys: compiled
-  a probe module with all three locally. The "signals optimized away
+  a probe module with all three. The "signals optimized away
   unless syn_keep" hazard itself: nand2mario's Tang tips page.
 - Dynamic trigger expressions can consume BSRAM (2 in the SUG114
   example): SUG114.
+- The BL616 FT2232 emulation works with the Gowin FT2CH cable driver:
+  cable scan and IDCODE read on this board (section 6).
 
 INFERRED (labelled in the text above):
 - match_type numeric encoding 1 = "Basic w/edges" (dropdown order).
-- BL616 FT2232 emulation works with the Gowin FT2CH cable driver.
 - JTAG + UART channels usable concurrently on the emulated FT2232.
-- Exact -series/-device strings for gao_analyzer.exe on GW2AR-18C.
 - GAO capture works on a bitstream loaded by openFPGALoader (GAO_ID
   match is the requirement).
 - programmer_cli.exe install path.

@@ -15,8 +15,7 @@ the plan; (2) keyboard and HELP key dead - the framework's V2.0.1 Shell
 froze on closing the Help menu (upstream MiSTer2MEGA65 issue #58, every
 core with two or more drives and a settings file), fixed by a firmware
 override in `CORE/m2m-rom/framework-overrides/`. Both in
-[`docs/00-plan.md`](docs/00-plan.md), the living plan with a "Next" line at
-the top. R3 has not been on hardware yet.
+[`docs/00-plan.md`](docs/00-plan.md), the design and build notes. R3 has not been on hardware yet.
 
 **Two memories, picked by the board revision at build** (Ronny's decision):
 
@@ -69,7 +68,7 @@ Verified from the mega65-core build scripts and board XDCs
 
 | File | Purpose |
 |---|---|
-| [`docs/00-plan.md`](docs/00-plan.md) | The living plan: decisions, verified framework facts, the two memory backends, build sequence B0-B5, layout |
+| [`docs/00-plan.md`](docs/00-plan.md) | Design and build notes: design choices, framework facts, the two memory backends, toolchain facts, layout |
 | `m2m/` | MiSTer2MEGA65 framework, git submodule (`git submodule update --init --recursive`) |
 | `Makefile`, `build.tcl` | `make toolchain` (once), `make all BOARD=r6` (or r3/r4/r5) -> `$ND120_BUILD_DIR/mega65/<board>/nd120_mega65_<board>.bit` + `.cor` (with every report, run folder and Vivado's own files). Works on Vivado 2026.1. Settings: `ND120_VIVADO` and `ND120_BUILD_DIR` in `local.mk` at the repository root, written by `python3 configure.py` (which also checks out the `m2m` submodule) - see [CONTRIBUTING.md - Local settings](../../../CONTRIBUTING.md#local-settings) |
 | `CORE/` | our side of the framework contract (the framework's `CORE/` template, copied and edited): `vhdl/main.vhd` is the thin VHDL skin over our Verilog, `vhdl/config.vhd` the OSD texts/menu, `CORE.xdc` our constraints, `m2m-rom/` the QNICE firmware build; `vhdl/framework-overrides/` and `m2m-rom/framework-overrides/` hold our fixed copies of framework files (VHDL and firmware), substituted at build time - see the plan's toolchain facts |

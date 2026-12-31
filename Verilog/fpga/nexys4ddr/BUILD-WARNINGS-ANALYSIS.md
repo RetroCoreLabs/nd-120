@@ -1,22 +1,14 @@
 # Nexys 4 DDR build warnings - what they mean, ranked
 
-> **Historical reference (kept).** Taken from an early 12.5 MHz build log;
-> counts and the WNS figure are from that run, not the deployed build. The
-> board now boots SINTRAN and is deployed. The interpretation of each warning
-> code - especially the inferred timing-loop exceptions - still holds and is
-> why this analysis is kept.
-
-**Full path:** `Verilog/fpga/nexys4ddr/BUILD-WARNINGS-ANALYSIS.md`
-**Source log:** `Verilog/fpga/nexys4ddr/nd120_clk12.log` (the build that passed
-timing: 46 loops, WNS +1.460 ns at 12.5 MHz)
-**Date:** 20-AUG-2026
-
-Every count below was taken from that log. Where a claim could not be checked
-from the source it is marked **UNVERIFIED** rather than guessed.
+What each Vivado warning code in a Nexys 4 DDR build means for this design.
+The counts and the WNS figure are from the log of an early 12.5 MHz build
+(46 loops, WNS +1.460 ns), not from the deployed build; file line numbers
+are from that build too. The meaning of each warning code - especially the
+inferred timing-loop exceptions - is the same in every build.
 
 | Code | Count | Severity |
 |---|---|---|
-| `[Synth 8-295]` timing loop | 46 | critical - known, tracked separately |
+| `[Synth 8-295]` timing loop | 46 | critical - see `Verilog/docs/cga-idb-loop-timing.md` |
 | `[DRC LUTLP-1]` combinational loop | 12 | critical - downgraded to build |
 | `[Synth 8-326]` **inferred exception to break timing loop** | 12 | **see 1** |
 | `[Place 30-568]` LUT driving a clock pin | 1 | **see 2** |
@@ -71,7 +63,7 @@ is driving clock pin of 1 registers.
     CORE/CPU_BOARD/MEM/DATA/MEMORY_5/s_currentState_reg {FDRE}
 ```
 
-Traced to source - `Verilog/CPU-BOARD-3202/circuit/MEM_DATA_46.v:191`:
+The source is `Verilog/CPU-BOARD-3202/circuit/MEM_DATA_46.v`:
 
 ```verilog
 J_K_FLIPFLOP #(
@@ -88,20 +80,10 @@ J_K_FLIPFLOP #(
 logic. Using it as a clock makes it a routed clock net: unconstrained, and a
 hold-time race decided by placement rather than by design.
 
-**Why this one is worth attention:** the file already contains the fix for the
-*neighbouring* problem. `MEM_DATA_46.v:238-247` converts the `AM29833A` parity
-capture away from `posedge RDATA` when `FPGA_FF_MODE` is set, with a comment
-naming the exact hazard ("fabric-routed clock net on FPGA (unconstrained,
-hold-race lottery)"). **`MEMORY_5` was not included in that conversion**, so the
-hazard the comment describes is still present a few lines below it, in the same
-module, in the same build mode.
-
-This sits directly in the parity-error path that commits `148594d` and `6d95b09`
-were about.
-
-**Status: FIXED (commit `202c606`).** In `FPGA_FF_MODE`,
-`MEM_DATA_46.v:177-201` now replaces `MEMORY_4`/`MEMORY_5` with the same
-sysclk edge capture the `AM29833A` uses; latch mode keeps the J-K chips.
+In `FPGA_FF_MODE`, `MEM_DATA_46.v` replaces `MEMORY_4`/`MEMORY_5` with the
+same sysclk edge capture the `AM29833A` parity capture uses; latch mode keeps
+the J-K chips. The warning belongs to a build where the J-K chips are still
+clocked by the error signal.
 
 ---
 
@@ -117,10 +99,7 @@ same priority. This may cause simulation mismatches.
 When set and reset assert together, the simulator resolves by statement order
 and the FPGA resolves by which primitive got inferred. **They can differ.** Any
 floppy result proven in Verilator is therefore not automatically proof for
-silicon, for these 11 bits.
-
-Cheap to settle: give one a clear priority in the RTL, and add a testbench that
-drives set and reset simultaneously.
+the board, for these 11 bits.
 
 ---
 
@@ -130,15 +109,12 @@ Examples:
 
 | Register | File |
 |---|---|
-| `s_test_mode_reg` | `ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v:456` |
-| `s_disk_to_reg` | `ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v:460` |
-| `s_pend_reg` | `ND-BUS-DEVICES/DMA/circuit/ND_DMA_MASTER.v:171` |
+| `s_test_mode_reg` | `ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v` |
+| `s_disk_to_reg` | `ND-BUS-DEVICES/FLOPPY-DMA/circuit/ND_FLOPPY_DMA.v` |
 
-Synthesis deleted them because nothing reads them. Each is either a feature that
-was never wired up, or a signal that *should* be read and is not. `s_disk_to`
-(disk timeout) and `s_pend` (pending) both sound like the second kind.
-
-**UNVERIFIED** which of the 22 are harmless. Needs a read of each site.
+Synthesis deletes a register when nothing reads it. Each is either a feature that
+is not wired up, or a signal that *should* be read and is not. In the code
+as it is, `s_disk_to` (the disk timeout) is read in `ND_FLOPPY_DMA.v`.
 
 ---
 
@@ -153,10 +129,8 @@ instance 'u_writer' of module 'sd_writer'      has 33 connections declared, but 
 An unconnected **output** is harmless. An unconnected **input** floats, and in
 synthesis becomes a constant chosen by the tool.
 
-**UNVERIFIED - and deliberately so.** A first pass with a regex over the port
-lists produced obviously wrong output (it matched the wrong module's ports
-entirely), so no direction claim is made here. `sd_writer` missing 10 of 33
-connections is the one to check first, because the SD write path is live
+The direction of each unconnected port is not checked here. `sd_writer`
+with 10 of 33 connections missing is in a live path: the SD write path
 (`SDFAT_WRITE` is on and every `20500&` boot rewrites LBA 0).
 
 ---
@@ -173,11 +147,9 @@ Three different structures asked for block RAM and did not get it. The CPU
 register file and part of main memory land in LUTs instead of BRAM, and
 `FIFO_8BIT` lands in plain flip-flops - the most expensive option of the three.
 
-Not currently blocking anything, and **the count is identical (6) in every build
-today**, so it is not a new regression. It is spending LUTs on the board with the
+It blocks nothing. It spends LUTs on the board with the
 most BRAM in the family, which is the wrong way round. The usual causes are a
-combinational (asynchronous) read port or an async reset - both are listed in
-the BSRAM notes already.
+combinational (asynchronous) read port or an async reset.
 
 ---
 
@@ -190,14 +162,14 @@ identifier 's_ident_answer' used before declaration  [ND-BUS-DEVICES/WINCHESTER/
 
 Legal for nets in Verilog and it synthesises correctly. It matters for one
 reason: an implicit 1-bit net is created if the name is ever **misspelled**, and
-that failure is silent. Worth a cleanup pass, not urgent.
+that failure is silent.
 
 ---
 
-## 8. Benign, recorded so they are not re-investigated
+## 8. Benign
 
 - `[Synth 8-3917]` x12 - `dp`, `an[7:0]` driven by constant 1. The Nexys
-  seven-segment digits we do not use, tied off. Correct.
+  seven-segment digits that are not used, tied off. Correct.
 - `[Synth 8-7071]` x21 - `CLKFBOUTB`, `CLKOUT0B` etc. unconnected on
   `MMCME2_BASE`. Inverted/unused outputs of a hard primitive. Correct.
 - `[Synth 8-7023]` on `mmcm` - 9 of 18 connections given. Same thing; the rest
@@ -210,15 +182,8 @@ that failure is silent. Worth a cleanup pass, not urgent.
 
 ---
 
-## What to do, in order
+## Which warnings matter most
 
-1. **Break the CGA ring in RTL.** It removes `8-295`, `LUTLP-1` and `8-326`
-   together and makes the WNS number mean something. Owned by
-   `Verilog/docs/cga-idb-loop-timing.md`.
-2. `MEMORY_5` in `MEM_DATA_46.v` - DONE (section 2).
-3. **`ND_FLOPPY_DMA` set/reset priority** (section 3) and **the 22 deleted
-   registers + the `sd_writer` connections** (section 4) - NOT re-checked since
-   `ND_FLOPPY_DMA.v` was reworked; needs a fresh synthesis log read. Of the
-   examples, `s_disk_to` is read today (`ND_FLOPPY_DMA.v:660`) and `s_pend` is
-   only used when the `EARLY_REREQ` parameter is non-zero.
-4. RAM inference and the cosmetic items whenever convenient.
+Breaking the CGA ring in RTL removes `8-295`, `LUTLP-1` and `8-326`
+together and makes the WNS number mean something. The ring is described in
+`Verilog/docs/cga-idb-loop-timing.md`.

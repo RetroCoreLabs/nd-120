@@ -494,7 +494,7 @@ card's bus latches, modelled) between the wires and the core's bus.
 The first Gowin rig build (not flashed): 0 errors, logic 18071 of 20736,
 BSRAM 98%, I/O 42 of 66. Rig builds also set `use_sspi_as_gpio`, because the
 rig uses balls 52/54/55/56, which are the slave-SPI configuration pins.
-Wire list and bring-up plan: [`rig/WIRING-AND-BRINGUP-PLAN.md`](rig/WIRING-AND-BRINGUP-PLAN.md).
+Wire list: [`rig/WIRING-AND-BRINGUP-PLAN.md`](rig/WIRING-AND-BRINGUP-PLAN.md).
 All build switches: `../../docs/build-defines.md`.
 
 ## Files here (legacy)

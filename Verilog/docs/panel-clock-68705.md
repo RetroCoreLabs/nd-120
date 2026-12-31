@@ -130,9 +130,7 @@ there, STAT3 is held low unless `ND120_PANEL_U3_STAT3` is also set. See `Code/68
   polls (ROM 0x0153; about every 5.1 ms while idle: 255 polls of 20 cycles (BRSET 10, DEC 6, BNE 4) at 1 us (4 MHz crystal / 4), plus the 400 Hz timer interrupt) - a periodic panel request (PRQ → MOPC). The
   emulator keeps STAT3 = 0 like the stub, because the Tang analysis
   (`fpga/tang-nano-20k/ANALYSIS-cga-intr-masked-grant-root-cause.md` 3f) found
-  that manufactured PRQ pulses trip the CGA_INTR/INTRQN lag bug. That analysis
-  states the real chip "keeps PB4 low in the idle loop"; the ROM bytes say
-  otherwise. The idle pulse exists only in the full firmware model, behind `ND120_PANEL_U3_STAT3` (off by default).
+  that manufactured PRQ pulses trip the CGA_INTR/INTRQN lag bug. The idle pulse exists only in the full firmware model, behind `ND120_PANEL_U3_STAT3` (off by default).
 
 ## Two DGA bugs that hid every panel command (measured)
 

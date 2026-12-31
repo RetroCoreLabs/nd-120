@@ -173,16 +173,16 @@ powers up and runs standalone. This card is a datacenter PCIe accelerator:
   machine, not resettable. Full detail and sourcing in
   [`docs/00-plan.md`](docs/00-plan.md).
 
-## Before any Verilog work starts
+## What is not verified
 
-See [`docs/00-plan.md`](docs/00-plan.md) for the numbered open-questions
-list and the planned (not yet built) build/flash/console workflow.
+See [`docs/00-plan.md`](docs/00-plan.md) for the numbered list of what is not
+verified on the card and the host, and for the build, flash and console steps.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| [`docs/00-plan.md`](docs/00-plan.md) | Open questions, the licence findings, and the Verilog plan (what is still to build) |
+| [`docs/00-plan.md`](docs/00-plan.md) | Design and build notes: what is built, what is not verified, the licence findings, build and flash steps |
 | [`docs/01-prior-work.md`](docs/01-prior-work.md) | What other people did with these cards: devices chosen, tools, pin and clock facts, problems - none says which licence they used |
 | [`docs/02-ddr3.md`](docs/02-ddr3.md) | The card's 4 GB DDR3: chips, speed, how a controller + cache would drive it, what code exists to reuse |
 | `Makefile` | Standard board API placeholder - no build yet |
