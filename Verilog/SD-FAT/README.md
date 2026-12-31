@@ -222,6 +222,11 @@ adapter is in hand, in `Verilog/docs/sd-bpun-device-plan.md` 6.2).
 - LFN names up to 52 bytes ASCII; non-ASCII UTF-16 units or broken
   LFN chains fall back to the 8.3 name.
 - No card-detect pin: a missing card is only seen when a command fails.
+- The write side (`sd_fat_rewrite.v`, `sd_fat_check.v`, `sd_fat_freescan.v`)
+  holds no SD commands: it asks for 512-byte sectors by number through the
+  `eng_*` port, so it would work on any device with 512-byte sectors. The read
+  and mount side (`sd_file_reader.v`) mixes the SD commands with the FAT
+  parsing in one state machine and is tied to an SD card.
 
 ## Write path status
 

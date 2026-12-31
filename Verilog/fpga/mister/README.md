@@ -127,7 +127,16 @@ debugged here first and the MEGA65 inherits a path that has met real silicon.
 
 The first build was the terminal console alone with no ND-120 in it, so a black
 screen had one possible cause at a time; the full machine followed. That whole
-sequence is done - SINTRAN boots on silicon (`HISTORY.md`). The
-WCS read-latency fix that made the CPU run is written up in
-`Verilog/docs/mister-microcode-loop.md`; the other bring-up fixes are recorded
-only in git history.
+sequence is done - SINTRAN boots on silicon (`HISTORY.md`). 
+
+One rule of this port is worth knowing before changing its memories: the
+microcode store (WCS) must give its word ONE clock after the address. A Quartus
+block-RAM megafunction (`altsyncram`) with a registered output takes two; every
+microinstruction then reaches the sequencer a clock late, a microcode return
+pops the wrong address, and the CPU loops in the interrupt-register microcode
+and never reaches OPCOM. The build therefore uses plain Verilog that Quartus
+maps onto block RAM (`QUARTUS_RAM_INFER` in `Shared/support/IDT6168A_20.v` and
+`CPU-BOARD-3202/circuit/MEM_RAM_49_BLOCKRAM.v`), and the test
+`test-quartus-ram-equiv` (`Shared/support/sim/run_quartus_ram_equiv.sh`) runs
+that code and the reference model side by side and requires them equal on every
+clock.

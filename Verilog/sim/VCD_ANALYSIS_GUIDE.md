@@ -182,6 +182,11 @@ for c in csa[:200]:
 "
 ```
 
+After a conditional jump that is taken, the word that follows the jump shows up
+in the trace before the jump target (for example 0o503, 0o504, then 0o511). Do
+not count such a visit as "the flow went there": the number of visits to that
+address is about the number of times the jump above it was taken.
+
 ## Boot Sequence Quick Reference
 
 See `boot_analysis.md` for full details. Summary:

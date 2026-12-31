@@ -67,14 +67,9 @@ Device READMEs that build on the above:
   the SD speed facts.
 - [`verilator-sd-storage-boot.md`](verilator-sd-storage-boot.md) - booting
   SINTRAN in Verilator through the real SD/FAT stack (`probe-wd-sd`).
-- [`usb-storage-options.md`](usb-storage-options.md) - option study for USB
-  flash storage (CH376 / MAX3421E / soft CPU / none); not decided.
 - [`floppy-3112-register-spec-ND-11.021.md`](floppy-3112-register-spec-ND-11.021.md) -
   manual-quoted register spec of the 3106/3112 floppy controller (two
   status words).
-- [`BUG-tape400-sd-level12-storm.md`](BUG-tape400-sd-level12-storm.md) -
-  solved: the C tape model never raised its interrupt lines and printed per
-  byte.
 
 ## CPU - microcode, instructions, interrupts
 
@@ -100,9 +95,6 @@ Device READMEs that build on the above:
 - [`48bit-float-not-configured.md`](48bit-float-not-configured.md) - why the
   48-BITS-FLOATING test area is N/A: our PROM microcode is the 32-bit float
   option.
-- [`sim-io-capture-and-clocking-lessons.md`](sim-io-capture-and-clocking-lessons.md) -
-  lessons from the `300$` hunt: SC2661 registered read, delay slots in CSA
-  traces, microcode source to PROM hex.
 
 ## Clocking, latches and FPGA debugging
 
@@ -147,6 +139,3 @@ Device READMEs that build on the above:
 
 ## MiSTer
 
-- [`mister-microcode-loop.md`](mister-microcode-loop.md) - solved: the
-  MiSTer WCS read took two clocks (altsyncram); now the `QUARTUS_RAM_INFER`
-  arm and its equivalence gate.

@@ -36,6 +36,14 @@ portable/   git submodule (RetroCoreLabs/NDDeviceCore): the portable C
             see its own README.
 ```
 
+The floppy driver of the TPE monitor does not read the 3112 controller's status
+register to see that a command is done: it waits on the copy of status word 1
+that the controller writes into the command block in memory (word 6: ready set,
+busy clear). `ND_FLOPPY_DMA.v` therefore writes that word again when the command
+completes, and READ FORMAT reports the format of the mounted image. A controller
+that writes the status words only before its completion delay gives "Device
+... Never Ready" after a long timeout.
+
 ## Disc geometry - Winchester vs SMD
 
 The two block devices are within 0.5% of the same capacity by coincidence of

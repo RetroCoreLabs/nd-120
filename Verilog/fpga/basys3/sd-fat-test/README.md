@@ -76,5 +76,4 @@ This proves card + Pmod + the full SD/FAT stack on the Basys3. It does
 NOT bring `nd_storage` (the ND-120 disk-image cache) to the Basys3: that
 architecture preloads images into the Tang's 8 MB SDRAM, and the Basys3
 has no external RAM. Basys3 ND-120 storage needs the tag-based-cache mode
-(storage plan Phase 4) or a UART sector-server - see
-`Verilog/docs/usb-storage-options.md`.
+(storage plan Phase 4) or a UART sector-server.

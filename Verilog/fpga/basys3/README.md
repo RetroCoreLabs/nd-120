@@ -27,6 +27,14 @@ Neither board can ever run SINTRAN.
 | Clock | 100 MHz oscillator; CPU clock via `MMCME2_BASE` (`../../ND120_TOP.v`) |
 | Programmer | Digilent USB-JTAG |
 
+The board's two USB ports cannot reach a USB stick from the FPGA design
+([Basys 3 reference manual](https://digilent.com/reference/programmable-logic/basys-3/reference-manual)):
+the USB-A port (J2) ends at the board's PIC24 microcontroller, which only gives
+the FPGA PS/2-style keyboard or mouse signals, and the micro-B port (J4) is the
+FTDI JTAG and UART link to the PC. Storage on this board needs an add-on on a
+Pmod connector (three general-purpose Pmods, 8 signals each, 3.3 V), such as
+the SD-card Pmod of [`sd-fat-test/`](sd-fat-test/README.md).
+
 ## Toolchain
 
 **Vivado, on the Windows host.** Scripts are run from this folder.

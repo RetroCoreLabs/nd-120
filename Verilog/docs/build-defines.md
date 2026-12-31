@@ -135,6 +135,13 @@ equals the previous one).
 | `ND120_VERILOG_DEVICES` | The real Verilog device stack in the sim: `ND_BUS_SLAVE` + `ND_TAPE_400` inside `ND120_TOP`, fed by the SD-FAT RTL - the same RTL that runs on Tang. Also passed to the C++ harness | `runSim/Makefile` `VERILOG_TAPE=1` (default) |
 | `ND120_SD_STORAGE` / `ND120_SD_CARD_IMG` | Feed the tape device from the real SD-FAT stack reading a simulated card image (implies Verilator `--timing`) | `runSim/Makefile` `SD_STORAGE=1` (default) |
 
+Two C++ switches of the older C device models in `simDevices/` (used when the Verilog device stack is off):
+
+| Define | What it does | Who sets it |
+|---|---|---|
+| `NDBUS_ASSERT_C_INTERRUPTS` | 1 (default, `simDevices/NDBus.h`): a C device model drives its bus interrupt line, one interrupt per byte, cleared by IDENT. 0: the lines are never driven and the CPU must poll the device | edit `NDBus.h` |
+| `DEBUG_INTERRUPT` | Print a line for every interrupt and IDENT of the C device models. Off by default (a tape load prints hundreds of thousands of lines with it) | `-DDEBUG_INTERRUPT`; the `test-full` console gate sets it, because its recorded console log holds those lines |
+
 ### SD-FAT and storage feature strips
 
 Every SD-FAT feature is ON unless stripped. The list and the dependency

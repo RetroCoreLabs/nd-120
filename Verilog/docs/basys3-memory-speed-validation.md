@@ -124,9 +124,7 @@ PDF, Pmod Ports section): "Pmod data signals are not matched pairs, and
 they are routed using best-available tracks without impedance control or
 delay matching."
 (<https://digilent.com/reference/programmable-logic/basys-3/reference-manual>).
-The repo's own analysis in
-`Verilog/docs/usb-storage-options.md`
-confirms the Basys3 has **3 general-purpose Pmods (8 signals each, 3.3 V)**
+The Basys3 has **3 general-purpose Pmods (8 signals each, 3.3 V)**
 plus the dual-purpose JXADC Pmod = **32 signals maximum, 24 if an SD-card
 Pmod occupies one connector** (SD is the planned storage per
 `Verilog/TODO.md`, "SD-card block devices
@@ -161,8 +159,7 @@ From the repo (all read for this report):
    `Verilog/fpga` returns nothing).
    Evaluated here as the obvious modern add-on (off-the-shelf module:
    1BitSquared Pmod HyperRAM, <https://1bitsquared.com/products/pmod-hyperram>).
-6. **UART sector-server / CH376 / SD-card Pmod** - storage backends from
-   `Verilog/docs/usb-storage-options.md`;
+6. **UART sector-server / CH376 / SD-card Pmod** - storage backends;
    included to state explicitly that they are NOT main-memory candidates.
 
 ---
@@ -389,8 +386,7 @@ every single 1-2 word access. Not a main-memory option here.
 
 ### 4.6 UART sector-server / CH376 / SD-card Pmod - storage only, by definition
 
-From `Verilog/docs/usb-storage-options.md`:
-the UART sector-server (FT2232, up to 12 Mbaud ~= 1.2 MB/s), the CH376
+The UART sector-server (FT2232, up to 12 Mbaud ~= 1.2 MB/s), the CH376
 USB-stick bridge, the MAX3421E host, and the SD-card Pmod all present
 **512-byte LBA sectors over the `eng_*` port with millisecond-class
 latencies** - 4-7 orders of magnitude away from 75 ns. They are block
@@ -489,7 +485,6 @@ Repo ground truth (all absolute paths):
 - `Verilog/Shared/support/SIP1M9.v` - proven ramSize=3 BRAM path (registered read, first both-low edge)
 - `Verilog/CPU-BOARD-3202/circuit/MEM_RAM_49_BLOCKRAM.v` - `BANK_ADDR_BITS` parameterization
 - `Verilog/docs/skip-wcs-load.md` - ~512 Kbit PROM BRAM reclaim
-- `Verilog/docs/usb-storage-options.md` - Pmod counts, storage backends
 - `Verilog/fpga/basys3/exp_slowclk.tcl` - the 39.06 MHz target statement
 
 External (datasheets/specs, cited inline above):

@@ -84,8 +84,7 @@ The earlier "booted programs never see input" conclusion
 was wrong on two counts: the measurements predated the UART
 sysclk-edge fix and the P2 clock-enable conversions, and the TPE
 test case was not deaf - it was stuck retrying the floppy because
-of the ND_FLOPPY_DMA status-writeback bug (see
-ND-BUS-DEVICES/FLOPPY-DMA/NEVER-READY-ANALYSIS.md), since fixed.
+of the ND_FLOPPY_DMA status-writeback bug, since fixed.
 The piped-stdin injector holds input until the booted program's
 greeting after both `&` and `$` commands (a human types only after
 the prompt appears; the harness now does the same).

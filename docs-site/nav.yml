@@ -463,7 +463,6 @@ nav:
           - "uart_tx": "Verilog/fpga/tang-nano-20k/sdram-test/src/doc/uart_tx.md"
   - "Design notes":
       - "Overview": "Verilog/docs/README.md"
-      - "400$ tape boot: the \"level-12 interrupt storm\" (C device model)": "Verilog/docs/BUG-tape400-sd-level12-storm.md"
       - "48-BITS-FLOATING deep failures: not a bug - the machine is a 32-bit-float ND-120": "Verilog/docs/48bit-float-not-configured.md"
       - "Am2914 Command Model \u2014 SHARED SPEC for the ND-120 CGA_INTR": "Verilog/docs/am2914-command-model.md"
       - "Basys3 main-memory options vs the ND-120 DRAM protocol: speed validation": "Verilog/docs/basys3-memory-speed-validation.md"
@@ -475,7 +474,6 @@ nav:
       - "ILA probe semantics on the ND-120 (Nexys 4 DDR)": "Verilog/docs/ILA-PROBE-SEMANTICS.md"
       - "INSTRUCTION verifier (TPE Monitor, floppy) - run guide": "Verilog/docs/INSTRUCTION-verifier-TPE-run.md"
       - "Known-benign differences: ND-120 trace vs nd100x oracle trace": "Verilog/docs/CATALOGUE-benign-oracle-differences.md"
-      - "Lessons from the 300$ / JMP0-3 hunt - I/O capture, clocking, microcode hygiene": "Verilog/docs/sim-io-capture-and-clocking-lessons.md"
       - "MPY \"dynamic overflow bit not set\" - root cause": "Verilog/docs/MPY-dynamic-overflow-rootcause.md"
       - "ND-120 Boot Golden Spec \u2014 Microcode Execution Reference": "Verilog/docs/boot-golden-spec.md"
       - "ND-120 Datapath Latch Inventory (latch \u2192 clock-enabled-FF refactor)": "Verilog/docs/latch-inventory.md"
@@ -499,12 +497,10 @@ nav:
       - "SD-card BPUN loading and ND-100 device emulation - reference": "Verilog/docs/sd-bpun-device-plan.md"
       - "SHIFT ROT/ZIN/LIN root cause: SSEL capture flops never saw the instruction": "Verilog/docs/SHIFT-serial-input-rootcause.md"
       - "SKIP_WCS_LOAD \u2014 Preload the WCS and Skip the Microcode Load Phase": "Verilog/docs/skip-wcs-load.md"
-      - "SOLVED - the WCS read was one clock too slow on the MiSTer": "Verilog/docs/mister-microcode-loop.md"
       - "The Back-Wiring PROM (installation number) \u2014 mechanism, and how to bake it into a bitstream": "Verilog/docs/backwiring-prom-installation-number.md"
       - "The CGA IDB loop and FPGA timing": "Verilog/docs/cga-idb-loop-timing.md"
       - "The ND-100 bus interface of the 3202D CPU board (C plug)": "Verilog/docs/nd-bus-interface-3202d.md"
       - "The ND-120 cache: status, root causes and how to test it": "Verilog/docs/CACHE-STATUS.md"
-      - "USB flash-drive storage for the ND-120 boards: feasibility, options, effort": "Verilog/docs/usb-storage-options.md"
       - "Older notes in Verilog/":
           - "ND-120 microword field layout and CPU signal names": "Verilog/nd120-plan.md"
           - "ND-120 FPGA Boot Sequence": "Verilog/boot-sequence.md"

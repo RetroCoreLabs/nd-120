@@ -12,7 +12,6 @@ plain shift) were both single-character errors that survived for months.
 |---|---|
 | PALASM listings, OCR'd to text | `DesignDocuments/PAL-Code/SRC/<id>.txt` |
 | Scanned listing images — **the true original** | `DesignDocuments/PAL-Code/IMG/<id>.png` |
-| Equation-by-equation audit, 21-JUL-2026 | `DesignDocuments/PAL-Code/PAL-TRANSCRIPTION-FINDINGS.md` |
 | The Verilog | `Verilog/PAL/PAL_<id>.v` |
 
 All 24 transcribed PALs have a listing. There are no gaps in coverage.
@@ -32,11 +31,21 @@ it, is how a faithful recreation quietly stops being one.
 
 ### 1. Equation-level — the July 2026 audit
 
-`PAL-TRANSCRIPTION-FINDINGS.md` records a manual, product-term-by-product-term
-diff of every PAL against its listing, each candidate then confirmed with an
+Every PAL was compared by hand, product term by product term, against its
+listing, each candidate then confirmed with an
 exhaustive or 40 000-cycle random equivalence testbench, and finally
 re-checked against the PNG scan. That audit found and fixed real faults
 (44306A EIPL, 44302B DSTB, 45001B SPEA/SPES, and others).
+
+Polarity rule used: a `/PIN` in the PALASM pin list is an active-low pin, so
+an unslashed `X` in an equation is the active-high sense (Verilog
+`wire X = ~X_n`) and a slashed `/X` is the raw `X_n` port. The `.txt` listings
+are OCR and can drop a slash; the PNG scan decides.
+
+The faults were of three kinds: (A) one literal of a product term inverted;
+(B) a latch reset written as `(H1==0)|(H2==0)` where the PALASM resets only
+when the whole hold sum is 0, `((H1|H2)==0)`; (C) the undelayed input used
+where the registered or delayed one is specified.
 
 It is thorough, but it is a **one-time** pass. Nothing re-runs it.
 
