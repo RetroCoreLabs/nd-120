@@ -498,6 +498,14 @@ REGISTRY=(
   "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet-ff :: TB_RESULT: PASS"
   # ... and with ND120_PANEL_U3_STAT3: the ROM's STAT3 idle pulse (width, gaps)
   "CPU-BOARD-3202/circuit/sim :: test-pancal-u3-sheet-stat3 :: TB_RESULT: PASS"
+  # --- Operator panel board (PCB 1834, MC68705P3) -----------------------------
+  # The chip's ROM table in PANEL_68705_P3.v is the ROM file, byte for byte
+  "OPERATOR-PANEL/circuit/sim :: test-p3-rom  :: TB_RESULT: PASS"
+  # PANEL_68705_P3 (MC6805_CORE + the ROM) against the ROM run in the emulator
+  # (Code/68705/P3/p3_code/gen_p3_trace.py): reset, frames, every key, lock and
+  # service mode. Registers before each of 2.5 million instructions, every
+  # write, every latch and LCD byte. About 15 minutes.
+  "OPERATOR-PANEL/circuit/sim :: test-p3-chip :: TB_RESULT: PASS"
   # MM58274 clock chip (34A) against its data sheet
   "CPU-BOARD-3202/circuit/sim :: test-mm58274         :: TB_RESULT: PASS"
   "CPU-BOARD-3202/circuit/sim :: test-mmucache  :: TB_RESULT: PASS"
