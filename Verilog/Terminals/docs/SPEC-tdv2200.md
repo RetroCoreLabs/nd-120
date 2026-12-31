@@ -171,8 +171,6 @@ Answered 27-AUG-2026 by `retroterm-09`, read out of RetroTerm's source rather
 than the OCR documents. RetroTerm is MIT and Ronny's own, so this is a clean
 source with no licence question. Where something was a guess, it says so.
 
-Companion to [PLAN-vt100-terminal-core.md](PLAN-vt100-terminal-core.md).
-
 ## CORRECTION, 27-AUG-2026: the C0 codes are not the ASCII ones
 
 Ronny pointed out that the escape sequences are documented in RetroTerm's own

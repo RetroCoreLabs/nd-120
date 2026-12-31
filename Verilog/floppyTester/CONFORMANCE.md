@@ -247,7 +247,7 @@ builder as reference).
   against the image and are likely stale. P5/P6 re-tests with known media.
 - **Combined-tb 7/8 DMA errors**: RESOLVED - the device is correct; the
   errors were a harness ACK-sampling artifact, and the `MIN_GAP_TICKS` recovery gap
-  was proven load-bearing. Measured results: `PLAN-P3-dma-master-validation.md` §0.
+  was proven load-bearing.
 
 ## 9. Actions out of Phase 0
 

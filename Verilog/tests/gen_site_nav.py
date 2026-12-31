@@ -157,7 +157,7 @@ def design_notes_section():
     # the older notes that sit directly in Verilog/
     top = [os.path.join(VROOT, n) for n in
            ("nd120-plan.md", "boot-sequence.md", "cycle_clock.md", "mic-calculation.md",
-            "SignalReport.md", "OWNERSHIP.md")]
+            "SignalReport.md")]
     top = [t for t in top if os.path.exists(t) and tracked(t)]
     if top:
         out.append({"Older notes in Verilog/": [item(title_of(t), t) for t in top]})

@@ -1,7 +1,6 @@
 # Lessons from the 300$ / JMP0-3 hunt - I/O capture, clocking, microcode hygiene
 
-11-JUL-2026, trimmed 28-SEP-2026. The dispatch story itself lives in
-`serial-binload-300.md`: 300$ is PARKED by owner decision. A
+11-JUL-2026, trimmed 28-SEP-2026. The 300$ serial loader is parked. A
 one-word microcode patch (`COMM,LDIRV` at o500) made the JMP0-3 dispatch work
 in sim, but it was not kept - the committed PROM images carry no o500 change
 (the `test-microcode-sync` gate allows no difference except the deliberate

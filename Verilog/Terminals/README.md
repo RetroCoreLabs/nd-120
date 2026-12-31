@@ -14,10 +14,7 @@ board that today has a booting SINTRAN, a VGA connector AND a USB keyboard
 host all at once, so the terminal was the only new thing in the build.
 
 **That work is DONE.** The screen-and-keyboard console is built and running
-on the Nexys, the MiSTer and the MEGA65. There is no plan document to read:
-`fpga/nexys4ddr/PLAN-vga-console.md` was deleted in commit `c4896a4` because
-it was finished, and `docs/PLAN-vt100-terminal-core.md` says of itself that
-its stages are "history, not plan". This README is the current state.
+on the Nexys, the MiSTer and the MEGA65. This README is the current state.
 
 This folder is **board-independent RTL**. It knows nothing about MiSTer,
 MEGA65, Tang or Nexys. Each board supplies the two ends - a source of key
@@ -275,8 +272,6 @@ that the Nexys USB-HID bridge behaves as the standard says, and the
 rather than from any scancode standard - parentheses, colon, comma, full
 stop and slash are the ones SINTRAN needs first.
 
-Plan: [docs/PLAN-vt100-terminal-core.md](docs/PLAN-vt100-terminal-core.md).
-
 ## The seam
 
 The ND-120 console UART is `IO_UART_42` inside the board;
@@ -305,8 +300,7 @@ Identical on every board. Only the ends differ:
 **RetroTerm** (its own repository) is Ronny's own MIT-licensed terminal
 emulator and it already implements VT100, VT52, ECMA-48, TDV and Tektronix.
 That makes it a clean, unrestricted specification source - unlike PDP2011's
-VT100, whose files are non-commercial-only and cannot be touched (details in
-`docs/PLAN-vt100-terminal-core.md`, "The licensing finding"). Verified paths, 27-AUG-2026:
+VT100, whose files are non-commercial-only and cannot be touched. Verified paths, 27-AUG-2026:
 
 - `src/RetroTerm.Core/Terminal/Emulators/` - `TerminalEmulatorBase.cs` (360 KB,
   the real behaviour), `VT100Emulator.cs`, `Vt52Emulator.cs`,

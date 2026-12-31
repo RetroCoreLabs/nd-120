@@ -135,8 +135,7 @@ Conflicts found while reading the captures (not resolved here):
   wiring plan and the documents already cited; none holds a board trace.
 - **A Verilator run at another clock would show nothing new.** The simulator
   has no real time: one tick is one sysclk flip pair
-  ([loki-pio-real-cpu-test-plan.md](loki-pio-real-cpu-test-plan.md) section 3,
-  `runSim/Run120.cpp:713`, DOC). The tick counts are the same whatever period
+  (`runSim/Run120.cpp:713`, DOC). The tick counts are the same whatever period
   we say a tick has. So no simulation was run for this analysis. The ns values
   above are tick counts times the period, not measurements.
 
@@ -251,9 +250,8 @@ there is a large change to the board's structure.
    (each is a full boot - about how long is UNVERIFIED).
 3. **Golden traces unchanged at 39.3216 MHz:** `make compare`, `make test`,
    `make test-full`.
-4. **LOKI in the simulated bus** at 20.25 and 6.75 MHz (the plan in
-   [loki-pio-real-cpu-test-plan.md](loki-pio-real-cpu-test-plan.md) already
-   runs both), then the Tang rig, then the Nexys.
+4. **LOKI in the simulated bus** at 20.25 and 6.75 MHz,
+   then the Tang rig, then the Nexys.
 
 ## 7. Risks
 
@@ -268,7 +266,7 @@ there is a large change to the board's structure.
   will drop by that share (worked out, not measured).
 - The time-out window becomes shorter in ticks at low clocks (about 96-160
   ticks at 5 MHz). A slow card answering in ticks, not ns (the rig card adds
-  two CPU clocks per answer, `loki-pio-real-cpu-test-plan.md:98-100`), keeps
+  two CPU clocks per answer), keeps
   its margin, since LOKI answers in real time (about 1 µs, `PIO-BUS-ENGINE.md:11-15`).
 - Golden traces: any build that forgets `BOARD_CLK_FREQ=39321600` in the sim
   shifts every refresh and fails the golden gates. That is the wanted loud

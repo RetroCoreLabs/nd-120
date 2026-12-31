@@ -28,7 +28,7 @@ three sources that agree:
   `posedge MACLK`** — NOT every sysclk (that oversamples ~68x). This is only a
   sampling point. `MACLK` is the micro-address latch strobe: the address
   latches are transparent while it is high and capture on its **falling**
-  edge (`SIGNALS.md`, `RETRACTED.md`). Do not read the rising edge as the
+  edge (`SIGNALS.md`). Do not read the rising edge as the
   moment a microinstruction "commits".
 - `CSA_12_0` at board level is the same address: `SignalReport.md:178` —
   `XMA_12_0 from CGA <= MA_12_0 from CGA.MIC`. So `MA` (inside CGA) and `CSA`

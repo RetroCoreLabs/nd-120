@@ -35,9 +35,7 @@ The Verilog is no longer generated from Logisim; both are kept by hand (see
 ## Reference documents
 
 - `tests/README.md` — what `make test` runs, measured coverage, and the orphan gate
-- `OWNERSHIP.md` — who may edit what, and the hard rules around builds, boards and git
 - `docs/SIGNALS.md` — what each control signal is, who drives it, and how that was established
-- `docs/RETRACTED.md` — claims this repo once asserted that turned out to be wrong
 - `PAL/PROVENANCE.md` — how a PAL is proved faithful to its PALASM listing
 - `../DesignDocuments/PAL-Code/` — the PALASM listings (`SRC/`), the scans (`IMG/`, authoritative), and the 2026 transcription audit
 

@@ -2,7 +2,6 @@
 
 **Full path:** `Verilog/Terminals/docs/SPEC-vt100-keys.md`
 Written 30-AUG-2026, after the VT100 terminal first ran on the Nexys.
-Companion to [PLAN-vt100-terminal-core.md](PLAN-vt100-terminal-core.md).
 
 The question: for arrows, Page Up/Down, Home, End, Insert, Delete and the
 F-keys - alone and with Shift, Ctrl, Alt - which escape sequences should

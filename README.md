@@ -189,8 +189,7 @@ the latch-versus-flip-flop comparison that proves a change altered nothing.
 
 - ✅ **Microcode loads, Master Clear runs, and the CPU self-test passes clean:
   0 execution-phase STERR visits** (the `ND120_COUNT_STERR` probe in
-  `Verilog/runSim/Run120.cpp`). An older "7 of 14 subtests" figure is retracted
-  ([RETRACTED.md](Verilog/docs/RETRACTED.md)).
+  `Verilog/runSim/Run120.cpp`).
 - ✅ **The self-test does not touch memory parity**, which is why the FPGA
   builds compute parity on read instead of storing it
   ([nd120-parity-analysis.md](Verilog/docs/nd120-parity-analysis.md)).

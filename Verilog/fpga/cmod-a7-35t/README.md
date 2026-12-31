@@ -15,8 +15,7 @@ this clock - full diagnosis under "Build history". Until the ring is cut in
 RTL, this board cannot be signed off by its own timing gate, and lowering the
 clock would only fit the clock to a tool artifact.
 
-The 512 KB SRAM main-memory upgrade is specified in
-[`SRAM-BRIDGE-PLAN.md`](SRAM-BRIDGE-PLAN.md) (pack16, <= 33 MHz validated -
+The 512 KB SRAM main-memory upgrade is not built (pack16, <= 33 MHz validated -
 see `Verilog/docs/basys3-memory-speed-validation.md`).
 Board docs live with the board, not in `Verilog/docs/`.
 
@@ -256,14 +255,12 @@ be used for capacity planning.
 small-standalone-program boards. The QMTECH (same die, 32 MB SDRAM) is the
 board for anything larger.
 
-## TODO: 512 KB SRAM main memory (pack16 bridge)
+## Not built: 512 KB SRAM main memory (pack16 bridge)
 
-Full detailed plan: [`SRAM-BRIDGE-PLAN.md`](SRAM-BRIDGE-PLAN.md) - the
-sheet-49 backend design (`MAIN_RAM_SRAM`), cycle-by-cycle timing at
-27 MHz, the mandatory pack16 shape (the recorded 4-byte-access idea is
-invalidated at any frequency), testbench and acceptance gates. Estimated
-2-4 days. Upgrades main memory from ~24 KB BRAM to **256K words (512 KB)**
-and frees BRAM.
+A bridge from the sheet-49 memory interface to the board's SRAM would raise
+main memory from ~24 KB BRAM to **256K words (512 KB)** and free BRAM. The
+words must be packed in 16 bits; an access split in four byte accesses does
+not fit the memory protocol at any frequency.
 
 ## Why this board
 

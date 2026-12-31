@@ -186,6 +186,3 @@ printf 'RUN 2\r' > /tmp/nd_in
   [6] WCLIM_n [7] PPN25`). In `IMS1403_25.v` the RAM output is forced low for
   the whole of a write, so a `WCINH_n = 0` seen during a write is the model,
   not the stored bit.
-
-Open panel/tooling items found during this work are in
-[`PLAN-cache-and-panel.md`](PLAN-cache-and-panel.md).

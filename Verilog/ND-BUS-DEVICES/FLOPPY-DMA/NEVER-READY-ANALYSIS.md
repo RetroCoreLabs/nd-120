@@ -42,6 +42,5 @@ prints its banner and, after a long software timeout, prints
 
 ## Still open
 
-`Verilog/docs/floppy-review-findings.md` ("NEVER-READY-ANALYSIS.md
-verification"): a control-word write (autoload / execute) during a
+A control-word write (autoload / execute) during a
 transfer is still dropped, where the C model always acts on it.

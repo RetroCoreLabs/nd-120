@@ -2,8 +2,7 @@
 
 `circuit/ND_BUS_MEMCARD.v` is a memory card for the ND-100 bus. It answers its own
 address range like ND's local memory cards (3042 / 3097 family), with ND's 6-bit error
-correction, so SINTRAN and TPE CONFIGURATION find it as LOCAL memory. The analysis, the
-sources and the open questions are in [../EXTERNAL-MEMORY-PLAN.md](../EXTERNAL-MEMORY-PLAN.md).
+correction, so SINTRAN and TPE CONFIGURATION find it as LOCAL memory.
 
 Every timing picture on this page is **recorded, not drawn**: the whole ND-120 runs in
 Verilator, the real CPU (and, for DMA, the bus test device) is the bus master, and the
