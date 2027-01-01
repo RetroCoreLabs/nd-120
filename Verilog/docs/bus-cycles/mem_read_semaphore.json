@@ -42,7 +42,7 @@
   "text": "mem_read_semaphore: 20 ticks (1 tick = 25.43 ns), from simulation"
  },
  "foot": {
-  "text": "Recorded ticks 6811468-6811487. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
+  "text": "Recorded ticks 6810018-6810037. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
  },
  "config": {
   "hscale": 1

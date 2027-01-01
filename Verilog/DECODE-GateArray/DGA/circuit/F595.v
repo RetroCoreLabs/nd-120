@@ -12,9 +12,16 @@
 ***************************************************************************/
 
 
-module F595 (
+module F595 #(
+    // What the latch holds while the FPGA reset is active and before the first
+    // clock: 0 = idle (Q=0, Qn=1), 1 = set (Q=1, Qn=0). The real cell has no
+    // reset; this is the state its S and R inputs give it while the supply
+    // comes up. Only the CLEAR latch A569 of DECODE_DGA_POW is 1: at power-on
+    // its S is high and its R is low (PWCL high, POWFAIL high).
+    parameter RESET_SET = 0
+) (
     input sysclk,     // System clock (FPGA: used to sample S/R synchronously)
-    input sys_rst_n,  // FPGA system reset (active-low): forces latch to idle state (Q=0, Qn=1)
+    input sys_rst_n,  // FPGA system reset (active-low): forces latch to its RESET_SET state (default idle: Q=0, Qn=1)
     input H01_S,  // Set
     input H02_R,  // Reset
     input H03_G,  // Gate Enable
@@ -27,8 +34,8 @@ module F595 (
 
   // Start in idle/reset state: Q=0 (not set), Qn=1 (not set).
   // Vivado maps these initial values to FF INIT attributes (respected after GSR).
-  reg regQ  = 1'b0;
-  reg regQn = 1'b1;
+  reg regQ  = (RESET_SET != 0);
+  reg regQn = (RESET_SET == 0);
 
   // ONE implementation for simulation and silicon (18-AUG-2026).
   //
@@ -53,8 +60,8 @@ module F595 (
   // sys_rst_n=0 forces idle (Q=0, Qn=1) so all latches start deasserted after reset.
   always @(posedge sysclk) begin
     if (!sys_rst_n) begin
-      regQ  <= 1'b0;
-      regQn <= 1'b1;
+      regQ  <= (RESET_SET != 0);
+      regQn <= (RESET_SET == 0);
     end else if (H03_G) begin
       if (H01_S & H02_R) begin
         regQ  <= 1'b1;

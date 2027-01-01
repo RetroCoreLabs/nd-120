@@ -29,7 +29,7 @@
   "text": "refresh: 17 ticks (1 tick = 25.43 ns), from simulation"
  },
  "foot": {
-  "text": "Recorded ticks 2602478-2602494. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
+  "text": "Recorded ticks 2600942-2600958. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
  },
  "config": {
   "hscale": 1

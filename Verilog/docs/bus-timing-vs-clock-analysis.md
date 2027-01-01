@@ -52,7 +52,7 @@ These use `BOARD_CLK_FREQ` (Hz of the CPU clock):
 | Item | Where | Note |
 | --- | --- | --- |
 | Refresh clock RTOSC | `IO_DCD_38.v` | section 5 |
-| RTC 20 ms / 5 ms | `DECODE_DGA_POW.v:345-385` | FPGA only. Verilator uses 8192 / 2048 ticks unless `RTC_REAL_PERIOD` |
+| RTC 20 ms / 5 ms | `DECODE_DGA_POW.v:369-442` | FPGA only. Verilator uses 8192 / 2048 ticks unless `RTC_REAL_PERIOD` |
 | Console UART bit time | `Shared/support/SC2661_UART.v` (DOC: `build-defines.md:98-100`) | |
 | Panel clock (68705) | `IO_PANCAL_40.v:175-199`, `PANCAL_68705_CLOCK.v` | |
 

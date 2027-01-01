@@ -37,7 +37,7 @@
   "text": "iox_write: 18 ticks (1 tick = 25.43 ns), from simulation"
  },
  "foot": {
-  "text": "Recorded ticks 2616950-2616967. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
+  "text": "Recorded ticks 2615414-2615431. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
  },
  "config": {
   "hscale": 1

@@ -61,9 +61,9 @@ and RUN~ lights the panel's RUNNING lamp.
 
 Tried with the panel board in Verilog on the A plug of the whole machine in the simulator
 (`Verilog/ND120_CORE.v`, define `ND120_PANEL_1834`): with bit 0 on STOP~ the STOP key stops the machine,
-which holds that bit. With bit 1 on SWMCL~ the START key's pulse arrives but the machine is not cleared;
-that says nothing about the wire, because the Verilog of the decoder gate array has no CLEAR latch for that
-line to set. Bits 2, 3 and 7 are still by name only.
+which holds that bit. With bit 1 on SWMCL~ the START key clears the machine: MCL~ on the C plug goes active
+two clocks after the panel's output byte, and the machine comes back stopped at the OPCOM prompt, which holds
+that bit too. Bits 2, 3 and 7 are still by name only.
 
 ### 1.3 Console terminal (terminal 1): RS-232 and 20 mA current loop
 

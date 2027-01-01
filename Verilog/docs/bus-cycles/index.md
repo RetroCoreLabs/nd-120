@@ -25,7 +25,7 @@ Signal list and meanings: [nd-bus-interface-3202d.md](../nd-bus-interface-3202d.
 | [mem_read_semaphore](#mem-read-semaphore) | 1 |
 | [mem_read_timeout](#mem-read-timeout) | 1 |
 | [mem_write](#mem-write) | 2 |
-| [refresh](#refresh) | 189 |
+| [refresh](#refresh) | 191 |
 
 ## dma_read
 

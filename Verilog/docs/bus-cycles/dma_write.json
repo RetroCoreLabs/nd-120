@@ -2,50 +2,54 @@
  "signal": [
   {
    "name": "BREQ~",
-   "wave": "1..0.....1..........."
+   "wave": "1..0.....1.........."
   },
   {
    "name": "OUTGRANT~",
-   "wave": "1.......0......1....."
+   "wave": "1.......0......1...."
   },
   {
    "name": "BAPR~",
-   "wave": "1........0..1........"
+   "wave": "1........0..1......."
   },
   {
    "name": "BMEM~",
-   "wave": "1..0..........1......"
+   "wave": "1..0..........1....0"
+  },
+  {
+   "name": "BREF~",
+   "wave": "1..................0"
   },
   {
    "name": "BINPUT~",
-   "wave": "1........0..1........"
+   "wave": "1........0..1......."
   },
   {
    "name": "BDAP~",
-   "wave": "01..........0..1....."
+   "wave": "01..........0..1...."
   },
   {
    "name": "BIOXE~",
-   "wave": "01..................."
+   "wave": "01.................."
   },
   {
    "name": "BDRY~ in",
-   "wave": "0.1.................."
+   "wave": "0.1................."
   },
   {
    "name": "BDRY~ out",
-   "wave": "1.............0..1..."
+   "wave": "1.............0..1.."
   },
   {
    "name": "BD driven by CPU",
-   "wave": "3z...................",
+   "wave": "3z..................",
    "data": [
     "4"
    ]
   },
   {
    "name": "BD from other agents",
-   "wave": "z4.......4..4..4.....",
+   "wave": "z4.......4..4..4....",
    "data": [
     "0",
     "70000",
@@ -55,10 +59,10 @@
   }
  ],
  "head": {
-  "text": "dma_write: 21 ticks (1 tick = 25.43 ns), from simulation"
+  "text": "dma_write: 20 ticks (1 tick = 25.43 ns), from simulation"
  },
  "foot": {
-  "text": "Recorded ticks 2604952-2604972. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
+  "text": "Recorded ticks 2603493-2603512. '|' = unchanged stretch cut (0 ticks). BD values: logic level, octal."
  },
  "config": {
   "hscale": 1

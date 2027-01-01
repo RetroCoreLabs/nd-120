@@ -41,10 +41,10 @@
   }
  ],
  "head": {
-  "text": "mem_read_timeout: 1174 ticks (1 tick = 25.43 ns), from simulation"
+  "text": "mem_read_timeout: 1097 ticks (1 tick = 25.43 ns), from simulation"
  },
  "foot": {
-  "text": "Recorded ticks 2612829-2614002. '|' = unchanged stretch cut (1156 ticks). BD values: logic level, octal."
+  "text": "Recorded ticks 2611370-2612466. '|' = unchanged stretch cut (1079 ticks). BD values: logic level, octal."
  },
  "config": {
   "hscale": 1

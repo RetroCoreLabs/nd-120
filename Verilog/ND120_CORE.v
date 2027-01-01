@@ -446,11 +446,12 @@ module ND120_CORE #(
   // Run on the whole machine in the simulator (runSim, PANEL_1834=1):
   //  - STOP: the STOP key gives output byte 0x61 and the machine stops on the
   //    next clock (RUN lamp off). Holds.
-  //  - MCL: the START key pulls SWMCL~ low for 66 ms and the machine is NOT
-  //    cleared. The line reaches the decoder gate array as PWCL, but the gate
-  //    array's CLEAR latch A569 is not in DECODE_DGA_POW.v: CLEAR is the FPGA
-  //    reset there. The on-board switch SW3 on the same net does nothing
-  //    either, for the same reason.
+  //  - MCL: the START key pulls SWMCL~ low for 66 ms. The line reaches the
+  //    decoder gate array as PWCL and sets its CLEAR latch A569: MCL~ on the
+  //    C plug goes active two clocks after the output byte, CLEAR lasts to the
+  //    next carry of the gate array's power-fail divider, and the machine
+  //    comes back stopped at the OPCOM prompt. Holds. The on-board switch SW3
+  //    is on the same net.
   //  - LOAD, OPCOM, locked: the lines move; what the machine does with them
   //    has not been watched.
   //

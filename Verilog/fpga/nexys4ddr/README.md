@@ -634,11 +634,11 @@ and the lamps OPERATING and OPCOM are not drawn.
 What has been run, all in the simulator (no board build of this option has
 been made): the panel board against the panel processor's real ROM, and the
 whole machine with both panel chips. The LCD shows what the panel's ROM draws
-from the machine's frames, and the STOP key stops the machine. **The START /
-MCL key does not clear the machine**: the master clear line it pulls goes into
-the decoder gate array, whose clear latch is not modelled (the FPGA reset is
-used in its place), so only the LOAD half of that key reaches the CPU. What the
-machine does on LOAD, OPCOM and the lock line has not been watched.
+from the machine's frames, the STOP key stops the machine, and the START / MCL
+key clears it: the machine comes back stopped at the OPCOM prompt after up to
+1.3 seconds (the clear ends at the next carry of the gate array's power-fail
+divider, then the microcode loads the control store again). What the machine
+does on LOAD, OPCOM and the lock line has not been watched.
 
 **How the panel board is wired is not read off a board or a drawing.** No
 schematic of PCB 1834 is known. The wiring between the A plug, the frame store

@@ -33,14 +33,25 @@ In simulation mode (`ifdef VERILATOR_SIM`), `clk1 = sysclk` (no clock divider). 
 
 ### DECODE_DGA_POW.v — CLEAR_n
 
-The powerfail circuit (A596, A602, A591–A605) has been removed. In its place, `CLEAR_n` is derived directly from `sys_rst_n`:
+`CLEAR_n` is the clear latch A569 of the gate array, and it is also low while the FPGA reset is:
 
 ```verilog
 // DECODE_DGA_POW.v
-assign s_clear_n = sys_rst_n;
+assign s_clear_n = sys_rst_n & s_a569_qb;
 ```
 
-While `sys_rst_n=0` (during the reset window), `s_clear_n=0` → CLEAR fires.
+While `sys_rst_n=0` (during the reset window), `s_clear_n=0` → CLEAR fires. The latch is held set by the
+reset, so CLEAR goes on after it, as at power-on on the real board:
+
+- PWCL (the board's power-on circuit, the master clear line SWMCL~ and the microcode command LCS) sets the
+  power-fail flip-flop A600 and, through A578, the latch A569. CLEAR sets the stop flag, which keeps the
+  latch's set input high after PWCL is gone.
+- The divider A596..A605 counts 64 periods of the 20 ms clock. Its carry ends POWFAIL, and POWFAIL~ going
+  high resets the latch: CLEAR ends. From a reset that is 64 x 20 ms = 1.28 s on a board, and 64 x 8193
+  clocks in a simulator build with the short tick. A master clear while the machine is up ends at the
+  divider's next carry, so it lasts between 0 and 1.28 s.
+- The CPU is left stopped. MCL stays active after CLEAR until the microcode has loaded the control store
+  and sets EMCL_n high.
 
 CLEAR propagates into the CPU board as:
 
@@ -412,7 +423,7 @@ cd Verilog/runSim && make compile && make run
 |--------|--------|-------------|
 | `btn1` | Basys3 button | Physical reset button |
 | `sys_rst_n` | `ND120_TOP.v` | Active-low system reset (btn1 + POR in FPGA) |
-| `s_clear_n` | `DECODE_DGA_POW.v` | `= sys_rst_n`. CLEAR pulse during reset window |
+| `s_clear_n` | `DECODE_DGA_POW.v` | `= sys_rst_n & s_a569_qb`: low during the reset and while the clear latch A569 is set (64 ticks of the 20 ms clock after power-on, after a master clear key or after OPCLCS) |
 | `s_mcl` | `IO_DCD_38.v` | Master Clear: `~(s_emcl_n & s_clear_n)` |
 | `s_power_on_zener` | `IO_DCD_38.v` | High after ~11 cycles post-reset |
 

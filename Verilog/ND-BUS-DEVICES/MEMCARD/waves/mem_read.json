@@ -4,7 +4,7 @@
    "bus, other agents",
    {
     "name": "BMEM~",
-    "wave": "10.........1......"
+    "wave": "10.........1....0."
    },
    {
     "name": "BAPR~",

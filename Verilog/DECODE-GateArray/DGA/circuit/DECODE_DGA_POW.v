@@ -12,11 +12,11 @@
 ** FPGA changes:                                                         **
 **  - sys_rst_n added: forces all F595 RS latches to idle (Q=0,Qn=1)    **
 **    during FPGA reset, preventing boot lockup from uninitialized state **
-**  - Powerfail logic removed (A596,A602,A593,A594,A591,A605,A600,A601) **
-**    Not needed on FPGA — sys_rst_n replaces powerfail-driven reset     **
-**  - A569 (CLEAR latch) replaced by assign s_clear_n = sys_rst_n       **
-**    This pulses CLEAR during the FPGA reset window (replaces powerfail **
-**    → CLEAR chain). Releases when sys_rst_n goes high at boot.        **
+**  - The power-fail chain (A607, A611, A601, A596, A602, A593, A594,   **
+**    A591, A605, A600, A588) and the CLEAR latch (A578, A569) of        **
+**    sheets 1 and 2 are clocked by sysclk here (no clock made from a    **
+**    signal). CLEAR is the latch A569, and also the FPGA reset: while   **
+**    sys_rst_n is low CLEAR is active. See "CLEAR and POWFAIL" below.   **
 **  - RTC counter replaced with synchronous sysclk counter (A577 was    **
 **    the original D_FF; A623/A619/A624/A616/A618/A617/A625 chain was   **
 **    unreliable in FPGA fabric due to cascaded data-signal clocks).     **
@@ -37,9 +37,9 @@ module DECODE_DGA_POW (
     input CONTINUEN,    //! Continue Enable
     input EMCLN,        //! Enable Master Clear
     input LOADN,        //! Load
-    input POWSENSE,     //! Power Sense (not used in FPGA version — powerfail removed)
+    input POWSENSE,     //! Power Sense: 1 = the supply is failing. Sets POWFAIL and holds the power-fail divider at 0
     input PRQN,         //! Panel Request
-    input PWCL,         //! Power Control
+    input PWCL,         //! Power clear: 1 = master clear asked for (power-on, the master clear line SWMCL~ of the A plug, or microcode command LCS). Sets POWFAIL
     input REFN,         //! Refresh
     input RESET,        //! Reset
     input RTOSC,        //! Real Time Oscillator
@@ -57,7 +57,7 @@ module DECODE_DGA_POW (
     output MCL,       //! Master Clear
     output PANN,      //! Panel Interrupt Vector
     output PANOSC,    //! Panel Oscillator
-    output POWFAILN,  //! Power Fail (tied 1 — powerfail removed in FPGA version)
+    output POWFAILN,  //! Power Fail, 0 = active: from POWSENSE or PWCL until the next carry of the power-fail divider (A600)
     output REFRQN,    //! Refresh Request
     output STPN,      //! Stop
     output TESTO,     //! Test Output
@@ -115,6 +115,10 @@ module DECODE_DGA_POW (
   wire s_panosc;
   wire s_powfail_n;
   wire s_powfail;
+  wire s_powsense;
+  wire s_pows_n;
+  wire s_a578_out;
+  wire s_a569_qb;
   wire s_prq_n;
   wire s_prq;
   wire s_pwcl_n;
@@ -152,7 +156,7 @@ module DECODE_DGA_POW (
   assign s_continue_n = CONTINUEN;
   assign s_emcl_n = EMCLN;
   assign s_load_n = LOADN;
-  // POWSENSE not used in FPGA version (powerfail removed)
+  assign s_powsense = POWSENSE;
   assign s_prq_n = PRQN;
   assign s_pwcl = PWCL;
   assign s_ref_n = REFN;
@@ -174,7 +178,7 @@ module DECODE_DGA_POW (
   assign MCL = s_mcl;
   assign PANN = s_pan_n;
   assign PANOSC = s_panosc;
-  assign POWFAILN = s_powfail_n;  // Tied 1 — powerfail removed
+  assign POWFAILN = s_powfail_n;
   assign REFRQN = s_refrq_n;
   assign STPN = s_stp_n;
   assign TESTO = s_testo;
@@ -188,9 +192,8 @@ module DECODE_DGA_POW (
   assign s_gnd = 1'b0;
   assign s_vcc = 1'b1;
 
-  // Powerfail removed: tie powerfail signals to safe/inactive state
-  assign s_powfail   = 1'b0;
-  assign s_powfail_n = 1'b1;
+  // A588 (F101): POWFAIL~ = NOT POWFAIL
+  assign s_powfail_n = ~s_powfail;
 
   // NOT Gate's
   assign s_clear = ~s_clear_n;
@@ -261,11 +264,15 @@ module DECODE_DGA_POW (
   // A579 NAND_GATE_3_INPUTS
   assign s_a579_out_n = ~(s_mcl_n & s_clrti_n & s_stp);
 
-  // A569 CLEAR latch replaced: pulse CLEAR during FPGA reset window (sys_rst_n=0),
-  // then release. This replaces the original powerfail -> CLEAR chain.
-  // CLEAR_n=0 (active) during reset -> MCL fires, initialising all modules.
-  // CLEAR_n=1 after reset -> MCL inactive, boot proceeds normally.
-  assign s_clear_n = sys_rst_n;
+  // A578 NAND_GATE
+  assign s_a578_out = ~(s_stp_n & s_pwcl_n);
+
+  // A611 NOR_GATE
+  assign s_pows_n = ~(s_powsense | s_pwcl);
+
+  // CLEAR~ is the latch A569 (below, "CLEAR and POWFAIL"); the FPGA reset
+  // also gives CLEAR, at once.
+  assign s_clear_n = sys_rst_n & s_a569_qb;
 
   J_K_FLIPFLOP #(
       .InvertClockEnable(0)
@@ -307,14 +314,20 @@ module DECODE_DGA_POW (
   );
 
 `ifdef FPGA_FF_MODE
-  // P4 (docs/plan-fix-unconstrained-clocks.md): s_clear_n (= sys_rst_n on
-  // FPGA) was A572's clock pin - the last register/reset-net clock root
-  // (Gowin auto-created a bogus 100MHz "sys_rst_n" base clock for it and
-  // could not analyze any path touching it). Capture s_esload_n on a
-  // sysclk-detected clear_n rise instead; the async CLRTI preset is kept.
-  reg r_a572_clear_n_d = 1'b0;
-  always @(posedge sysclk) r_a572_clear_n_d <= s_clear_n;
-  wire s_a572_clearn_rise = s_clear_n & ~r_a572_clear_n_d;
+  // P4 (docs/plan-fix-unconstrained-clocks.md): CLEAR~ was A572's clock pin,
+  // a clock made from a signal (Gowin auto-created a bogus 100MHz base clock
+  // for it and could not analyze any path touching it). A572 takes ESLOAD~
+  // on the sysclk edge at which CLEAR~ goes high instead; the async CLRTI
+  // preset is kept.
+  //
+  // CLEAR~ goes high at the edge where the latch A569 holds CLEAR (QB low)
+  // and its R input POWFAIL~ is high: the F595 gives QB = 1 for R = 1
+  // whatever S is. The edge is taken from the latch's inputs, not from its
+  // output one clock later, because the same CLEAR~ lets go of the R input
+  // of the RESTART flag A574 (through MCL and A579): a capture one clock
+  // late would leave A572's old value on the S input of A574 for that clock
+  // and could set the RESTART flag at the end of a master clear.
+  wire s_a572_clearn_rise = sys_rst_n & ~s_a569_qb & s_powfail_n;
 
   reg r_a572_q = 1'b0;  // q starts 0 -> s_lrst (qBar) starts 1, as the original
   always @(posedge sysclk or posedge s_clrti) begin
@@ -429,6 +442,95 @@ module DECODE_DGA_POW (
   end
 
   assign s_rtc_n = s_rtc_n_reg;
+
+  // ---------------------------------------------------------------------------
+  // CLEAR and POWFAIL (sheets 1 and 2)
+  //
+  // The circuit, as drawn:
+  //   A607 (F112)  buffers POWSENSE.
+  //   A611 (F202)  POWS~ = NOR(POWSENSE, PWCL).
+  //   A600 (F617)  D = ground, C = A605 QB, SB = POWS~, RB = its own Q.
+  //                Q = POWFAIL. Set by POWSENSE or PWCL; the next rising edge
+  //                of A605 QB clocks the 0 in.
+  //   A588 (F101)  POWFAIL~: the output POWFAILN and the R of A569.
+  //   A601 (F571)  the divider's clock: MS20 (the 20 ms / 5 ms clock of
+  //                sheet 3), or RTOSC when TESTE is high.
+  //   A596, A602, A593, A594, A591, A605 (F714)
+  //                six toggle stages, each clocked by the QB of the one
+  //                before: a 6-bit binary up counter. R = POWSENSE,
+  //                S = ground. A605 QB rises when it goes from 63 to 0.
+  //   A578 (F302)  NAND(STP~, PWCL~).
+  //   A569 (F595)  S = A578, R = POWFAIL~, G = high, QB = CLEAR~.
+  //
+  // What it does:
+  //   - PWCL high (power-on, the master clear line, command LCS): POWFAIL is
+  //     set; A569 has S = 1, R = 0 and gives CLEAR. CLEAR sets the stop flag
+  //     (A580, A571), so S stays high after PWCL is gone. CLEAR lasts until
+  //     the divider's next carry takes POWFAIL away: then S = 1, R = 1 and
+  //     QB goes high.
+  //   - POWSENSE high while the machine runs (STP~ = 1, PWCL = 0): POWFAIL is
+  //     set (the power-fail interrupt), A569 has S = 0, R = 0 and holds: no
+  //     CLEAR until the machine has stopped. The divider is held at 0, so
+  //     POWFAIL lasts 64 MS20 periods after POWSENSE is gone.
+  //
+  // A600 with SB and RB both low: the cell library's table (F617,
+  // "prohibition") gives Q = 0 for that. With RB wired to Q that table would
+  // keep POWFAIL at 0 for ever once it is 0, and CLEAR has no other source
+  // than this flip-flop, so the chip in the machine must let SB win. That is
+  // what is written here. It follows from the drawing; it is not measured on
+  // a chip.
+  //
+  // MS20: sheet 3 makes it by dividing RTOSC, free-running, reset only by
+  // RESCL. This file replaced that divider and the RTC flip-flop A577 by one
+  // counter that starts again at CLRTI (s_rtc_cnt above), so that counter is
+  // no free-running MS20. r_ms20_cnt is that clock: the same period as the
+  // RTC counter (s_rtc_limit + 1 system clocks), reset by RESCL only.
+  //
+  // FPGA reset: the real chip has no reset here. While sys_rst_n is low the
+  // divider is held at 0, as POWSENSE does on the chip, and CLEAR is active.
+  // PWCL is high then (the board's power-on circuit), so POWFAIL is set by
+  // its own gate, and A569 is held in the state its inputs give it then
+  // (S = 1, R = 0: CLEAR). After the reset CLEAR therefore lasts 64 MS20
+  // periods: 1.28 s on a board, 64 * 8193 clocks in a simulator build.
+  // ---------------------------------------------------------------------------
+  reg  [20:0] r_ms20_cnt = 21'd0;
+  wire        s_ms20_rise = (r_ms20_cnt >= s_rtc_limit);
+  reg         r_pf_rtosc_d = 1'b0;
+  wire        s_pf_rtosc_rise = s_rtosc & ~r_pf_rtosc_d;
+  // A601: TESTE high selects RTOSC, else MS20
+  wire        s_pf_t_rise = s_test_enable ? s_pf_rtosc_rise : s_ms20_rise;
+
+  reg  [5:0]  r_pf_cnt = 6'd0;   // Q of A596 (bit 0) .. A605 (bit 5)
+  wire        s_a605_qb_rise = s_pf_t_rise & (r_pf_cnt == 6'd63);
+  reg         r_a600_q = 1'b1;   // POWFAIL; high while the supply comes up (PWCL)
+
+  always @(posedge sysclk) begin
+    r_pf_rtosc_d <= s_rtosc;
+
+    if (s_rescl)          r_ms20_cnt <= 21'd0;
+    else if (s_ms20_rise) r_ms20_cnt <= 21'd0;
+    else                  r_ms20_cnt <= r_ms20_cnt + 21'd1;
+
+    if (!sys_rst_n || s_powsense) r_pf_cnt <= 6'd0;  // F714 R
+    else if (s_pf_t_rise)         r_pf_cnt <= r_pf_cnt + 6'd1;
+
+    if (!s_pows_n)           r_a600_q <= 1'b1;       // F617 SB
+    else if (s_a605_qb_rise) r_a600_q <= 1'b0;       // D = ground
+  end
+
+  assign s_powfail = r_a600_q;
+
+  F595 #(
+      .RESET_SET(1)
+  ) A569 (
+      .sysclk(sysclk),
+      .sys_rst_n(sys_rst_n),
+      .H01_S (s_a578_out),
+      .H02_R (s_powfail_n),
+      .H03_G (s_zz1),
+      .N01_Q (),
+      .N02_QB(s_a569_qb)
+  );
 
 
   /*******************************************************************************

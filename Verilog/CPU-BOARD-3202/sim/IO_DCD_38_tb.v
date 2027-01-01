@@ -31,9 +31,12 @@
 **        inputs  BDRY50_n, ICONTIN_n - both ARE connected (IO_DCD_38.v  **
 **                lines 440 and 444, ports XBDN and XCON); they need a   **
 **                directed bus-cycle sequence to have any effect         **
-**        outputs POWFAIL_n, MCL, FUL_n, CLEAR_n, CCLR_n (never seen    **
-**                low at a sample point) and IDB_7_0_OUT bits 3..7      **
+**        outputs MCL, FUL_n, CCLR_n (never seen low at a sample        **
+**                point) and IDB_7_0_OUT bits 3..7                      **
 **                (never seen high; 7..4 are tied to zero by design).   **
+**                POWFAIL_n and CLEAR_n are NOT exempt: the sweep holds **
+**                them low (it keeps the clear inputs moving) and the   **
+**                directed phase clear_ends sees them high.             **
 **                30-AUG-2026: the exempt list used to be printed with  **
 **                the WRONG NAMES - the liveness name table assumed a   **
 **                64-bit packing but outs() is 62 bits, so every name   **
@@ -63,6 +66,9 @@
 **      BOTH build modes. The FF-mode rewrite claims to be bit-exact to  **
 **      the ripple cascade; this measures whether it is.                 **
 **   6. THE POWER-ON CLEAR must start asserted and release by itself.    **
+**   7. THE CLEAR OF THE GATE ARRAY (POWFAIL, CLEAR~) must end by itself **
+**      64 periods of the 5 ms clock after POWSENSE~ goes high, counted  **
+**      in clocks (task clear_ends).                                     **
 **                                                                       **
 ** This is a CHARACTERISATION test. The DGA's decode function is not     **
 ** re-implemented here; what is asserted is that every wire on the sheet **
@@ -298,7 +304,10 @@ module IO_DCD_38_tb;
         $display("   NOTE: %0s is now REACHABLE - the exemption can be removed", name_of(i));
     end
 
-    // ---- 4. directed panel-FIFO push/pop (see header) - proves the
+    // ---- 4. the clear ends by itself, 64 ticks after POWSENSE~ (see header)
+    clear_ends;
+
+    // ---- 5. directed panel-FIFO push/pop (see header) - proves the
     // ----    LDPANC~ write path and PA_7_0 liveness with exact bytes
     fifo_directed;
 
@@ -397,6 +406,7 @@ module IO_DCD_38_tb;
     reg [7:0] expect_byte;
     begin
       apply({NIN{1'b1}});   // idle: LCS_n=1, EORF_n=1, RMM_n=1
+      OPCLCS = 1'b0;        // ... and no master clear (OPCLCS high IS one)
       clk_cycle;
       for (k = 0; k < 2; k = k + 1) begin
         // 1. decode + latch
@@ -445,6 +455,61 @@ module IO_DCD_38_tb;
     end
   endtask
 
+  // The clear of the decoder gate array (ND_DGA sheets 1-2), seen from the
+  // sheet's pins. The random sweep above keeps OPCLCS, SWMCL~ and POWSENSE~
+  // moving, and each of them sets POWFAIL (flip-flop A600), which holds
+  // CLEAR~ low through the latch A569 until the 6-bit divider A596..A605 has
+  // counted 64 periods of the 20 ms / 5 ms clock. So the sweep runs with the
+  // machine cleared from start to end, and the panel FIFO is held empty.
+  // This task lets the clear end the way the circuit does it:
+  //   1. all clear inputs idle, SEL5MS~ low (the 5 ms clock, to keep the run
+  //      short), POWSENSE~ low for a few clocks: POWFAIL set, divider held
+  //      at zero (POWSENSE is the only thing that holds it)
+  //   2. POWSENSE~ high: POWFAIL~ must stay low until the 64th rising edge
+  //      of the free-running 5 ms clock, so between 63 and 64 periods of
+  //      BOARD_CLK_FREQ/200 clocks, and CLEAR~ and MCL must follow
+  // Samples go into or_seen/and_seen: POWFAIL~ and CLEAR~ are seen high
+  // here and low in the sweep.
+  task clear_ends;
+    integer n, per;
+    reg [63:0] o;
+    begin
+      per = `BOARD_CLK_FREQ / 200;
+      apply({NIN{1'b1}});
+      OPCLCS = 1'b0; SEL5MS_n = 1'b0; POWSENSE_n = 1'b0;
+      repeat (8) @(posedge sysclk); #1;
+      checks = checks + 1;
+      if (POWFAIL_n !== 1'b0 || CLEAR_n !== 1'b0) begin
+        errors = errors + 1;
+        $display("FAIL CLEAR_NOT_SET: POWFAIL_n=%b CLEAR_n=%b with POWSENSE~ low",
+                 POWFAIL_n, CLEAR_n);
+      end
+      POWSENSE_n = 1'b1;
+      n = 0;
+      while (POWFAIL_n !== 1'b1 && n < 66 * per) begin
+        @(posedge sysclk); #1;
+        n = n + 1;
+      end
+      $display(" POWFAIL~ high %0d clocks after POWSENSE~ (64 periods of %0d = %0d)",
+               n, per, 64 * per);
+      checks = checks + 1;
+      if (POWFAIL_n !== 1'b1 || n <= 63 * per || n > 64 * per + 8) begin
+        errors = errors + 1;
+        $display("FAIL CLEAR_LENGTH: POWFAIL_n=%b after %0d clocks, expected %0d..%0d",
+                 POWFAIL_n, n, 63 * per + 1, 64 * per + 8);
+      end
+      clk_cycle;
+      o = outs(0);
+      or_seen = or_seen | o; and_seen = and_seen & o;
+      check_no_x;
+      checks = checks + 1;
+      if (CLEAR_n !== 1'b1) begin
+        errors = errors + 1;
+        $display("FAIL CLEAR_STAYS: CLEAR_n=%b after POWFAIL~ went high", CLEAR_n);
+      end
+    end
+  endtask
+
   // packed-bit numbers this random stimulus provably cannot drive - see the
   // header. Listing them by number keeps the gate live for everything else.
   // 30-AUG-2026: bits 52..50 (PA_7_0[6:4]) removed from exempt_low - the
@@ -463,9 +528,9 @@ module IO_DCD_38_tb;
   function exempt_high;  // never seen low
     input integer j;
     begin
-      // 21=POWFAIL_n 25=MCL 28=FUL_n 42=CLEAR_n 44=CCLR_n (CCLR_n does pulse
+      // 25=MCL 28=FUL_n 44=CCLR_n (CCLR_n does pulse
       // low - 20 ns wide - but never at one of this tb's sample points)
-      exempt_high = (j == 21) || (j == 25) || (j == 28) || (j == 42) || (j == 44);
+      exempt_high = (j == 25) || (j == 28) || (j == 44);
     end
   endfunction
 

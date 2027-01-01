@@ -4,10 +4,12 @@
 ** Testbench for DECODE_DGA_POW - power-up / master-clear / RTC / bus-    **
 ** timeout sheet of the Decoder Gate Array (DGA pages 8/9/10).            **
 **                                                                       **
-** Sequential DUT: five F595 RS latches (A571 STOP flag, A570 ESLOAD,    **
-** A576 LOAD flag, A574 RESTART flag, A575 CONTINUE flag), the A572      **
-** restart-capture FF (clocked by the s_clear_n rise, async preset by    **
-** CLRTI), the synchronous sysclk RTC counter (replaces the original    **
+** Sequential DUT: six F595 RS latches (A569 CLEAR, A571 STOP flag,      **
+** A570 ESLOAD, A576 LOAD flag, A574 RESTART flag, A575 CONTINUE flag),  **
+** the power-fail chain of sheet 2 (A611, A600 POWFAIL, the divider      **
+** A596..A605 clocked through A601 by MS20 or, with TESTE, by RTOSC),    **
+** the A572 restart-capture FF (clocked by the CLEAR~ rise, async preset **
+** by CLRTI), the synchronous sysclk RTC counter (replaces the original  **
 ** A577/F714 divide chain), and the RTOSC ripple network: A633 rfclk    **
 ** (/2), A629 PANOSC (/4), A623..A619 6-bit ripple (TESTO = /64), and   **
 ** the A630/A631 F617 pair whose NOR A636 produces TOUT.                **
@@ -34,8 +36,15 @@
 **                                                                       **
 ** INDEPENDENT golden model, re-derived from the gate structure (F595   **
 ** truth table incl. the S&R -> Q=1,QB=1 row; NAND network; F714 ripple **
-** as a binary counter; F617 clocked-sample-of-old-value semantics),    **
-** evaluated at settled points only. The RTC mirror re-implements the   **
+** as a binary counter; F617 clocked-sample-of-old-value semantics).    **
+** The six latches and A572 are mirrored clock by clock (the F595 is a  **
+** clocked RS flip-flop in every build, so a latch takes its inputs as  **
+** they were before the edge); the outputs are compared at settled      **
+** points. The power-fail mirror is written from sheet 2: POWFAIL is    **
+** set by POWSENSE or PWCL and cleared by the carry of a 6-bit counter  **
+** of MS20 (or RTOSC) edges that POWSENSE holds at 0; CLEAR~ is the QB  **
+** of the latch with S = NAND(STP~, PWCL~), R = POWFAIL~, and is also   **
+** low while the FPGA reset is. The RTC mirror re-implements the        **
 ** counter semantics: count sysclk edges, fire (rtc_n -> 0, LATCHED)    **
 ** at limit+1 edges after release, re-arm only on CLRTI or RESCL.       **
 **                                                                       **
@@ -57,14 +66,16 @@
 **     REFN cycle (at the next rfclk rise), or CLOSC (forces rfclk=1).  **
 **                                                                       **
 ** PINNED RTL behaviors (documented, not patched):                       **
-**  P1. sys_rst_n release (20-AUG-2026, F595 unified to the sync FF in  **
-**      EVERY build): the F595s are forced idle during reset and A572   **
-**      captures the forced ESLOADN=1, so the RESTART flag is NEVER     **
-**      set by sys_rst_n. The old transparent-build release race is     **
-**      gone with the deleted branch.                                   **
-**  P2. Post-reset STOP flag: every build leaves it CLEAR (STPN=1; the  **
-**      forced-idle window swallows the set and A580 is low by the      **
-**      first free clock edge).                                         **
+**  P1. sys_rst_n release: five F595s are forced idle during reset,    **
+**      the CLEAR latch A569 is forced SET. With PWCL high in reset     **
+**      (the board's power-on circuit always does that) POWFAIL is set  **
+**      and CLEAR goes on after the reset until the divider's carry;    **
+**      A572 then captures ESLOADN=1 and the RESTART flag is not set.   **
+**      A reset with PWCL low (the board cannot do it; the soak does)   **
+**      ends CLEAR one clock after the release, while ESLOAD changes:   **
+**      the flip-flop builds capture the value before that edge, the    **
+**      builds that clock A572 by CLEAR~ the value after it.            **
+**  P2. Post-reset STOP flag: CLEAR sets it (A580 -> A571), STPN=0.     **
 **  P3. RTC fire is LATCHED: s_rtc_n stays 0 after the terminal count   **
 **      until CLRTIN or RESCL (CLOSC|RESET); it never self-clears.      **
 **      Fire happens exactly limit+1 sysclk edges after release.        **
@@ -90,8 +101,14 @@
 **     rfclk phase, REFRQN cadence, TOUT periodicity - with and         **
 **     without REFN acks.                                                **
 **  F. Hold: long idle, outputs stable.                                  **
+**  H. CLEAR and POWFAIL (inside A and B, and the MS20 timing in C):    **
+**     power-on clear lasting to the divider's carry, PWCL while        **
+**     running (master clear line), POWSENSE while running (no CLEAR    **
+**     until the machine stops, RESTART flag when power is back), the   **
+**     carry exactly 64 * (limit + 1) clocks after POWSENSE lets go.    **
 **  G. 4000-step fixed-seed xorshift32 soak (seed 32'h9C0FFEE1), all    **
-**     17 inputs toggled, full 14-signal check per step.                **
+**     17 inputs toggled plus bursts of divider clocks, full 15-signal  **
+**     check per step.                                                   **
 **                                                                       **
 ** Ronny Hansen                                                          **
 ** 01-AUG-2026                                                           **
@@ -100,11 +117,11 @@
 module DECODE_DGA_POW_tb;
 
 `ifdef VERILATOR_SIM
-  localparam EXPECTED_CHECKS = 61956;  // builds 2/3/5 (fire + poke tests; one VS-only warm-restart check removed with the F595 unification, 20-AUG-2026)
+  localparam EXPECTED_CHECKS = 66756;  // builds 2/3/5 (fire + poke tests)
 `elsif FPGA_FF_MODE
-  localparam EXPECTED_CHECKS = 61894;  // build 4 (fire tests, no pokes)
+  localparam EXPECTED_CHECKS = 66690;  // build 4 (fire tests, no pokes)
 `else
-  localparam EXPECTED_CHECKS = 61802;  // build 1 (static RTC checks only)
+  localparam EXPECTED_CHECKS = 66575;  // build 1 (static RTC checks only)
 `endif
 
   // Expected RTC limits per build (hard-coded independently of the DUT
@@ -187,6 +204,12 @@ module DECODE_DGA_POW_tb;
   reg m_rst_q, m_rst_qb;   // A574 RESTART flag (qb = s_rst_n)
   reg m_con_q, m_con_qb;   // A575 CONTINUE flag (qb = s_conn_n)
   reg m_a572_q;            // A572 (s_lrst = ~q)
+  reg m_clr_q, m_clr_qb;   // A569 CLEAR latch (qb = CLEAR~)
+  // power-fail chain (sheet 2)
+  reg [20:0] m_ms20_cnt;   // MS20: free-running, same period as the RTC counter
+  reg        m_pf_rtosc_d; // RTOSC one clock ago (A601's test path)
+  reg [5:0]  m_pf_cnt;     // A596 (bit 0) .. A605 (bit 5)
+  reg        m_powfail;    // A600 Q
   // ripple chain
   reg       m_q633;        // A633 Q (rfclk = ~Q)
   reg       m_q629;        // A629 Q (PANOSC = ~Q)
@@ -217,6 +240,23 @@ module DECODE_DGA_POW_tb;
     end
   end
 
+  // Power-fail chain mirror, from sheet 2. A601 picks MS20, or RTOSC when
+  // TESTE is high; the six toggle stages count its rising edges and are held
+  // at 0 by POWSENSE (and by the FPGA reset); A600 is set by POWSENSE or PWCL
+  // and takes a 0 at the carry out of the last stage.
+  wire w_ms20_rise = (m_ms20_cnt >= (r_SEL5MSN ? tb_lim20 : tb_lim5));
+  wire w_pf_tick   = r_TESTE ? (r_RTOSC & ~m_pf_rtosc_d) : w_ms20_rise;
+  always @(posedge sysclk) begin
+    m_pf_rtosc_d <= r_RTOSC;
+    if (w_rescl_lvl)      m_ms20_cnt <= 21'd0;
+    else if (w_ms20_rise) m_ms20_cnt <= 21'd0;
+    else                  m_ms20_cnt <= m_ms20_cnt + 21'd1;
+    if (!sys_rst_n_r || r_POWSENSE) m_pf_cnt <= 6'd0;
+    else if (w_pf_tick)             m_pf_cnt <= m_pf_cnt + 6'd1;
+    if (r_POWSENSE | r_PWCL)                 m_powfail <= 1'b1;
+    else if (w_pf_tick && m_pf_cnt == 6'd63) m_powfail <= 1'b0;
+  end
+
   integer checks, errors;
 
   task chk(input [127:0] name, input act, input exp);
@@ -230,12 +270,13 @@ module DECODE_DGA_POW_tb;
     end
   endtask
 
-  // F595 settled evaluation (S&R row -> Q=1,QB=1)
-  task upd595(inout q, inout qb, input s, input r, input force_idle);
+  // F595 (S&R row -> Q=1,QB=1). in_reset: the FPGA reset holds the latch,
+  // idle (Q=0,QB=1) or, for the CLEAR latch, set (Q=1,QB=0).
+  task upd595(inout q, inout qb, input s, input r, input in_reset, input reset_set);
     begin
-      if (force_idle) begin
-        q  = 1'b0;
-        qb = 1'b1;
+      if (in_reset) begin
+        q  = reset_set;
+        qb = ~reset_set;
       end else if (s & r) begin
         q  = 1'b1;
         qb = 1'b1;
@@ -252,24 +293,57 @@ module DECODE_DGA_POW_tb;
 
   reg e_clear_n, e_mcl, e_mcl_n, e_a579n, e_fi;
 
-  // One topological pass over the latch network at settled input levels.
-  task settle_model;
+  // The gates between the latches, from the latch states as they are now.
+  task eval_gates;
     begin
-      e_clear_n = sys_rst_n_r;
+      e_clear_n = sys_rst_n_r & m_clr_qb;   // CLEAR~: the latch A569, and the FPGA reset
       e_mcl     = ~(r_EMCLN & e_clear_n);
       e_mcl_n   = ~e_mcl;
-      // 20-AUG-2026 (approved): F595's VERILATOR_SIM transparent branch was
-      // deleted from the RTL (sim/silicon unification) - every build now runs
-      // the synchronous RS flip-flop, so the model is unconditional.
-      e_fi = ~sys_rst_n_r;            // sync F595: forced idle while in reset
-      upd595(m_stp_q, m_stp_qb, ~(r_SSTOPN & e_clear_n & r_STOPN), ~r_STARTN, e_fi);
-      upd595(m_esl_q, m_esl_qb, m_stp_qb, r_PWCL, e_fi);
-      e_a579n = ~(e_mcl_n & r_CLRTIN & m_stp_q);
-      upd595(m_lod_q, m_lod_qb, ~r_LOADN, e_a579n, e_fi);
-      upd595(m_rst_q, m_rst_qb, ~m_a572_q, e_a579n, e_fi);
-      upd595(m_con_q, m_con_qb, ~r_CONTINUEN, e_a579n, e_fi);
+      e_a579n   = ~(e_mcl_n & r_CLRTIN & m_stp_q);
+      e_fi      = ~sys_rst_n_r;             // the F595s are held while in reset
     end
   endtask
+
+  // The six F595 and A572, clock by clock. Every build runs the F595 as a
+  // clocked RS flip-flop (its transparent branch was deleted 20-AUG-2026), so
+  // each latch takes its inputs as they were before the edge.
+  reg n_stp_q, n_stp_qb, n_esl_q, n_esl_qb, n_lod_q, n_lod_qb;
+  reg n_rst_q, n_rst_qb, n_con_q, n_con_qb, n_clr_q, n_clr_qb, n_a572_q;
+  reg e_clear_n_new;
+  always @(posedge sysclk) begin : latch_mirror
+    eval_gates;
+    n_stp_q = m_stp_q; n_stp_qb = m_stp_qb;
+    n_esl_q = m_esl_q; n_esl_qb = m_esl_qb;
+    n_lod_q = m_lod_q; n_lod_qb = m_lod_qb;
+    n_rst_q = m_rst_q; n_rst_qb = m_rst_qb;
+    n_con_q = m_con_q; n_con_qb = m_con_qb;
+    n_clr_q = m_clr_q; n_clr_qb = m_clr_qb;
+    upd595(n_stp_q, n_stp_qb, ~(r_SSTOPN & e_clear_n & r_STOPN), ~r_STARTN, e_fi, 1'b0);
+    upd595(n_esl_q, n_esl_qb, m_stp_qb, r_PWCL, e_fi, 1'b0);
+    upd595(n_lod_q, n_lod_qb, ~r_LOADN, e_a579n, e_fi, 1'b0);
+    upd595(n_rst_q, n_rst_qb, ~m_a572_q, e_a579n, e_fi, 1'b0);
+    upd595(n_con_q, n_con_qb, ~r_CONTINUEN, e_a579n, e_fi, 1'b0);
+    // A569: S = A578 = NAND(STP~, PWCL~), R = POWFAIL~; held SET by the reset
+    upd595(n_clr_q, n_clr_qb, ~(m_stp_qb & ~r_PWCL), ~m_powfail, e_fi, 1'b1);
+    // A572: ESLOAD~ is taken when CLEAR~ goes high; CLRTI presets it
+    e_clear_n_new = sys_rst_n_r & n_clr_qb;
+    n_a572_q = m_a572_q;
+    if (~r_CLRTIN) n_a572_q = 1'b1;
+    else if (e_clear_n_new & ~e_clear_n) begin
+`ifdef FPGA_FF_MODE
+      n_a572_q = m_esl_qb;   // a sysclk flip-flop: ESLOAD~ as it was before the edge
+`else
+      n_a572_q = n_esl_qb;   // clocked by CLEAR~ itself: ESLOAD~ as the edge leaves it
+`endif
+    end
+    m_stp_q = n_stp_q; m_stp_qb = n_stp_qb;
+    m_esl_q = n_esl_q; m_esl_qb = n_esl_qb;
+    m_lod_q = n_lod_q; m_lod_qb = n_lod_qb;
+    m_rst_q = n_rst_q; m_rst_qb = n_rst_qb;
+    m_con_q = n_con_q; m_con_qb = n_con_qb;
+    m_clr_q = n_clr_q; m_clr_qb = n_clr_qb;
+    m_a572_q = n_a572_q;
+  end
 
   // rfclk-rise side effects (A630/A631 clocked, A629 toggles unless CLOSC)
   reg e_old_refrq;
@@ -306,18 +380,10 @@ module DECODE_DGA_POW_tb;
     end
   endtask
 
-  // sys_rst_n release event ordering (header P1)
-  task ev_rst_release;
-    begin
-      m_a572_q = (~r_CLRTIN) ? 1'b1 : m_esl_qb;
-      settle_model;
-    end
-  endtask
-
+  // CLRTI presets A572 at once (asynchronous in every build)
   task ev_clrti_assert;
     begin
       m_a572_q = 1'b1;
-      settle_model;
     end
   endtask
 
@@ -331,8 +397,7 @@ module DECODE_DGA_POW_tb;
   reg e_prq, e_a597, e_a598, e_a599, e_a592, e_rfclk;
   task check_all;
     begin
-      settle_model;
-      settle_model;
+      eval_gates;
       e_prq   = ~r_PRQN;
       e_a597  = ~(m_con_qb & m_lod_qb & e_prq);
       e_a598  = ~(m_rst_qb & ~m_con_qb);
@@ -341,7 +406,8 @@ module DECODE_DGA_POW_tb;
       e_rfclk = ~m_q633;
       chk("CLEAR", CLEAR, ~e_clear_n);
       chk("MCL", MCL, e_mcl);
-      chk("POWFAILN", POWFAILN, 1'b1);
+      chk("POWFAILN", POWFAILN, ~m_powfail);
+      chk("PFCNT", (dut.r_pf_cnt === m_pf_cnt) ? 1'b1 : 1'b0, 1'b1);
       chk("STPN", STPN, m_stp_qb);
       chk("IDB2", IDB2, ~(m_lod_qb & m_con_qb & m_rst_qb & e_mcl_n));
       chk("IDB1", IDB1, ~(e_a597 & m_rst_qb & e_mcl_n));
@@ -463,14 +529,101 @@ module DECODE_DGA_POW_tb;
     end
   endtask
 
+  // FPGA reset as the board gives it: PWCL is high while sys_rst_n is low and
+  // for a few clocks after (the power-on circuit of IO_DCD_38).
   task warm_rst_pulse;
     begin
       @(negedge sysclk);
       sys_rst_n_r = 1'b0;
-      step_check;  // in-reset state (per-build forced/transparent, model knows)
+      r_PWCL = 1'b1;
+      step_check;  // in-reset state
       @(negedge sysclk);
       sys_rst_n_r = 1'b1;
-      ev_rst_release;
+      step_check;
+      @(negedge sysclk);
+      r_PWCL = 1'b0;
+      step_check;
+    end
+  endtask
+
+  // Clocks for the power-fail divider through A601's test path (TESTE high
+  // takes RTOSC): pf_run_to leaves the divider at a count with TESTE still
+  // high, pf_one gives one more clock, pf_done takes TESTE away. One check
+  // at the end of each, so the number of checks does not depend on where
+  // the divider stood (MS20 also clocks it while TESTE is low).
+  task pf_clock;
+    begin
+      @(negedge sysclk);
+      r_RTOSC = 1'b1;
+      ev_rtosc_rise;
+      repeat (2) @(negedge sysclk);
+      r_RTOSC = 1'b0;
+      repeat (2) @(negedge sysclk);
+    end
+  endtask
+
+  task pf_run_to(input [5:0] target);
+    begin
+      if (r_RTOSC) begin
+        @(negedge sysclk);
+        r_RTOSC = 1'b0;
+      end
+      @(negedge sysclk);
+      r_TESTE = 1'b1;
+      repeat (4) @(negedge sysclk);
+      while (m_pf_cnt !== target) pf_clock;
+      step_check;
+    end
+  endtask
+
+  task pf_one;
+    begin
+      pf_clock;
+      step_check;
+    end
+  endtask
+
+  task pf_done;
+    begin
+      @(negedge sysclk);
+      r_TESTE = 1'b0;
+      step_check;
+    end
+  endtask
+
+  // Ends a CLEAR: runs the divider to its carry.
+  task pf_end_clear;
+    begin
+      pf_run_to(6'd63);
+      pf_one;
+      pf_done;
+    end
+  endtask
+
+  // The MS20 path: POWSENSE and RESET together put the divider and the MS20
+  // counter at 0; from the clock they let go, POWFAIL must last exactly
+  // 64 * (limit + 1) system clocks.
+  integer pn;
+  reg p_done;
+  task pf_ms20_test(input [20:0] limit);
+    begin
+      @(negedge sysclk);
+      r_POWSENSE = 1'b1;
+      r_RESET = 1'b1;
+      m_cnt6 = 6'd0;
+      repeat (3) @(negedge sysclk);
+      chk("PF_MS20_SET", POWFAILN, 1'b0);
+      r_POWSENSE = 1'b0;
+      r_RESET = 1'b0;
+      pn = 0;
+      p_done = 1'b0;
+      while (!p_done && pn < (64 * (limit + 1) + 10)) begin
+        @(posedge sysclk);
+        #1;
+        pn = pn + 1;
+        if (POWFAILN === 1'b1) p_done = 1'b1;
+      end
+      chk("PF_MS20_EDGE", (p_done && (pn == 64 * (limit + 1))) ? 1'b1 : 1'b0, 1'b1);
       step_check;
     end
   endtask
@@ -514,7 +667,8 @@ module DECODE_DGA_POW_tb;
     end
   endfunction
 
-  integer i, act;
+  integer i, act, k;
+  reg soak_teste;
 
   initial begin
     checks = 0;
@@ -532,7 +686,7 @@ module DECODE_DGA_POW_tb;
     r_LOADN = 1'b1;
     r_POWSENSE = 1'b0;
     r_PRQN = 1'b1;
-    r_PWCL = 1'b0;
+    r_PWCL = 1'b1;    // the board's power-on circuit: high in reset
     r_REFN = 1'b1;
     r_RESET = 1'b0;
     r_RTOSC = 1'b0;
@@ -549,6 +703,11 @@ module DECODE_DGA_POW_tb;
     m_rst_q = 1'b0; m_rst_qb = 1'b1;
     m_con_q = 1'b0; m_con_qb = 1'b1;
     m_a572_q = 1'b0;
+    m_clr_q = 1'b1; m_clr_qb = 1'b0;
+    m_ms20_cnt = 21'd0;
+    m_pf_rtosc_d = 1'b0;
+    m_pf_cnt = 6'd0;
+    m_powfail = 1'b1;
     m_q633 = 1'b0;
     m_q629 = 1'b0;
     m_cnt6 = 6'd0;
@@ -580,20 +739,36 @@ module DECODE_DGA_POW_tb;
     chk("PU_IDB2", IDB2, 1'b1);
     chk("PU_IDB1", IDB1, 1'b1);
     chk("PU_IDB0", IDB0, 1'b1);
+    chk("PU_POWFAILN", POWFAILN, 1'b0);   // PWCL is high: POWFAIL is set
     @(negedge sysclk);
     r_CLOSC = 1'b0;
     r_RESET = 1'b0;
     step_check;
     @(negedge sysclk);
     sys_rst_n_r = 1'b1;
-    ev_rst_release;
     step_check;
+    // P1: the FPGA reset is over and CLEAR goes on (A569 holds it)
+    chk("PU_CLEAR_HELD", CLEAR, 1'b1);
+    chk("PU_MCL_HELD", MCL, 1'b1);
+    // P2: CLEAR has set the STOP flag (A580 -> A571)
+    chk("PU_STPN", STPN, 1'b0);
+    @(negedge sysclk);
+    r_PWCL = 1'b0;                        // the power-on circuit lets go
+    step_check;
+    chk("PU_CLEAR_NOPWCL", CLEAR, 1'b1);  // S of A569 is held by the STOP flag
+    chk("PU_PF_NOPWCL", POWFAILN, 1'b0);
+    // the divider: CLEAR lasts until its carry (count 63 -> 0)
+    pf_run_to(6'd63);
+    chk("PU_CLEAR_63", CLEAR, 1'b1);
+    chk("PU_POWFAILN_63", POWFAILN, 1'b0);
+    pf_one;                               // the carry
+    chk("PU_PF_CARRY", POWFAILN, 1'b1);
     chk("PU_CLEAR0", CLEAR, 1'b0);
     chk("PU_MCL0", MCL, 1'b0);
-    // P1/P2: with the sync F595 in every build (transparent branch deleted
-    // 20-AUG-2026), the forced-idle window swallows the release race.
+    pf_done;
+    // ESLOAD~ was high all the time (PWCL, then stopped): no RESTART flag
     chk("PU_RSTFLAG", dut.s_rst_n, 1'b1);
-    chk("PU_STPN", STPN, 1'b1);
+    chk("PU_STPN_AFTER", STPN, 1'b0);     // the machine is left stopped
     // CLRTIN clears lrst and the RESTART flag in every build
     clrtin_pulse;
     chk("PU_RSTCLR", dut.s_rst_n, 1'b1);
@@ -652,31 +827,66 @@ module DECODE_DGA_POW_tb;
     r_EMCLN = 1'b1;
     step_check;
     chk("B_MCLREL_IDB2", IDB2, 1'b0);  // LOAD flag was wiped by MCL
-    // Warm restart: run, then pulse sys_rst_n (P1 per-build outcome)
+    // Warm restart: run, then the FPGA reset as the board gives it (P1)
     npulse(0);
     chk("B_WARM_ESL", dut.s_esload_n, 1'b0);
     warm_rst_pulse;
+    chk("B_WARM_CLEAR", CLEAR, 1'b1);     // CLEAR goes on after the reset
+    chk("B_WARM_STPN", STPN, 1'b0);
+    pf_end_clear;
+    chk("B_WARM_CLEAR0", CLEAR, 1'b0);
     chk("B_WARM_RST", dut.s_rst_n, 1'b1);
     chk("B_WARM_IDB2", IDB2, 1'b0);
     clrtin_pulse;
     chk("B_WARMCLR_RST", dut.s_rst_n, 1'b1);
-    // PWCL: S&R row on A570 (P4) - while running, PWCL forces ESLOADN=1
+    // PWCL while running (the master clear line, command LCS): CLEAR, the
+    // machine stops, ESLOADN is forced high (S&R row on A570, P4)
     npulse(0);
+    chk("B_PWCL_RUN", STPN, 1'b1);
     @(negedge sysclk);
     r_PWCL = 1'b1;
     step_check;
     chk("B_PWCL_ESL", dut.s_esload_n, 1'b1);
+    chk("B_PWCL_POWFAILN", POWFAILN, 1'b0);
+    chk("B_PWCL_CLEAR", CLEAR, 1'b1);
+    chk("B_PWCL_MCL", MCL, 1'b1);
+    chk("B_PWCL_STPN", STPN, 1'b0);
     @(negedge sysclk);
     r_PWCL = 1'b0;
     step_check;
-    chk("B_PWCLREL_ESL", dut.s_esload_n, 1'b0);  // re-set (S=STPN=1)
-    // POWSENSE is a no-op input in the FPGA version
+    chk("B_PWCLREL_ESL", dut.s_esload_n, 1'b1);  // stopped: S=STPN=0, holds
+    chk("B_PWCLREL_CLEAR", CLEAR, 1'b1);         // until the divider's carry
+    pf_end_clear;
+    chk("B_PWCLEND_CLEAR", CLEAR, 1'b0);
+    chk("B_PWCLEND_PF", POWFAILN, 1'b1);
+    chk("B_PWCLEND_RST", dut.s_rst_n, 1'b1);     // no RESTART flag
+    chk("B_PWCLEND_STPN", STPN, 1'b0);           // left stopped
+    // POWSENSE while running (the supply fails): POWFAIL at once, no CLEAR
+    // while the machine runs; CLEAR when it has stopped; when the power is
+    // back and the divider has counted, CLEAR ends and the RESTART flag is
+    // set (ESLOADN was low: the machine ran when the power went)
+    npulse(0);
+    chk("B_PF_ESL", dut.s_esload_n, 1'b0);
     @(negedge sysclk);
     r_POWSENSE = 1'b1;
     step_check;
+    chk("B_PF_POWFAILN", POWFAILN, 1'b0);
+    chk("B_PF_NOCLEAR", CLEAR, 1'b0);
+    chk("B_PF_STPN", STPN, 1'b1);
+    npulse(1);                                   // the machine stops
+    chk("B_PF_CLEAR", CLEAR, 1'b1);
+    chk("B_PF_ESL_HELD", dut.s_esload_n, 1'b0);
     @(negedge sysclk);
     r_POWSENSE = 1'b0;
     step_check;
+    chk("B_PF_CLEAR_HELD", CLEAR, 1'b1);
+    pf_end_clear;
+    chk("B_PFEND_CLEAR", CLEAR, 1'b0);
+    chk("B_PFEND_POWFAILN", POWFAILN, 1'b1);
+    chk("B_PFEND_RST", dut.s_rst_n, 1'b0);       // RESTART flag
+    clrtin_pulse;
+    chk("B_PFCLR_RST", dut.s_rst_n, 1'b1);
+    npulse(0);                                   // running again for the RTC part
 
     // ----------------------------------------------------------- C. RTC
     // static limit checks (divider-length arithmetic, both SEL5MSN values)
@@ -705,6 +915,9 @@ module DECODE_DGA_POW_tb;
     @(negedge sysclk);
     r_SEL5MSN = 1'b1;
     step_check;
+`ifndef VERILATOR_SIM
+    pf_ms20_test(TB_LIM20);            // the power-fail divider on MS20
+`endif
 `endif
 `ifdef VERILATOR_SIM
     // runtime-tunable period regs (public_flat_rw pair): poke and re-measure
@@ -714,6 +927,7 @@ module DECODE_DGA_POW_tb;
     #1;
     chk("C_POKE20_LIM", (dut.s_rtc_limit === 21'd97) ? 1'b1 : 1'b0, 1'b1);
     rtc_fire_test(21'd97);
+    pf_ms20_test(21'd97);              // the power-fail divider on MS20
     @(negedge sysclk);
     dut.s_rtc_5ms_var = 21'd25;
     tb_lim5 = 21'd25;
@@ -812,7 +1026,7 @@ module DECODE_DGA_POW_tb;
     lfsr = 32'h9C0FFEE1;
     for (i = 0; i < 4000; i = i + 1) begin
       lfsr = xnext(lfsr);
-      act  = lfsr % 18;
+      act  = lfsr % 19;
       case (act)
         0: begin
           @(negedge sysclk);
@@ -839,42 +1053,36 @@ module DECODE_DGA_POW_tb;
         3: begin
           @(negedge sysclk);
           r_STARTN = 1'b0;
-          settle_model;
           repeat (2) @(negedge sysclk);
           r_STARTN = 1'b1;
         end
         4: begin
           @(negedge sysclk);
           r_STOPN = 1'b0;
-          settle_model;
           repeat (2) @(negedge sysclk);
           r_STOPN = 1'b1;
         end
         5: begin
           @(negedge sysclk);
           r_SSTOPN = 1'b0;
-          settle_model;
           repeat (2) @(negedge sysclk);
           r_SSTOPN = 1'b1;
         end
         6: begin
           @(negedge sysclk);
           r_LOADN = 1'b0;
-          settle_model;
           repeat (2) @(negedge sysclk);
           r_LOADN = 1'b1;
         end
         7: begin
           @(negedge sysclk);
           r_CONTINUEN = 1'b0;
-          settle_model;
           repeat (2) @(negedge sysclk);
           r_CONTINUEN = 1'b1;
         end
         8: begin
           @(negedge sysclk);
           r_EMCLN = 1'b0;
-          settle_model;
           repeat (2) @(negedge sysclk);
           r_EMCLN = 1'b1;
         end
@@ -919,13 +1127,31 @@ module DECODE_DGA_POW_tb;
           @(negedge sysclk);
           sys_rst_n_r = 1'b0;
           repeat (2) @(negedge sysclk);
-          settle_model;
           sys_rst_n_r = 1'b1;
-          ev_rst_release;
         end
         17: begin
           @(negedge sysclk);
           r_POWSENSE = ~r_POWSENSE;
+        end
+        18: begin
+          // 70 clocks for the power-fail divider through the test path, so a
+          // CLEAR made by the soak ends (TESTE goes back to what it was)
+          if (r_RTOSC) begin
+            @(negedge sysclk);
+            r_RTOSC = 1'b0;
+          end
+          soak_teste = r_TESTE;
+          @(negedge sysclk);
+          r_TESTE = 1'b1;
+          for (k = 0; k < 70; k = k + 1) begin
+            @(negedge sysclk);
+            r_RTOSC = 1'b1;
+            ev_rtosc_rise;
+            repeat (2) @(negedge sysclk);
+            r_RTOSC = 1'b0;
+            @(negedge sysclk);
+          end
+          r_TESTE = soak_teste;
         end
       endcase
       step_check;

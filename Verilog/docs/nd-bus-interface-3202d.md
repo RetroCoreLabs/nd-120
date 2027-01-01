@@ -112,13 +112,13 @@ Columns:
 
 | Signal | Pin | Dir | Output stage | Driven by (condition) | Received by, used for | Source |
 | --- | --- | --- | --- | --- | --- | --- |
-| LOAD~ | B12 | In | - | not driven; RN3 pull-up | 33C → IO_DCD_38 → DGA: sets latch A576 (LOD~) | `DECODE_DGA_POW.v:230-262,630-659` (READ) |
+| LOAD~ | B12 | In | - | not driven; RN3 pull-up | 33C → IO_DCD_38 → DGA: sets latch A576 (LOD~) | `DECODE_DGA_POW.v:233-265,732-761` (READ) |
 | RESTART~ | B13 | In | - | not driven; RN3 pull-up | **not connected to any logic** | `ND3202D.v:36` (READ) |
-| RUN~ | B14 | Out | OC, 7407 | stop latch A571 → STP: low while the CPU runs | not received | `DECODE_DGA_POW.v:450-457`, `ND3202D.v:650` (READ) |
+| RUN~ | B14 | Out | OC, 7407 | stop latch A571 → STP: low while the CPU runs | not received | `DECODE_DGA_POW.v:556-564`, `ND3202D.v:650` (READ) |
 | CONTINUE~ | B15 | In | - | not driven; RN3 pull-up | 33C → DGA: sets latch A575 (CONN~) | `DECODE_DGA_POW.v` (READ) |
-| STOP~ | B16 | In | - | not driven; **no pull-up** | 33C → DGA A580 → sets stop latch A571 | `DECODE_DGA_POW.v:227,450-457` (READ) |
-| BMCL~ (master clear) | B20 | Out | OC, 7406 (DOC); the RTL models it as a plain output | MCL = NOT(EMCL~ AND CLEAR~); EMCL~ = IOC bit 5 | not received | `DECODE_DGA_POW.v:253`, `ND3202D.v:790` (READ) |
-| POWSENSE~ | A29, B29, C29 | In | - | not driven | received, but **ignored**: "powerfail removed" in the FPGA version, POWFAIL~ tied to 1 | `DECODE_DGA_POW.v:40,155,177` (READ) |
+| STOP~ | B16 | In | - | not driven; **no pull-up** | 33C → DGA A580 → sets stop latch A571 | `DECODE_DGA_POW.v:230,556-564` (READ) |
+| BMCL~ (master clear) | B20 | Out | OC, 7406 (DOC); the RTL models it as a plain output | MCL = NOT(EMCL~ AND CLEAR~); EMCL~ = IOC bit 5; CLEAR~ is the gate array's clear latch A569 (power-on and the master clear line SWMCL~, until the power-fail divider's carry) | not received | `DECODE_DGA_POW.v:256,275,523-533`, `ND3202D.v:790` (READ) |
+| POWSENSE~ | A29, B29, C29 | In | - | not driven | received: sets POWFAIL (interrupt source, and CLEAR once the CPU has stopped) and holds the power-fail divider at 0; POWFAIL ends 64 periods of the 20 ms clock after it is gone. The board wrappers tie it inactive | `DECODE_DGA_POW.v:40,271,446-533` (READ) |
 | BLANK~ | B17 | - | - | NOT FOUND | NOT FOUND | - |
 | BMINH~ | - | - | OC 7406/7407 on sheet 4 (DOC) | NOT in the RTL | - | DOC |
 | PA0-PA3 (crate position) | - | - | - | NOT FOUND: nothing reads the crate position | - | - |
@@ -183,7 +183,7 @@ flowchart TD
 ## The bus watchdog: BERROR~
 
 The watchdog is a **refresh-starvation detector, not a cycle timer**
-(`DECODE_DGA_POW.v:256,491-505`, READ):
+(`DECODE_DGA_POW.v:258,580-604`, READ):
 
 - refresh is only granted while no master holds the bus (`PAL_44801A.v:104`);
 - a stuck cycle therefore blocks refresh;
@@ -393,4 +393,7 @@ The refresh cycle itself (7 ticks) still counts board clocks.
   in an IOX read: not measured.
 - BPERR~ is switched off in the RTL; the real board's parity behaviour is not
   modelled.
-- POWSENSE~ / power-fail is removed in the FPGA version.
+- POWSENSE~ / power-fail is modelled in the decoder gate array from its schematic, but no board wrapper
+  drives POWSENSE~, so a failing supply has never been run. One point is deduced from the drawing, not
+  measured on a chip: in the power-fail flip-flop A600 the set input wins over its own feedback to the
+  reset input.
