@@ -49,11 +49,21 @@
 **   0x38 IDENTIFY / others: no-op completion (status writeback only),   **
 **        mirroring the C model's TODO stubs                             **
 **                                                                       **
-** Completion mirrors the C model's ReadEnd: after the E_WBACK status    **
-** writeback (still busy/not-ready, like the C model's first write) and  **
-** the completion delay, a FINAL DMA write re-writes CB+6 with the       **
-** completed status (READY = 1, BUSY = 0) - a driver waiting on FSTA1    **
-** in memory sees the controller go ready.                               **
+** Completion follows ND-11.021.01 chapter 1 ("When activating for       **
+** read/write operations"): "When data transfer has terminated, the      **
+** status block of 6 words is transferred to the ND-100 and placed in    **
+** memory after the command block. Finally the "READY-FOR-TRANSFER"      **
+** signal is set, which also gives an interrupt to the ND-100 (if        **
+** interrupt is enabled)." So E_WBACK writes the six words first, with   **
+** status word 1 at CB+6 already saying how the command ENDED (READY =   **
+** 1, BUSY = 0, section 3.4 bits 3 and 2), and only after that block is  **
+** in memory, and after the completion delay, does the register show     **
+** ready for transfer (E_DELAY) - a driver that sees ready, or is woken  **
+** by the interrupt, and reads FSTA1 in memory finds the finished word.  **
+** (This file used to copy the nd100x C model's ReadEnd instead: a busy  **
+** status block, then ready, then a second write of CB+6. That showed    **
+** ready while CB+6 in memory still said busy; the manual wins over that **
+** model.)                                                               **
 **   BOOT MODE (control b2, used by '1560&'): the microcode mass boot    **
 **        is the BPUN loader pointed at the device - per byte it writes  **
 **        the control word (bit 2 = activate), polls status +2 for the   **
@@ -290,6 +300,23 @@ module ND_FLOPPY_DMA #(
                        s_active,         // b2  device active
                        s_int_enabled,    // b1  RFT / interrupt enabled
                        1'b0};            // b0  not used
+  //
+  // (c) STATUS WORD 1 AS IT IS WRITTEN TO MEMORY at the end of a command.
+  //     ND-11.021.01 chapter 1: the status block goes to ND-100 memory
+  //     first, "Finally the READY-FOR-TRANSFER signal is set". The card's
+  //     own program sets ready for transfer as its last step (register
+  //     NFINI, 57 hex, "RFT is always set when writing to this register"),
+  //     so while the block is being written the register bits s_rft /
+  //     s_active still say "active, not ready". The word in memory is read
+  //     by the ND-100 only AFTER the command has ended, and says how it
+  //     ended: bit 3 "device ready for transfer" = 1, bit 2 "device active"
+  //     = 0 (section 3.4). So those two bits are NOT taken from the
+  //     register here; every other bit is the same as s_sw1. The shared C
+  //     card does the same (portable/src/nd_floppy_dma.c status_word1()).
+  wire [15:0] s_sw1_end = {s_sw1[15:4],
+                           1'b1,         // b3  device ready for transfer
+                           1'b0,         // b2  device active
+                           s_sw1[1:0]};
 
   // command block fields (fetched by DMA)
   reg [15:0] s_cb[0:5];       // w0-w5 (w6-w11 are write-back only)
@@ -373,8 +400,10 @@ module ND_FLOPPY_DMA #(
   localparam E_DISK_WR  = 4'd5;   // backend: buffer -> image sector
   localparam E_WBACK    = 4'd6;   // DMA-write status words 6-11
   localparam E_DELAY    = 4'd7;   // completion delay -> interrupt
-  localparam E_FINAL    = 4'd8;   // re-write CB+6 with completed status
-                                  // (READY=1, BUSY=0) - C model ReadEnd
+  // (State 4'd8 used to be E_FINAL: a second write of CB+6 with the
+  // completed status (READY=1, BUSY=0) AFTER ready, copied from the nd100x
+  // C model's ReadEnd. It is gone: E_WBACK now writes the completed status
+  // word before the card shows ready, ND-11.021.01 chapter 1.)
 
   reg [3:0]  s_eng;
   reg [2:0]  s_cb_idx;      // command-block word index during fetch
@@ -390,7 +419,6 @@ module ND_FLOPPY_DMA #(
   reg        s_autoload;    // a boot-chunk fetch is in flight
   reg        s_boot_active; // boot byte-server engaged
   reg [9:0]  s_bootptr;     // word index into the current boot chunk
-  reg        s_final_wb;    // command block present: E_DELAY -> E_FINAL
 
   assign disk_lsect     = s_lsect;
   assign disk_format    = s_cb_fmt;
@@ -470,7 +498,6 @@ module ND_FLOPPY_DMA #(
       s_autoload    <= 1'b0;
       s_boot_active <= 1'b0;
       s_bootptr     <= 10'd0;
-      s_final_wb    <= 1'b0;
       s_status2     <= 16'd0;
       dma_req       <= 1'b0;
       dma_wr        <= 1'b0;
@@ -637,7 +664,6 @@ module ND_FLOPPY_DMA #(
                 s_boot_active <= 1'b0;
                 s_autoload    <= 1'b0;
                 s_delay_cnt   <= DELAY_TICKS;
-                s_final_wb    <= 1'b0;  // boot path: no command block
                 s_eng         <= E_DELAY;
               end else begin
                 // backend not-ready / read failure. deviceFloppyDMA.c sets
@@ -670,7 +696,6 @@ module ND_FLOPPY_DMA #(
                 s_boot_active <= 1'b0;
                 s_autoload    <= 1'b0;
                 s_delay_cnt   <= DELAY_TICKS;
-                s_final_wb    <= 1'b0;
                 s_eng         <= E_DELAY;
               end else begin
                 s_err_code <= 6'o20;  // DRIVE_NOT_READY, no wedge
@@ -703,7 +728,6 @@ module ND_FLOPPY_DMA #(
               if (s_words_left == 32'd1) begin
                 if (s_autoload) begin
                   s_delay_cnt <= DELAY_TICKS;
-                  s_final_wb  <= 1'b0;  // boot path: no command block
                   s_eng       <= E_DELAY;
                 end else begin
                   s_eng    <= E_WBACK;
@@ -785,11 +809,15 @@ module ND_FLOPPY_DMA #(
           end
         end
 
-        // DMA-write status words w6-w11 back into the command block
+        // DMA-write status words w6-w11 back into the command block.
+        // ND-11.021.01 chapter 1: this block is in ND-100 memory BEFORE the
+        // card shows ready for transfer. s_active stays 1 and s_rft stays 0
+        // through this whole state; w6 is s_sw1_end, the status word 1 that
+        // says how the command ended (ready, not active - see (c) above).
         E_WBACK: begin
           if (!s_dma_wait && !dma_busy) begin
             case (s_wb_idx)
-              3'd0: dma_issue(1'b1, {s_ptr_hi, s_ptr_lo} + 24'd6, s_sw1);
+              3'd0: dma_issue(1'b1, {s_ptr_hi, s_ptr_lo} + 24'd6, s_sw1_end);
               3'd1: dma_issue(1'b1, {s_ptr_hi, s_ptr_lo} + 24'd7, s_status2);
               3'd2: dma_issue(1'b1, {s_ptr_hi, s_ptr_lo} + 24'd8,
                               {8'd0, s_mem_ptr[23:16]});
@@ -802,35 +830,29 @@ module ND_FLOPPY_DMA #(
           end else if (s_dma_wait && dma_ack) begin
             s_dma_wait <= 1'b0;
             if (s_wb_idx == 3'd5) begin
+              // the sixth word is in memory: nothing more is written for
+              // this command, what is left is the delay and then ready
               s_delay_cnt <= DELAY_TICKS;
-              s_final_wb  <= 1'b1;  // re-write CB+6 after the delay
               s_eng       <= E_DELAY;
             end
             s_wb_idx <= s_wb_idx + 3'd1;
           end
         end
 
-        // completion delay, then ready + interrupt condition; a normal
-        // command (s_final_wb) goes on to re-write CB+6 with the
-        // completed status, like the C model's ReadEnd
+        // completion delay, then ready + interrupt condition, then idle.
+        // This is the LAST step of every command, ND-11.021.01 chapter 1:
+        // "Finally the READY-FOR-TRANSFER signal is set, which also gives
+        // an interrupt to the ND-100 (if interrupt is enabled)". A normal
+        // command comes here from E_WBACK with its six status words already
+        // in ND-100 memory; nothing is written to memory after this point.
+        // The boot (autoload) failure paths come here without passing
+        // E_WBACK: they have no command block, so no status block either.
         E_DELAY: begin
           if (s_delay_cnt != 16'd0) s_delay_cnt <= s_delay_cnt - 16'd1;
           else begin
             s_active <= 1'b0;
             s_rft    <= 1'b1;
-            s_eng    <= s_final_wb ? E_FINAL : E_IDLE;
-          end
-        end
-
-        // final status re-write (C model ReadEnd): one DMA write of
-        // CB+6 with s_sw1 now evaluating READY=1 (b3), BUSY=0 (b2 clear)
-        E_FINAL: begin
-          if (!s_dma_wait && !dma_busy) begin
-            dma_issue(1'b1, {s_ptr_hi, s_ptr_lo} + 24'd6, s_sw1);
-          end else if (s_dma_wait && dma_ack) begin
-            s_dma_wait <= 1'b0;
-            s_final_wb <= 1'b0;
-            s_eng      <= E_IDLE;
+            s_eng    <= E_IDLE;
           end
         end
 

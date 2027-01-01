@@ -17,9 +17,12 @@
 ** Covered: dualDensity status bit (always 1), +0 constant read (1),     **
 ** multi-sector read crossing a sector boundary with a partial tail      **
 ** (300 words), write of two full sectors, status writeback words        **
-** (RSR1 copy, last memory address, remaining words = 0), FINAL status   **
-** re-write of CB+6 after completion (READY bit 3 = 1, BUSY bit 2 = 0 -  **
-** the C model's ReadEnd), READ FORMAT (0x22) returning the media        **
+** (RSR1 copy, last memory address, remaining words = 0), the END OF A   **
+** COMMAND in the order of ND-11.021.01 chapter 1: the six status words  **
+** are in ND memory, with status word 1 at CB+6 saying READY (bit 3 = 1) **
+** and not active (bit 2 = 0), BEFORE the card shows ready for transfer  **
+** or raises its interrupt condition (checked on every command by the    **
+** "ready_order" monitor below), READ FORMAT (0x22) returning the media  **
 ** format word 017 in CB+7 (IOX +4 returns the hardware status word,     **
 ** not the format word), IDENTIFY stub completion,                       **
 ** level-11 interrupt on completion + IDENT code 021 + clear - and a     **
@@ -258,7 +261,9 @@ module nd_floppy_dma_tb;
 
   integer errors = 0;
 
-  task check(input cond, input [255:0] what);
+  // The longest message below is 70 characters; 80 bytes keep all of it
+  // (the old 32-byte width cut the front off every long message).
+  task check(input cond, input [639:0] what);
     begin
       if (!cond) begin
         errors = errors + 1;
@@ -266,6 +271,53 @@ module nd_floppy_dma_tb;
       end
     end
   endtask
+
+  // ---- ready_order: the status block is in memory BEFORE ready -----------
+  //
+  // ND-11.021.01 chapter 1 (Introduction, "When activating for read/write
+  // operations"): "When data transfer has terminated, the status block of 6
+  // words (1 word = 16 bits) is transferred to the ND-100 and placed in
+  // memory after the command block. Finally the "READY-FOR-TRANSFER" signal
+  // is set, which also gives an interrupt to the ND-100 (if interrupt is
+  // enabled)." Register NFINI (57 hex): "RFT is always set when writing to
+  // this register" - the card's own program writes it as its last step.
+  //
+  // So at the clock edge where the card's ready-for-transfer flag first goes
+  // to 1 for a command (s_rft: bit 3 of the hardware status word, section
+  // 3.7, and together with "interrupt enabled" the interrupt condition), the
+  // six words CB+6..CB+11 must ALREADY be in the memory model, and status
+  // word 1 at CB+6 (section 3.4) must say bit 3 "device ready for transfer"
+  // = 1 and bit 2 "device active" = 0. A program that is woken by the
+  // interrupt, or that sees bit 3 in the register, reads CB+6 at once.
+  //
+  // run_command() fills CB+6..CB+11 with WB_MARK before it starts a command
+  // (WB_MARK itself has bit 2 set, so a block that was never written fails
+  // as "still active" too) and sets wb_watch. ready_seen counts the commands
+  // this monitor judged; the end of the bench compares it with cmds_run, so
+  // the check cannot pass by never running.
+  localparam [15:0] WB_MARK = 16'hDEAD;
+  reg        wb_watch  = 0;   // a command block command is in flight
+  reg [15:0] wb_cb     = 0;   // its command block address
+  reg        rft_q     = 1;   // s_rft one clock ago (reset value of s_rft)
+  integer    cmds_run   = 0;
+  integer    ready_seen = 0;
+  integer    wbi;
+
+  always @(posedge sysclk) begin
+    rft_q <= u_fdma.s_rft;
+    if (wb_watch && u_fdma.s_rft && !rft_q) begin
+      wb_watch   <= 1'b0;
+      ready_seen <= ready_seen + 1;
+      check((memory[wb_cb + 16'd6] & 16'h0008) !== 0,
+            "ready_order: card shows ready but CB+6 bit 3 (ready) is not set");
+      check((memory[wb_cb + 16'd6] & 16'h0004) === 0,
+            "ready_order: card shows ready but CB+6 bit 2 (active) is still set");
+      for (wbi = 6; wbi < 12; wbi = wbi + 1)
+        if (memory[wb_cb + wbi[15:0]] === WB_MARK)
+          check(1'b0,
+                "ready_order: card shows ready before all six status words are in memory");
+    end
+  end
 
   // ---- CPU-side IOX tasks (same sequences as the other tbs) ----
 
@@ -355,11 +407,20 @@ module nd_floppy_dma_tb;
 
   // execute a command block already placed at CB and wait for ready
   task run_command(input [15:0] cb, input enable_int);
-    integer guard;
+    integer guard, k;
     reg [15:0] st;
     begin
+      // ready_order monitor: mark the six status words as "not written" and
+      // arm the check for the moment the card shows ready
+      for (k = 6; k < 12; k = k + 1) memory[cb + k[15:0]] = WB_MARK;
+      wb_cb    = cb;
+      cmds_run = cmds_run + 1;
       iox_write(16'o001565, 16'd0);        // pointer high
       iox_write(16'o001567, cb);           // pointer low
+      // arm before the execute write: from here on a rise of ready belongs
+      // to this command (the card is ready and idle until that write lands)
+      @(negedge sysclk);
+      wb_watch = 1'b1;
       iox_write(16'o001563,
                 16'h0100 | (enable_int ? 16'h0002 : 16'h0000));
       guard = 0;
@@ -370,9 +431,11 @@ module nd_floppy_dma_tb;
       end
       check((st & 16'h0008) !== 0, "controller never became ready");
       check((st & 16'h8000) !== 0, "dualDensity bit not set in RSR1");
-      // let the FINAL CB+6 status re-write (E_FINAL, one DMA write
-      // after ready) land before the caller inspects the command block
-      repeat (100) @(negedge sysclk);
+      // No wait here: ND-11.021.01 chapter 1 puts the status block in
+      // memory BEFORE ready for transfer, so the caller inspects the command
+      // block straight after the ready bit was read. (This bench used to wait
+      // 100 clocks at this point for a second write of CB+6 that came after
+      // ready - that wait hid the wrong order.)
     end
   endtask
 
@@ -425,10 +488,11 @@ module nd_floppy_dma_tb;
           "CB+6 Status Word 1 must not carry dual-density bit 15");
     check(memory[CB + 9] === (16'h4000 + 16'd300), "writeback last addr wrong");
     check(memory[CB + 11] === 16'd0, "writeback remaining not 0");
-    // FINAL status re-write (the "Never Ready" bug): after completion
-    // CB+6 must say READY (bit 3) = 1 and BUSY (bit 2) = 0, like the C
-    // model's ReadEnd re-write - a driver waiting on FSTA1 in memory
-    // must see the controller go ready
+    // End status (the "Never Ready" bug): after completion CB+6 must say
+    // READY (bit 3) = 1 and BUSY (bit 2) = 0 - a driver waiting on FSTA1
+    // in memory must see the controller go ready. ND-11.021.01 chapter 1:
+    // the block is in memory before the card shows ready (the ready_order
+    // monitor checks the moment itself).
     check((memory[CB + 6] & 16'h0008) !== 0, "CB+6 READY (bit3) not set");
     check((memory[CB + 6] & 16'h0004) === 0, "CB+6 BUSY (bit2) still set");
     // w7 = status 2: selected unit 0, no format bits for a plain read
@@ -626,6 +690,13 @@ module nd_floppy_dma_tb;
         check(1'b0, "real image end readback wrong");
     end
     end  // img_loaded
+
+    // the ready_order monitor must have judged every command that was run
+    $display("[tb] ready_order: %0d commands run, %0d judged at the moment of ready",
+             cmds_run, ready_seen);
+    check(cmds_run > 0, "ready_order: no command was run");
+    check(ready_seen == cmds_run,
+          "ready_order: not every command was judged at the moment of ready");
 
     if (errors == 0) $display("TB_RESULT: PASS");
     else begin
