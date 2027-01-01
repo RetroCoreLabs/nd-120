@@ -625,6 +625,13 @@ is wired as ON, not locked. All eight decimal points of the 7-segment display
 light if the model of the panel chip or of its LCD controller meets something
 it does not cover.
 
+![The operator panel as drawn under the console text: the green LCD window with two lines of 40 characters on the left, the print of the panel front around it, the key legends to the right, with LOCAL, LISTEN OFF and RUNNING bright](../../Terminals/docs/panel-1834.png)
+
+The picture is drawn by `Verilog/Terminals/rtl/term_panel_1834.v` in the simulator, in the Nexys 4 DDR's colours and
+enlarged two times. The LCD holds a sample of the panel program's statistics
+picture. The chequered cell at the end of line 2 is a character code the console
+font does not have, put there to show how such a code is drawn.
+
 What the picture shows is the LCD as the panel's own program writes it, the
 print of the panel front, and the state of the panel's output latch as bright
 legends. Two things are not as on the real panel: the LCD characters are drawn

@@ -140,6 +140,14 @@ test-panel-1834: term_panel_1834_tb.vvp
 term_panel_1834_tb.vvp: term_panel_1834_tb.v $(RTL)/term_panel_1834.v $(RTL)/font_rom.v ../../OPERATOR-PANEL/circuit/PANEL_LCD_SHADOW.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
+# The picture in the pages (../docs/panel-1834.png): the test bench's first
+# picture, in the colours of the Nexys 4 DDR top level. Needs python3 with Pillow.
+.PHONY: picture-panel-1834
+picture-panel-1834: term_panel_1834_tb.vvp
+	@$(VVP) $< +PPM=panel_1834.ppm | grep "TB_RESULT: PASS"
+	@python3 panel_1834_picture.py panel_1834.ppm ../../fpga/nexys4ddr/nd120_nexys4ddr_top.v ../docs/panel-1834.png
+	@rm -f panel_1834.ppm
+
 test-banner: term_banner_tb.vvp
 	@$(VVP) $< | tee term_banner_tb.log
 	@grep -q "TB_RESULT: PASS" term_banner_tb.log || { echo "term_banner_tb FAILED"; exit 1; }

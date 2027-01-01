@@ -43,6 +43,17 @@ events and a video sink - and the board folder owns that wiring.
 | `rtl/ps2_keyboard.v` | PS/2 **serial** front end (11-bit framing, prefixes) + VT100 decoder | Nexys only, via `-DND120_TERMINAL_VT100` |
 | `rtl/ps2_keyboard_tdv.v` | same framing, TDV2200 decoder | Nexys only, default |
 | `rtl/console_uart_rx.v` / `_tx.v` | the machine seam, 7/8 bits + optional parity | Nexys only |
+| `rtl/term_panel_1834.v` | the picture of the ND operator panel with the LCD (PCB 1834), drawn below the console text | Nexys 4 DDR, build option `panel1834` |
+
+![The operator panel as drawn under the console text: the green LCD window with two lines of 40 characters on the left, the print of the panel front around it, the key legends to the right, with LOCAL, LISTEN OFF and RUNNING bright](docs/panel-1834.png)
+
+The picture is drawn by `rtl/term_panel_1834.v` in the simulator, in the Nexys 4 DDR's colours and
+enlarged two times. The LCD holds a sample of the panel program's statistics
+picture. The chequered cell at the end of line 2 is a character code the console
+font does not have, put there to show how such a code is drawn.
+`make picture-panel-1834` in `sim/` makes it again. What is real in it and what is not
+is in the header of `rtl/term_panel_1834.v`; the keys and the build option are in
+`fpga/nexys4ddr/README.md`.
 
 **VT100 and TDV2200 are two genuinely separate module pairs, never both
 elaborated in the same build** - selected by `` `ifdef ND120_TERMINAL_VT100 ``

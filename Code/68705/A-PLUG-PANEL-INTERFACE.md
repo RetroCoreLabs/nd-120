@@ -163,6 +163,13 @@ The flow:
 6. Nothing goes from the P3 back to the U3. The U3 never learns that a key was pressed; the CPU sees a key
    only through its switch line.
 
+![The operator panel as drawn under the console text: the green LCD window with two lines of 40 characters on the left, the print of the panel front around it, the key legends to the right, with LOCAL, LISTEN OFF and RUNNING bright](../../Verilog/Terminals/docs/panel-1834.png)
+
+How the panel looks on an FPGA board's screen. The picture is drawn by `Verilog/Terminals/rtl/term_panel_1834.v` in the simulator, in the Nexys 4 DDR's colours and
+enlarged two times. The LCD holds a sample of the panel program's statistics
+picture. The chequered cell at the end of line 2 is a character code the console
+font does not have, put there to show how such a code is drawn.
+
 GUESS, NOT VALIDATED: the frame carries 7-segment patterns because the U3's character table is a 7-segment
 table, as for an LED digit display; the LCD panel's P3 decodes the segments back to text. So the same CPU
 board can drive an LED panel or the LCD panel.
