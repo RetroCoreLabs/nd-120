@@ -33,7 +33,10 @@
 **                                                                       **
 ** Bus errors (ND-11.021.01 section 3.9, octal): a memory word that does **
 ** not answer during the command block fetch gives error code 40 in      **
-** status word 1, during the data transfer 42 (both directions).         **
+** status word 1, during the data transfer 42 (both directions), and     **
+** during the transfer of the status block 41 - that one cannot be read  **
+** from the block it failed to write, so it is checked in the hardware   **
+** status word (OR of errors, hard error) and in the card's error code.  **
 **                                                                       **
 ** Verdict line: TB_RESULT: PASS / TB_RESULT: FAIL                       **
 **                                                                       **
@@ -293,7 +296,7 @@ module nd_floppy_dma_tb;
 
   integer errors = 0;
 
-  // The longest message below is 70 characters; 80 bytes keep all of it
+  // The longest message below is 74 characters; 80 bytes keep all of it
   // (the old 32-byte width cut the front off every long message).
   task check(input cond, input [639:0] what);
     begin
@@ -344,8 +347,11 @@ module nd_floppy_dma_tb;
             "ready_order: card shows ready but CB+6 bit 3 (ready) is not set");
       check((memory[wb_cb + 16'd6] & 16'h0004) === 0,
             "ready_order: card shows ready but CB+6 bit 2 (active) is still set");
+      // (a status word whose memory does not answer - the bus error checks
+      // below - can never be in memory, so it is not asked for here)
       for (wbi = 6; wbi < 12; wbi = wbi + 1)
-        if (memory[wb_cb + wbi[15:0]] === WB_MARK)
+        if (!is_dead(wb_cb + wbi[15:0]) &&
+            memory[wb_cb + wbi[15:0]] === WB_MARK)
           check(1'b0,
                 "ready_order: card shows ready before all six status words are in memory");
     end
@@ -746,6 +752,54 @@ module nd_floppy_dma_tb;
           "bus error at data transfer (write): CB+6 error code is not 42 octal");
     check(image[30 * WPS] === (16'h9000 + 30 * WPS),
           "bus error at data transfer (write): the diskette was written");
+
+    // 5g: BUS ERROR CODE 41, status transfer. ND-11.021.01 section 3.10:
+    //     "During DMA transfers between the controller and the ND-100 memory,
+    //     the ND-100 bus signal BERROR is watched. If the BERROR signal is
+    //     true during a transfer of the status to the ND-100, the error code
+    //     Bus Error Status Transfer is given."
+    //     The command itself is a good read of 8 words; one word of its status
+    //     block (CB2+9, last memory address) does not answer. Status word 1 at
+    //     CB2+6 was written before that, so the error cannot be read from the
+    //     block. It is read where the manual puts errors of the card outside
+    //     the block: hardware status word bit 4 "OR of Errors" and bit 7 "Hard
+    //     Error - DMA Transfer" (section 3.7), and in the card's own error
+    //     code (the number the real card also shows "in the digit display on
+    //     the rear edge of the controller", section 3.9).
+    memory[CB2 + 0] = 16'h0000;
+    memory[CB2 + 1] = 16'd4;
+    memory[CB2 + 2] = 16'd0;
+    memory[CB2 + 3] = 16'h6800;
+    memory[CB2 + 4] = 16'h8000;
+    memory[CB2 + 5] = 16'd8;
+    dead_lo = CB2 + 16'd9; dead_hi = CB2 + 16'd9; dead_on = 1'b1;
+    run_command(CB2, 1'b0);
+    dead_on = 1'b0;
+    iox_read(16'o001562, rdata);
+    $display("[tb] bus error at status transfer: hardware status %06o, card error code %02o (octal)",
+             rdata, u_fdma.s_err_code);
+    check(u_fdma.s_err_code === 6'o41,
+          "bus error at status transfer: the card's error code is not 41 octal");
+    check((rdata & 16'h0010) !== 0,
+          "bus error at status transfer: hardware status bit 4 (OR of errors) not set");
+    check((rdata & 16'h0080) !== 0,
+          "bus error at status transfer: hardware status bit 7 (hard error) not set");
+    check((rdata & 16'h0008) !== 0,
+          "bus error at status transfer: the card did not end ready for transfer");
+    // the data itself was moved before the status block
+    for (i = 0; i < 8; i = i + 1) begin
+      if (memory[16'h6800 + i] !== (16'h9000 + (4 * WPS + i)))
+        check(1'b0, "bus error at status transfer: read data wrong");
+    end
+    // the next command starts clean (execute clears the error, as before)
+    memory[CB + 0] = 16'h0000;
+    memory[CB + 1] = 16'd4;
+    memory[CB + 3] = 16'h6800;
+    memory[CB + 5] = 16'd8;
+    run_command(CB, 1'b0);
+    check((memory[CB + 6] & 16'h7E10) === 0, "command after the bus errors is not clean");
+    iox_read(16'o001562, rdata);
+    check((rdata & 16'h0090) === 0, "hardware status after the bus errors is not clean");
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read
     //    it back through the controller at start, middle and end

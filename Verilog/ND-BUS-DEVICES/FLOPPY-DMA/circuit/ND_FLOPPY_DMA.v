@@ -93,10 +93,10 @@
 ** backend so selecting an absent drive (adapter stays silent) completes **
 ** with DRIVE_NOT_READY instead of wedging. Error codes follow the       **
 ** octal table of ND-11.021.01 section 3.9 (oct 20 drive not ready,      **
-** 40 bus error command fetch, 42 bus error data transfer), not invented **
-** values. (This file used 41 for the command fetch and 43 for the data  **
-** transfer until 01-JAN-2027; in the manual 41 is the status transfer   **
-** and 43 is "Illegal command".)                                         **
+** 40 bus error command fetch, 41 bus error status transfer, 42 bus      **
+** error data transfer), not invented values. (This file used 41 for the **
+** command fetch and 43 for the data transfer until 01-JAN-2027; in the  **
+** manual 41 is the status transfer and 43 is "Illegal command".)        **
 **                                                                       **
 ** Ident code 021 (octal), interrupt level 11; interrupt on completion   **
 ** when enableInterrupt is set; IDENT clears pending + enable.           **
@@ -195,6 +195,7 @@ module ND_FLOPPY_DMA #(
   //     oct 16  FLOPPY_ERR_WRITE_PROTECTED  write-protected diskette
   //     oct 20  FLOPPY_ERR_DRIVE_NOT_READY  drive not attached / not ready
   //     oct 40  ND-100 BUS ERROR COMMAND FETCH   (set at the CB fetch)
+  //     oct 41  ND-100 BUS ERROR STATUS TRANSFER (set at the status block)
   //     oct 42  ND-100 BUS ERROR DATA TRANSFER   (set in the DMA path)
   //     oct 50  FLOPPY_ERR_NO_BOOTSTRAP     no bootstrap on the diskette
   //     oct 71  FLOPPY_ERR_RAM_ERROR        controller RAM error
@@ -840,6 +841,29 @@ module ND_FLOPPY_DMA #(
             endcase
           end else if (s_dma_wait && dma_ack) begin
             s_dma_wait <= 1'b0;
+            if (dma_err) begin
+              // ND-100 BUS ERROR STATUS TRANSFER = oct 41. ND-11.021.01
+              // section 3.9: "41 ND-100 Bus error status transfer", and 3.10:
+              // "During DMA transfers between the controller and the ND-100
+              // memory, the ND-100 bus signal BERROR is watched. If the BERROR
+              // signal is true during a transfer of the status to the ND-100,
+              // the error code Bus Error Status Transfer is given."
+              // (This state used to ignore dma_err: the command ended as if
+              // the status block had been written.)
+              // Where the ND-100 can see it: the block it would be read from
+              // is the block that could not be written, so what is left is
+              // the hardware status word (section 3.7) - bit 4 "OR of Errors"
+              // follows from the error code (s_or_err), and bit 7 "Hard Error
+              // - DMA Transfer" is set here like for the two other bus errors
+              // of this card (40 and 42). The shared C card sets the same two
+              // (nd_floppy_dma.c, FLOPPY_PHASE_WRITEBACK).
+              // NOT in the manual, and left as it was: whether the words
+              // after the failed one are still written (they are, each one
+              // is tried), and that status word 1, if it went out before the
+              // failed word, does not carry this code.
+              s_hard_err <= 1'b1;
+              s_err_code <= 6'o41;
+            end
             if (s_wb_idx == 3'd5) begin
               // the sixth word is in memory: nothing more is written for
               // this command, what is left is the delay and then ready
