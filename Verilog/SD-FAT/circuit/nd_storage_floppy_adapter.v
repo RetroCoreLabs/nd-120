@@ -29,11 +29,40 @@
 ** All request fields are registered in the device and stable from the     **
 ** disk_req pulse until disk_done.                                         **
 **                                                                         **
+** THE NEWEST REQUEST IS THE ONE THAT IS ANSWERED. The device cannot tell  **
+** this adapter to stop: after a device clear or a master clear it forgets **
+** the sector it was waiting for, and its next command sends a new         **
+** disk_req - also while this adapter is still working on the old sector.  **
+** (The floppy manual ND-11.021.01 does not describe this port at all; it  **
+** is the seam between the card and its disk image.) So:                   **
+**   - a disk_req is never dropped. A disk_req in ANY state is the         **
+**     device's word that it has given up whatever it asked for before;    **
+**   - from the clock that disk_req is seen, the old sector gets no        **
+**     disk_done and not one more dbuf_we: every disk_done after a         **
+**     disk_req is the answer to THAT request, with that sector's data;    **
+**   - a block read or write already handed to nd_storage cannot be called **
+**     back (its client port has no cancel): it runs to its c_done, its    **
+**     result is used for the block cache only, and then the newest        **
+**     request starts. A write that had not reached its commit is dropped  **
+**     whole; one whose commit was under way lands whole. Never half.      **
+**   - a disk_req for ANOTHER drive ends this instance's work the same     **
+**     way, and then this instance is silent: the other instance answers.  **
+** (Until this rule the adapter did not listen while it was busy: the new  **
+** request was lost, the OLD sector's disk_done came, and the device took  **
+** the old sector's data for the sector it had just asked for.)            **
+** One clock is the device's to handle: a disk_done that is on the wire in **
+** the same clock as the device's own new disk_req was decided before this **
+** adapter could see that request, so it belongs to the old sector. The    **
+** device must not take it (ND_FLOPPY_DMA does not).                       **
+**                                                                         **
 ** DRIVE SELECT (parameter DRIVE): one adapter instance serves ONE drive   **
 ** (FLOPPY1.IMG = client 1 = DRIVE 0, FLOPPY2.IMG = client 2 = DRIVE 1).   **
 ** A request with disk_drive != DRIVE is ignored COMPLETELY (all outputs   **
 ** stay 0), so two instances can share the controller's disk_* outputs     **
-** with their disk_done/disk_err/dbuf_* outputs OR-combined. The '1560&'   **
+** with their disk_done/disk_err/dbuf_* outputs OR-combined. (It is not    **
+** started; if this instance was busy, it gives its own work up, as the    **
+** rule above says, so its outputs are 0 for the other drive's request     **
+** too.) The '1560&'                                                       **
 ** boot path always uses drive 0 (the boot command word is 16'h0300).      **
 **                                                                         **
 ** Block math: linear word offset = disk_lsect << log2(words/sector);      **
@@ -122,34 +151,7 @@ module nd_storage_floppy_adapter #(
   // serve the device (reads) and to feed c_buf_rdata (write commit).
   reg [15:0] s_blkbuf[0:1023];
 
-  // ---- request decode (combinational on the disk_req cycle) -------------
-  wire [3:0] s_shift = (disk_format == 2'd0) ? 4'd8 :
-                       (disk_format == 2'd1) ? 4'd7 :
-                       (disk_format == 2'd2) ? 4'd6 : 4'd9;
-  wire [24:0] s_lin_words = {9'd0, disk_lsect} << s_shift;  // word offset in file
-  wire [15:0] s_req_blk   = {1'b0, s_lin_words[24:10]};     // containing block
-  wire [ 9:0] s_req_woff  = s_lin_words[9:0];               // word offset in block
-
-  // read: the transfer must end inside the file (bytes)
-  wire [31:0] s_rd_end_bytes = ({7'd0, s_lin_words} + {21'd0, disk_wordcount}) << 1;
-  // write: the WHOLE containing block must lie inside the file (step-6 rule)
-  wire [31:0] s_wr_end_bytes = ({16'd0, s_req_blk} + 32'd1) << 11;
-  // local buffer overflow guard (a consistent device never trips this)
-  wire [11:0] s_span = {2'd0, s_req_woff} + {1'd0, disk_wordcount};
-
-  // The three refusals kept apart, so the reason survives to the guest
-  // instead of collapsing into one anonymous error bit.
-  wire s_notopen = !c_open_ok;
-  wire s_straddle = (s_span > 12'd1024);   // sector crosses a block boundary
-  wire s_oor = disk_wr ? (s_wr_end_bytes > c_size_bytes)
-                       : (s_rd_end_bytes > c_size_bytes);
-
-  wire s_bad = s_notopen | s_straddle | s_oor;
-
-  // full aligned block write: no read-modify-write pre-read needed
-  wire s_direct = (s_req_woff == 10'd0) && (disk_wordcount == 11'd1024);
-
-  // ---- FSM ---------------------------------------------------------------
+  // ---- FSM states (the machine itself is further down) -------------------
   localparam [3:0] F_IDLE  = 4'd0,  // wait for a matching disk_req
                    F_CREQ  = 4'd1,  // wait !c_busy, pulse c_req
                    F_CWAIT = 4'd2,  // client op in flight, wait c_done
@@ -158,9 +160,60 @@ module nd_storage_floppy_adapter #(
                    F_PULL1 = 4'd5,  // write overlay: present dbuf_addr
                    F_PULL2 = 4'd6,  // write overlay: settle cycle
                    F_PULL3 = 4'd7,  // write overlay: sample dbuf_rdata
-                   F_DONE  = 4'd8;  // pulse disk_done (+disk_err)
+                   F_DONE  = 4'd8,  // pulse disk_done (+disk_err)
+                   F_TAKE  = 4'd9;  // start the request kept in p_* (it came
+                                    // in while this adapter was busy)
 
   reg [ 3:0] s_state;
+
+  // ---- the request that is decoded ---------------------------------------
+  // Normally the live port, in the disk_req cycle (state F_IDLE). A request
+  // that came in while this adapter was busy is started one or more clocks
+  // later, from state F_TAKE; its fields were copied at its own disk_req
+  // pulse (p_*), because by then the device may have given THAT request up
+  // as well and be changing its registers for the next one. (A write started
+  // from fields that are half way to the next command's would go to a sector
+  // nobody asked to write.)
+  reg         p_wr;       // copy of disk_wr        at the newest disk_req
+  reg  [15:0] p_lsect;    // copy of disk_lsect
+  reg  [ 1:0] p_format;   // copy of disk_format
+  reg  [10:0] p_wc;       // copy of disk_wordcount
+  wire        q_take   = (s_state == F_TAKE);
+  wire        q_wr     = q_take ? p_wr     : disk_wr;
+  wire [15:0] q_lsect  = q_take ? p_lsect  : disk_lsect;
+  wire [ 1:0] q_format = q_take ? p_format : disk_format;
+  wire [10:0] q_wc     = q_take ? p_wc     : disk_wordcount;
+
+  // ---- request decode (combinational on the disk_req cycle) -------------
+  wire [3:0] s_shift = (q_format == 2'd0) ? 4'd8 :
+                       (q_format == 2'd1) ? 4'd7 :
+                       (q_format == 2'd2) ? 4'd6 : 4'd9;
+  wire [24:0] s_lin_words = {9'd0, q_lsect} << s_shift;  // word offset in file
+  wire [15:0] s_req_blk   = {1'b0, s_lin_words[24:10]};     // containing block
+  wire [ 9:0] s_req_woff  = s_lin_words[9:0];               // word offset in block
+
+  // read: the transfer must end inside the file (bytes)
+  wire [31:0] s_rd_end_bytes = ({7'd0, s_lin_words} + {21'd0, q_wc}) << 1;
+  // write: the WHOLE containing block must lie inside the file (step-6 rule)
+  wire [31:0] s_wr_end_bytes = ({16'd0, s_req_blk} + 32'd1) << 11;
+  // local buffer overflow guard (a consistent device never trips this)
+  wire [11:0] s_span = {2'd0, s_req_woff} + {1'd0, q_wc};
+
+  // The three refusals kept apart, so the reason survives to the guest
+  // instead of collapsing into one anonymous error bit.
+  wire s_notopen = !c_open_ok;
+  wire s_straddle = (s_span > 12'd1024);   // sector crosses a block boundary
+  wire s_oor = q_wr ? (s_wr_end_bytes > c_size_bytes)
+                       : (s_rd_end_bytes > c_size_bytes);
+
+  wire s_bad = s_notopen | s_straddle | s_oor;
+
+  // full aligned block write: no read-modify-write pre-read needed
+  wire s_direct = (s_req_woff == 10'd0) && (q_wc == 11'd1024);
+
+  // ---- FSM ---------------------------------------------------------------
+  // (the state codes and s_state are declared above the request decode,
+  // which needs them)
   reg        s_op_wr;     // latched disk_wr
   reg [10:0] s_wc;        // latched disk_wordcount
   reg [ 9:0] s_woff;      // latched word offset in block
@@ -172,6 +225,13 @@ module nd_storage_floppy_adapter #(
   reg        s_commit;    // write phase: 0 = RMW pre-read, 1 = commit write
   reg        s_err_q;     // error verdict for the F_DONE pulse
   reg [ 3:0] s_code_q;    // and WHY, for the same pulse
+  // The client operation in flight (F_CWAIT) belongs to a request the device
+  // has given up. It cannot be called back; at its c_done the cache is kept
+  // right and nothing is answered.
+  reg        s_giveup;
+  // ...and after that c_done the request kept in p_* is started (1), or
+  // there is none for this drive (0).
+  reg        s_pend;
 
   // block buffer: single write port (client fetch stream has priority;
   // the overlay walk only runs while the client port is idle), plus a
@@ -206,6 +266,12 @@ module nd_storage_floppy_adapter #(
       s_err_q    <= 1'b0;
       s_code_q      <= `NDS_ERR_NONE;
       disk_err_code <= `NDS_ERR_NONE;
+      s_giveup   <= 1'b0;
+      s_pend     <= 1'b0;
+      p_wr       <= 1'b0;
+      p_lsect    <= 16'd0;
+      p_format   <= 2'd0;
+      p_wc       <= 11'd0;
     end else begin
       disk_done  <= 1'b0;
       disk_err   <= 1'b0;
@@ -216,13 +282,17 @@ module nd_storage_floppy_adapter #(
       if (open_start) c_open_req <= 1'b1;
 
       case (s_state)
-        F_IDLE: begin
+        // F_IDLE starts a request from the live port in its disk_req cycle.
+        // F_TAKE starts the one kept in p_* (q_* above pick the source); it
+        // is the same start, one or more clocks after that request's pulse.
+        F_IDLE, F_TAKE: begin
           // idle outputs parked at 0 so two instances can OR their pins
           dbuf_addr  <= 10'd0;
           dbuf_wdata <= 16'd0;
-          if (disk_req && (disk_drive == DRIVE)) begin
-            s_op_wr <= disk_wr;
-            s_wc    <= disk_wordcount;
+          s_pend     <= 1'b0;
+          if (q_take || (disk_req && (disk_drive == DRIVE))) begin
+            s_op_wr <= q_wr;
+            s_wc    <= q_wc;
             s_woff  <= s_req_woff;
             s_blk   <= s_req_blk;
             s_idx   <= 11'd0;
@@ -232,11 +302,11 @@ module nd_storage_floppy_adapter #(
                         : s_oor      ? `NDS_ERR_RANGE
                                      : `NDS_ERR_WRALIGN;  // straddle
               s_state <= F_DONE;
-            end else if (disk_wordcount == 11'd0) begin
+            end else if (q_wc == 11'd0) begin
               s_err_q  <= 1'b0;         // nothing to move: clean completion
               s_code_q <= `NDS_ERR_NONE;
               s_state <= F_DONE;
-            end else if (disk_wr) begin
+            end else if (q_wr) begin
               // the buffer is about to mutate: the cache is invalid until
               // the commit lands (re-established at c_done without error)
               s_have_blk <= 1'b0;
@@ -285,6 +355,16 @@ module nd_storage_floppy_adapter #(
               s_have_blk <= 1'b1;       // read fetch landed
               s_cur_blk  <= s_blk;
               s_state    <= F_SRV1;
+            end
+            if (s_giveup) begin
+              // This operation was for a request the device has given up.
+              // The lines above have kept the block cache right (a fetch or
+              // a commit that landed is what the buffer holds; an error or a
+              // pre-read for a write that is now dropped leaves no cache).
+              // Nothing is answered and nothing is served: the newest
+              // request starts, or this drive has none.
+              s_giveup <= 1'b0;
+              s_state  <= s_pend ? F_TAKE : F_IDLE;
             end
           end
         end
@@ -342,6 +422,42 @@ module nd_storage_floppy_adapter #(
 
         default: s_state <= F_IDLE;
       endcase
+
+      // ---- a disk_req while this adapter is busy: the newest request wins --
+      // See "THE NEWEST REQUEST IS THE ONE THAT IS ANSWERED" in the header.
+      // This block is below the state machine on purpose: the assignment
+      // written last wins, so whatever the state took as its step in this
+      // clock - a disk_done, a dbuf_we, a c_req, its next state - is taken
+      // back here. (F_IDLE is not busy: it has started the request itself,
+      // in this same clock, as it always did.)
+      if (disk_req && (s_state != F_IDLE)) begin
+        // nothing more goes to the device for the old sector
+        disk_done  <= 1'b0;
+        disk_err   <= 1'b0;
+        dbuf_we    <= 1'b0;
+        dbuf_addr  <= 10'd0;
+        dbuf_wdata <= 16'd0;
+        // keep the new request (only one for this drive is ever started)
+        p_wr     <= disk_wr;
+        p_lsect  <= disk_lsect;
+        p_format <= disk_format;
+        p_wc     <= disk_wordcount;
+        s_pend   <= (disk_drive == DRIVE);
+        if ((s_state == F_CWAIT) && !c_done) begin
+          // nd_storage is working on a block for the old request and cannot
+          // be stopped: wait for its c_done (F_CWAIT above), answer nothing
+          s_giveup <= 1'b1;
+        end else begin
+          // nothing is in flight at nd_storage (a c_req this state was about
+          // to raise in this clock is taken back; a c_done in this clock has
+          // been used for the cache by F_CWAIT above). A write that was still
+          // collecting its words is dropped whole: s_have_blk is already 0
+          // for it, so its half filled buffer is not taken for a block.
+          c_req    <= 1'b0;
+          s_giveup <= 1'b0;
+          s_state  <= (disk_drive == DRIVE) ? F_TAKE : F_IDLE;
+        end
+      end
     end
   end
 

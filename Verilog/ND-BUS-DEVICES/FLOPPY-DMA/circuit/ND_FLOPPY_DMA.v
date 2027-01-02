@@ -110,6 +110,17 @@
 ** the clock the clear lands the engine takes no step, so it cannot ask  **
 ** for one more DMA cycle or sector, nor go on to its next state.        **
 **                                                                       **
+** A sector that was given up (by a device clear, or by a master clear   **
+** of the card) cannot be called back from the disk backend: the card    **
+** has no line for that. The manual does not describe this port. The     **
+** rule of the port is that the NEWEST disk_req is the one the backend   **
+** answers (SD-FAT/circuit/nd_storage_floppy_adapter.v, "THE NEWEST      **
+** REQUEST IS THE ONE THAT IS ANSWERED"), and the card keeps its half:   **
+** it takes words for its sector buffer only while it waits for a sector **
+** to read, and it takes neither a word nor a disk_done in the clock its **
+** own disk_req is on the wire - the backend cannot have seen that       **
+** request yet, so what is on the wire then is the old sector's.         **
+**                                                                       **
 ** Ident code 021 (octal), interrupt level 11; interrupt on completion   **
 ** when enableInterrupt is set; IDENT clears pending + enable.           **
 **                                                                       **
@@ -479,9 +490,30 @@ module ND_FLOPPY_DMA #(
   // already tolerates the registered readout (nd_storage_floppy_adapter.v).
   wire        s_memrd_commit = (s_eng == E_MEM_RD) && s_dma_wait &&
                                dma_ack && !dma_err;
-  wire        s_buf_we    = dbuf_we | s_memrd_commit;
-  wire [ 9:0] s_buf_waddr = dbuf_we ? dbuf_addr : s_sec_idx[9:0];
-  wire [15:0] s_buf_wdata = dbuf_we ? dbuf_wdata : dma_rdata;
+  // THE BACKEND'S WORDS ARE TAKEN ONLY FOR THE SECTOR THE CARD WAITS FOR.
+  // A sector that was given up (device clear, master clear) is still
+  // delivered by the backend until it sees the card's next disk_req; the
+  // card has no line to stop it. Those words must not land in the buffer:
+  // the next command may be collecting the words of a WRITE there (E_MEM_RD,
+  // where dbuf_we used to win over the word from ND memory), and they must
+  // not be left in it for a read either. So a word is taken only
+  //   - in E_DISK_RD, the one state that waits for a sector to read, and
+  //   - not in the clock the card's own disk_req is on the wire: the backend
+  //     sees that pulse at the end of this clock, so a dbuf_we that is on
+  //     the wire now was decided before it and is the old sector's.
+  // The manual (ND-11.021.01) does not describe this port; the rule is the
+  // port's own, see nd_storage_floppy_adapter.v.
+  wire        s_fill      = dbuf_we && (s_eng == E_DISK_RD) && !disk_req;
+  wire        s_buf_we    = s_fill | s_memrd_commit;
+  wire [ 9:0] s_buf_waddr = s_fill ? dbuf_addr : s_sec_idx[9:0];
+  wire [15:0] s_buf_wdata = s_fill ? dbuf_wdata : dma_rdata;
+  // THE ANSWER TO A SECTOR: disk_done, but not in the clock the card's own
+  // disk_req is on the wire (the first clock of E_DISK_RD / E_DISK_WR). Same
+  // reason as for s_fill: the backend has not seen the request yet, so a
+  // disk_done on the wire in that clock is the answer to a sector that was
+  // given up. From the next clock on the backend has seen the new request
+  // and answers nothing but that one.
+  wire        s_disk_answer = disk_done && !disk_req;
   wire [ 9:0] s_buf_raddr = (s_eng == E_MEM_WR)  ? s_sec_idx[9:0] :
                             (s_eng == E_DISK_WR) ? dbuf_addr      :
                                                    s_bootptr;
@@ -633,6 +665,12 @@ module ND_FLOPPY_DMA #(
       // its end in ND_DMA_MASTER (at most one more word on the bus), and a
       // sector already asked for is finished by the backend; their answers
       // arrive at an idle engine, which does nothing with them.
+      // And when the next command is already under way by then: the DMA
+      // master is busy until its cycle has ended, and every state asks for a
+      // new cycle only when it is not busy, so that answer is never taken for
+      // a new word; the backend answers only the newest disk_req, and the
+      // words and the disk_done of the old sector are not taken (s_fill,
+      // s_disk_answer above).
       if (!s_dev_clear)
       case (s_eng)
         E_IDLE: ;
@@ -695,7 +733,7 @@ module ND_FLOPPY_DMA #(
 
         // wait for the backend to fill the buffer with one sector
         E_DISK_RD: begin
-          if (disk_done) begin
+          if (s_disk_answer) begin
             if (disk_err_in) begin
               if (s_autoload) begin
                 // BOOT autoload backend failure = boot_fail(). Match BOTH
@@ -833,7 +871,7 @@ module ND_FLOPPY_DMA #(
 
         // wait for the backend to write the buffer to the image
         E_DISK_WR: begin
-          if (disk_done) begin
+          if (s_disk_answer) begin
             if (disk_err_in) begin
               // write failure: code only, like C, but the reason chooses it
               // (a refused unaligned write is WRITE_PROTECTED, not a dead drive)

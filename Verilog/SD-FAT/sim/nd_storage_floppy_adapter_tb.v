@@ -33,6 +33,13 @@
 **   (a10) c_err on the fetch and on the COMMIT -> done+err, cache         **
 **        dropped, no wedge, retry succeeds                                **
 **   (a11) drive mismatch (DRIVE=0, request for drive 1): TOTAL silence    **
+**   (a12) THE NEWEST REQUEST IS THE ONE THAT IS ANSWERED: a request is    **
+**        given up and a new one sent on every clock around every step of  **
+**        the old one (a read that fetches, a read from the kept block, a  **
+**        write). The one answer that follows is the new sector's own      **
+**        data; a write that was given up is on the image whole or not at  **
+**        all; a new request for the other drive makes this instance       **
+**        silent; the last of three requests in a row is the one answered  **
 ** Tier B (full stack): a second adapter on CLIENT 1 of the real           **
 ** nd_storage stack (reader + writer + mount + engine + fatchk) with the   **
 ** behavioral SD card model on nds_storage.img (FLOPPY1.IMG, 4096 B) and   **
@@ -358,6 +365,143 @@ module nd_storage_floppy_adapter_tb;
           errors = errors + 1;
         end
       end
+    end
+  endtask
+
+  // ---- (a12) the device's side of the handshake, for a request given up --
+  //
+  // ND_FLOPPY_DMA cannot tell the adapter to stop. After a device clear or a
+  // master clear it forgets the sector it waited for, and its next command
+  // sends a new disk_req, also while the adapter still works on the old one.
+  // The device, and this driver like it:
+  //   - waits for an answer from the clock it raises disk_req (ta_wait);
+  //   - takes buffer words only while it waits for a sector to READ, and not
+  //     in the clock its own disk_req is on the wire (ta_cap2);
+  //   - takes the first disk_done in a clock AFTER the one with its disk_req
+  //     on the wire as the answer to the sector it asked for last.
+  // What the adapter owes it: every disk_done after a disk_req answers THAT
+  // request, with that sector's own data, and no more of the old sector.
+  reg        ta_wait = 0;
+  reg [15:0] ta_cap2[0:1023];
+  always @(posedge clk_cpu)
+    if (ta_dbuf_we && ta_wait && !ta_req) ta_cap2[ta_dbuf_addr] <= ta_dbuf_wdata;
+
+  // One round, all sectors 64 words (format 2; sectors 0-15 are block 0 of
+  // the image, 16-31 block 1). The OLD request (read or write, drive 0) is
+  // sent and given up, and the NEW request, a read of sector lsect2 for drive
+  // drv2, is sent in the next clock. WHEN the old one is given up:
+  //   trig 0: d clocks after the old request's pulse;
+  //   trig 1: d clocks after the client stub has 8 words left of a block it
+  //           is READING for the adapter (the end of a fetch or of a write's
+  //           pre-read: d walks over the c_done clock and what follows it);
+  //   trig 2: d clocks after the stub has 8 words left of a block it is
+  //           WRITING (the end of a write's commit).
+  // The stub's own delay before a block changes from round to round, so the
+  // place is taken from the stub and not counted from the request.
+  //   dones  = disk_done pulses seen after the new request's clock, until the
+  //            adapter and the client stub are at rest
+  //   fills  = dbuf_we pulses seen after the answer was taken (or, for the
+  //            other drive, after the new request's clock)
+  //   bad    = words of the captured sector that are not sector lsect2's
+  //            (drive 0 only; -1 when no answer came, -2 when the place to
+  //            give the old request up was never reached)
+  task a_giveup(input wr1, input [15:0] lsect1, input integer trig, input integer d,
+                input [1:0] drv2, input [15:0] lsect2,
+                output integer dones, output integer fills, output integer bad);
+    integer g, w, rest;
+    reg taken, lost;
+    reg [15:0] want;
+    begin
+      @(posedge clk_cpu);
+      ta_wr    <= wr1;
+      ta_fmt   <= 2'd2;
+      ta_lsect <= lsect1;
+      ta_wc    <= 11'd64;
+      ta_drive <= 2'd0;
+      ta_req   <= 1'b1;
+      ta_wait  <= !wr1;
+      @(posedge clk_cpu);
+      ta_req <= 1'b0;
+      g = 0;
+      if (trig == 1)
+        while (!(u_st == 3'd2 && u_wi >= 1016) && g < 20000) begin
+          @(posedge clk_cpu); g = g + 1;
+        end
+      if (trig == 2)
+        while (!(u_st == 3'd3 && u_wi >= 1016) && g < 20000) begin
+          @(posedge clk_cpu); g = g + 1;
+        end
+      lost = (g >= 20000);
+      repeat (d) @(posedge clk_cpu);
+      for (w = 0; w < 1024; w = w + 1) ta_cap2[w] = 16'hDEAD;
+      ta_wr    <= 1'b0;                  // given up; the new request
+      ta_lsect <= lsect2;
+      ta_drive <= drv2;
+      ta_req   <= 1'b1;
+      ta_wait  <= 1'b1;
+      @(posedge clk_cpu);
+      ta_req <= 1'b0;
+      dones = 0; fills = 0; taken = 0; g = 0; rest = 0;
+      while (rest < 8 && g < 60000) begin
+        @(posedge clk_cpu);
+        if (ta_done) begin
+          dones = dones + 1;
+          if (!taken) begin taken = 1; ta_wait <= 1'b0; end
+        end else if (ta_dbuf_we && (taken || drv2 != 2'd0)) fills = fills + 1;
+        if (dut_u.s_state == 4'd0 && u_st == 3'd0) rest = rest + 1;
+        else rest = 0;
+        g = g + 1;
+      end
+      ta_wait <= 1'b0;
+      bad = 0;
+      if (lost) bad = -2;
+      else if (drv2 == 2'd0) begin
+        if (!taken) bad = -1;
+        else
+          for (w = 0; w < 64; w = w + 1) begin
+            want = {u_exp[2*(lsect2*64+w)], u_exp[2*(lsect2*64+w)+1]};
+            if (ta_cap2[w] !== want) bad = bad + 1;
+          end
+      end
+    end
+  endtask
+
+  // After a write that was given up: the 64 words of sector lsect (format 2)
+  // on the stub image are the old content (nothing landed) or the device's
+  // words (the whole write landed). landed = 1 / 0, or -1 for a mix.
+  task a_write_fate(input [15:0] lsect, output integer landed);
+    integer w, n_old, n_new;
+    reg [15:0] got, was, dv;
+    begin
+      n_old = 0; n_new = 0;
+      for (w = 0; w < 64; w = w + 1) begin
+        got = {u_img[2*(lsect*64+w)], u_img[2*(lsect*64+w)+1]};
+        was = {u_exp[2*(lsect*64+w)], u_exp[2*(lsect*64+w)+1]};
+        dv  = ta_dev[w];
+        if (got === was) n_old = n_old + 1;
+        if (got === dv)  n_new = n_new + 1;
+      end
+      landed = (n_new == 64) ? 1 : (n_old == 64) ? 0 : -1;
+    end
+  endtask
+
+  // (a12) counters, and one round's verdict added to them
+  integer gd, gdones, gfills, gbad, gland;
+  integer n_round, n_noans, n_wrong, n_extra, n_fill, n_half, n_landed, n_dropped;
+  task a_tally(input [8*4-1:0] tag, input integer trig, input integer d,
+               input [15:0] lsect2);
+    begin
+      n_round = n_round + 1;
+      if (gbad < 0) n_noans = n_noans + 1;
+      if (gbad > 0) begin
+        n_wrong = n_wrong + 1;
+        if (n_wrong <= 3)
+          $display("FAIL: (%0s) old request given up at place %0d + %0d clocks: the answer to the new sector %0d has %0d of 64 words wrong, word 0 = %04x (want %04x)",
+                   tag, trig, d, lsect2, gbad, ta_cap2[0],
+                   {u_exp[2*lsect2*64], u_exp[2*lsect2*64+1]});
+      end
+      if (gdones > 1) n_extra = n_extra + 1;
+      if (gfills != 0) n_fill = n_fill + 1;
     end
   endtask
 
@@ -850,8 +994,172 @@ module nd_storage_floppy_adapter_tb;
       errors = errors + 1;
     end
 
-    $display("tier A (unit stub) done: %0d errors, %0d fetches, %0d writes",
-             errors, u_fetches, u_writes);
+    // (a12) THE NEWEST REQUEST IS THE ONE THAT IS ANSWERED (the driver and
+    // the rule are described at a_giveup above).
+    //
+    // 12a: the old request is a READ that fetches. Sectors 5 and 6 are in
+    // block 0 of the image and sectors 21 and 22 in block 1; the adapter
+    // keeps one block, and the old sector is always in the block it does not
+    // hold, so the old read is a fetch from the client every round.
+    //   11 rounds, old = sector 5, new = sector 21 (another block: the new
+    //   request is a fetch too): the new request on each of the first 8
+    //   clocks of the old one and at three places in the middle of its fetch.
+    //   104 rounds, old = 5 / new = 6 and old = 21 / new = 22 in turn (the
+    //   new sector is in the block the old fetch brings): the new request on
+    //   each of 31 clocks from 8 words before the end of the fetch, then on
+    //   every second clock up to 176 - over the c_done clock, all 128 clocks
+    //   in which the adapter hands the 64 words to the device, its disk_done,
+    //   and past it.
+    n_round = 0; n_noans = 0; n_wrong = 0; n_extra = 0; n_fill = 0;
+    a_op(1'b0, 2'd2, 16'd21, 11'd64, 2'd0, 32'd20000, gok, gerr);  // kept block = 1
+    for (gd = 0; gd < 11; gd = gd + 1) begin
+      w0 = (gd < 8) ? gd : (gd == 8) ? 20 : (gd == 9) ? 300 : 700;
+      a_giveup(1'b0, 16'd5, 0, w0, 2'd0, 16'd21, gdones, gfills, gbad);
+      a_tally("12a", 0, w0, 16'd21);
+    end
+    for (gd = 0; gd < 104; gd = gd + 1) begin
+      w0 = (gd < 31) ? gd : 32 + 2 * (gd - 31);                    // 0..30, 32..176
+      if (gd % 2 == 0) begin
+        a_giveup(1'b0, 16'd5, 1, w0, 2'd0, 16'd6, gdones, gfills, gbad);
+        a_tally("12a", 1, w0, 16'd6);
+      end else begin
+        a_giveup(1'b0, 16'd21, 1, w0, 2'd0, 16'd22, gdones, gfills, gbad);
+        a_tally("12a", 1, w0, 16'd22);
+      end
+    end
+    // 12b: the old read is served from the kept block (the new sector is in
+    // the same block), no client traffic at all: every clock 0..149 from the
+    // old request, which is all of its 128 clocks and past its answer.
+    a_op(1'b0, 2'd2, 16'd5, 11'd64, 2'd0, 32'd20000, gok, gerr);   // kept block = 0
+    f0 = u_fetches;
+    for (gd = 0; gd < 150; gd = gd + 1) begin
+      if (gd % 2 == 0) begin
+        a_giveup(1'b0, 16'd5, 0, gd, 2'd0, 16'd6, gdones, gfills, gbad);
+        a_tally("12b", 0, gd, 16'd6);
+      end else begin
+        a_giveup(1'b0, 16'd6, 0, gd, 2'd0, 16'd5, gdones, gfills, gbad);
+        a_tally("12b", 0, gd, 16'd5);
+      end
+    end
+    if (u_fetches !== f0) begin
+      $display("FAIL: (a12b) reads inside the kept block fetched from the client (%0d)",
+               u_fetches - f0);
+      errors = errors + 1;
+    end
+    $display("(a12) old READ given up, new read: %0d rounds; no answer %0d, wrong sector's data %0d, a second answer %0d, buffer words after the answer %0d",
+             n_round, n_noans, n_wrong, n_extra, n_fill);
+    if (n_round !== 265 || n_noans !== 0 || n_wrong !== 0 || n_extra !== 0 || n_fill !== 0) begin
+      $display("FAIL: (a12) a read that was given up: the newest request was not the one answered");
+      errors = errors + 1;
+    end
+
+    // 12c: the old request is a WRITE of sector 5 (block 0; the adapter keeps
+    // block 1 when it starts, so it is a pre-read of the block, the 64 words
+    // collected from the device in 192 clocks, and the commit of the block).
+    // It is given up on the first 6 clocks; on 31 clocks from 8 words before
+    // the end of the pre-read and then on every third clock up to 214 (the
+    // c_done of the pre-read, the whole collecting, the start of the
+    // commit); twice in the middle of the commit; and on 41 clocks from 8
+    // words before the end of the commit (its c_done, the disk_done, past
+    // it). The new request reads sector 21 (block 1). The new sector's
+    // answer must be right, and the write that was given up must be on the
+    // image WHOLE or NOT AT ALL.
+    n_round = 0; n_noans = 0; n_wrong = 0; n_extra = 0; n_fill = 0;
+    n_half = 0; n_landed = 0; n_dropped = 0;
+    a_op(1'b0, 2'd2, 16'd21, 11'd64, 2'd0, 32'd20000, gok, gerr);  // kept block = 1
+    for (gd = 0; gd < 142; gd = gd + 1) begin
+      if (gd < 6)        begin k = 0; w0 = gd; end
+      else if (gd < 37)  begin k = 1; w0 = gd - 6; end              // 0..30
+      else if (gd < 99)  begin k = 1; w0 = 31 + 3 * (gd - 37); end  // 31..214
+      else if (gd < 101) begin k = 1; w0 = (gd == 99) ? 600 : 1500; end
+      else               begin k = 2; w0 = gd - 101; end            // 0..40
+      for (b = 0; b < 64; b = b + 1) ta_dev[b] = 16'h7000 ^ (gd[15:0] * 16'd257) ^ b[15:0];
+      a_giveup(1'b1, 16'd5, k, w0, 2'd0, 16'd21, gdones, gfills, gbad);
+      a_tally("12c", k, w0, 16'd21);
+      a_write_fate(16'd5, gland);
+      if (gland < 0) n_half = n_half + 1;
+      if (gland == 1) begin
+        n_landed = n_landed + 1;
+        a_expect_write(2'd2, 16'd5, 11'd64);
+      end
+      if (gland == 0) n_dropped = n_dropped + 1;
+    end
+    a_check_img(12);   // and nothing else on the image was touched
+    $display("(a12) old WRITE given up, new read: %0d rounds; no answer %0d, wrong sector's data %0d, a second answer %0d, buffer words after the answer %0d",
+             n_round, n_noans, n_wrong, n_extra, n_fill);
+    $display("(a12)   the write that was given up: landed whole %0d, not at all %0d, half %0d",
+             n_landed, n_dropped, n_half);
+    if (n_round !== 142 || n_noans !== 0 || n_wrong !== 0 || n_extra !== 0 || n_fill !== 0 ||
+        n_half !== 0) begin
+      $display("FAIL: (a12) a write that was given up: the newest request was not the one answered");
+      errors = errors + 1;
+    end
+    if (n_landed == 0 || n_dropped == 0) begin
+      $display("FAIL: (a12c) the rounds did not meet both a write that landed and one that was dropped");
+      errors = errors + 1;
+    end
+
+    // 12d: the new request is for the OTHER drive. This instance gives its
+    // own work up and is silent from the new request's clock on: no
+    // disk_done, no dbuf_we (in a two drive system the other instance
+    // answers, and the outputs of the two are OR-ed together).
+    n_round = 0; n_noans = 0; n_extra = 0; n_fill = 0;
+    a_op(1'b0, 2'd2, 16'd21, 11'd64, 2'd0, 32'd20000, gok, gerr);  // kept block = 1
+    for (gd = 0; gd < 67; gd = gd + 1) begin
+      k  = (gd < 8) ? 0 : 1;
+      w0 = (gd < 8) ? gd : 3 * (gd - 8);                            // 0..174
+      // the kept block changes only when the old fetch landed; ask for the
+      // sector the adapter does not hold, so every round is a fetch
+      if (dut_u.s_have_blk && dut_u.s_cur_blk == 16'd0)
+        a_giveup(1'b0, 16'd21, k, w0, 2'd1, 16'd5, gdones, gfills, gbad);
+      else
+        a_giveup(1'b0, 16'd5, k, w0, 2'd1, 16'd21, gdones, gfills, gbad);
+      n_round = n_round + 1;
+      if (gbad < 0) n_noans = n_noans + 1;
+      if (gdones != 0) n_extra = n_extra + 1;
+      if (gfills != 0) n_fill = n_fill + 1;
+    end
+    $display("(a12) old read given up, new request for the other drive: %0d rounds; an answer from this drive %0d, buffer words from this drive %0d",
+             n_round, n_extra, n_fill);
+    if (n_round !== 67 || n_noans !== 0 || n_extra !== 0 || n_fill !== 0) begin
+      $display("FAIL: (a12d) a request for the other drive did not silence this one");
+      errors = errors + 1;
+    end
+    // and this drive still answers afterwards
+    a_op(1'b0, 2'd3, 16'd2, 11'd512, 2'd0, 32'd20000, gok, gerr);
+    if (!gok || gerr) begin
+      $display("FAIL: (a12d) drive-0 request after the other drive's (ok=%b err=%b)", gok, gerr);
+      errors = errors + 1;
+    end
+    a_check_cap(2'd3, 16'd2, 11'd512, 12);
+
+    // 12e: THREE requests in a row. The first is a read that fetches block
+    // 0; the second (sector 22) comes 3, 133, 263 ... clocks later and the
+    // third (sector 6) 1 to 5 clocks after the second, while the first one's
+    // block is still being fetched. The one answer is the third sector's.
+    n_round = 0; n_noans = 0; n_wrong = 0; n_extra = 0; n_fill = 0;
+    for (gd = 0; gd < 8; gd = gd + 1) begin
+      a_op(1'b0, 2'd2, 16'd21, 11'd64, 2'd0, 32'd20000, gok, gerr);  // kept block = 1
+      @(posedge clk_cpu);
+      ta_wr <= 1'b0; ta_fmt <= 2'd2; ta_lsect <= 16'd5; ta_wc <= 11'd64;
+      ta_drive <= 2'd0; ta_req <= 1'b1;
+      @(posedge clk_cpu);
+      ta_req <= 1'b0;
+      repeat (3 + 130 * gd) @(posedge clk_cpu);
+      // the second and the third go through a_giveup: its "old" request is
+      // the second one here
+      a_giveup(1'b0, 16'd22, 0, 1 + (gd % 5), 2'd0, 16'd6, gdones, gfills, gbad);
+      a_tally("12e", 0, 1 + (gd % 5), 16'd6);
+    end
+    $display("(a12) three requests in a row: %0d rounds; no answer %0d, not the last sector's data %0d, a second answer %0d",
+             n_round, n_noans, n_wrong, n_extra);
+    if (n_round !== 8 || n_noans !== 0 || n_wrong !== 0 || n_extra !== 0 || n_fill !== 0) begin
+      $display("FAIL: (a12e) of three requests in a row the last was not the one answered");
+      errors = errors + 1;
+    end
+
+    $display("tier A (unit stub) done: %0d errors, %0d fetches, %0d writes, at %0t",
+             errors, u_fetches, u_writes, $time);
 
     // ---- Tier B ---------------------------------------------------------
 

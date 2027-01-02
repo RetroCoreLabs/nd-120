@@ -48,6 +48,11 @@
 ** DMA cycles and no more sectors, it stays ready and not active, and no **
 ** status block is written for the command that was given up.            **
 **                                                                       **
+** A sector that was given up by a device clear, and a new command that  **
+** asks for another sector while the disk model is still delivering the  **
+** old one: the new command moves its own sector's data, in both         **
+** directions, at every clock distance between the two.                  **
+**                                                                       **
 ** Verdict line: TB_RESULT: PASS / TB_RESULT: FAIL                       **
 **                                                                       **
 ** Last reviewed: 12-JUL-2026                                            **
@@ -278,36 +283,73 @@ module nd_floppy_dma_tb;
   // answers, so the controller's watchdog must recover it.
   reg drop_disk = 0;
 
+  // THE DISK MODEL ANSWERS THE NEWEST REQUEST. This is the rule of the card's
+  // disk port (SD-FAT/circuit/nd_storage_floppy_adapter.v, "THE NEWEST
+  // REQUEST IS THE ONE THAT IS ANSWERED"): the card cannot tell the backend
+  // to stop, so a disk_req in ANY state means the card has given up what it
+  // asked for before. From the clock the model sees that pulse the old sector
+  // gets no disk_done and not one more dbuf_we, and the new sector is started.
+  // A sector that is given up and NOT followed by a new request is delivered
+  // to the end, with its disk_done - the model cannot know it was given up.
+  // (This model used to be one block that sat in a loop until its sector was
+  // done and did not hear a disk_req meanwhile, like the adapter then: the
+  // new request was lost and the old sector's disk_done answered it.)
+  // The clock by clock timing of a sector is what it was: a read puts word w
+  // on the buffer port w + 1 clocks after the request is seen and disk_done
+  // one clock after the last word; a write shows an address for two clocks,
+  // takes the word, and gives disk_done with the last word.
+  reg [1:0] dm_state = 0;      // 0 idle, 1 read, 2 write: address shown, 3 write: take
+  integer   dm_w = 0, dm_wc = 0, dm_base = 0;
+
   always @(posedge sysclk) begin
     disk_done   <= 1'b0;
     disk_err_in <= 1'b0;
     dbuf_we     <= 1'b0;
     if (disk_req && drop_disk) begin
       drop_disk <= 1'b0;  // consume the drop; no disk_done -> watchdog fires
+      dm_state  <= 2'd0;
     end else if (disk_req) begin
       // position honors the format the controller declares
       base = disk_lsect * ((disk_format == 2'd3) ? 512 :
                            (disk_format == 2'd2) ? 64 :
                            (disk_format == 2'd1) ? 128 : 256);
+      dm_base <= base;
+      dm_wc   <= disk_wordcount;
       if (!disk_wr) begin
-        for (w = 0; w < disk_wordcount; w = w + 1) begin
-          @(posedge sysclk);
-          dbuf_addr  <= w[9:0];
-          dbuf_wdata <= image[base + w];
-          dbuf_we    <= 1'b1;
-        end
-        @(posedge sysclk);
-        dbuf_we   <= 1'b0;
-        disk_done <= 1'b1;
+        dm_w     <= 0;
+        dm_state <= 2'd1;
       end else begin
-        for (w = 0; w < disk_wordcount; w = w + 1) begin
-          dbuf_addr <= w[9:0];
-          @(posedge sysclk);
-          @(posedge sysclk);
-          image[base + w] = dbuf_rdata;
-        end
-        disk_done <= 1'b1;
+        dbuf_addr <= 10'd0;
+        dm_w      <= 0;
+        dm_state  <= 2'd2;
       end
+    end else begin
+      case (dm_state)
+        2'd1: begin                 // read: one word per clock, then done
+          if (dm_w < dm_wc) begin
+            dbuf_addr  <= dm_w[9:0];
+            dbuf_wdata <= image[dm_base + dm_w];
+            dbuf_we    <= 1'b1;
+            dm_w       <= dm_w + 1;
+          end else begin
+            disk_done <= 1'b1;
+            dm_state  <= 2'd0;
+          end
+        end
+        2'd2: dm_state <= 2'd3;     // write: the address has been out one clock
+        2'd3: begin                 // write: take the word, show the next address
+          image[dm_base + dm_w] = dbuf_rdata;
+          if (dm_w + 1 < dm_wc) begin
+            dbuf_addr <= dm_w[9:0] + 10'd1;
+            dm_w      <= dm_w + 1;
+            dm_state  <= 2'd2;
+          end else begin
+            disk_done <= 1'b1;
+            dm_state  <= 2'd0;
+          end
+        end
+        default: ;
+      endcase
     end
   end
 
@@ -1052,6 +1094,93 @@ module nd_floppy_dma_tb;
         check(1'b0, "read after the device clears is wrong");
     end
     check((memory[CB + 6] & 16'h7E10) === 0, "read after the device clears is not clean");
+
+    // 5i: A SECTOR THAT WAS GIVEN UP, AND THE NEXT COMMAND'S SECTOR.
+    //     The card cannot call a sector back from the disk backend. After a
+    //     device clear the backend goes on delivering the old sector until it
+    //     sees the next disk_req (the disk model above), and the next command
+    //     asks for its own sector while that is still going on. ND-11.021.01
+    //     does not describe the card's disk port; what must hold is plain:
+    //     the command moves ITS sector's data and no word of the old one.
+    //
+    //     One round: a READ of 300 words from sector 2 is started, a device
+    //     clear is given d clocks later, and the next command follows at once
+    //     as the driver would give it (pointer, execute). d goes over every
+    //     clock of the old command up to its second sector, so the old
+    //     sector's words and its disk_done land on every clock of the new
+    //     command's start - also the one clock in which the card's new
+    //     disk_req is on the wire.
+    //     Every d is run twice:
+    //       v = 0: the next command READS 300 words from sector 7;
+    //       v = 1: the next command WRITES 300 words to sectors 40 and 41
+    //              (its words are collected from ND memory into the sector
+    //              buffer while the old sector is still being delivered).
+    begin : stale_sweep
+      integer d, v, bad, n_rd_bad, n_wr_bad, n_st_bad;
+      reg [15:0] w_new, w_old;
+      n_rd_bad = 0; n_wr_bad = 0; n_st_bad = 0;
+      w_new = 16'h9000 + 7 * WPS;   // first word of sector 7
+      w_old = 16'h9000 + 2 * WPS;   // first word of the old sector 2
+      for (i = 0; i < 300; i = i + 1) memory[16'h5000 + i] = 16'hA500 + i[15:0];
+      memory[CB2 + 2] = 16'd0;
+      memory[CB2 + 4] = 16'h8000;  // word count
+      memory[CB2 + 5] = 16'd300;
+      for (d = 0; d < 450; d = d + 1) for (v = 0; v < 2; v = v + 1) begin
+        // the old command: read 300 words from sector 2
+        memory[CB + 0] = 16'h0000;
+        memory[CB + 1] = 16'd2;
+        memory[CB + 2] = 16'd0;
+        memory[CB + 3] = 16'h4000;
+        memory[CB + 4] = 16'h8000;
+        memory[CB + 5] = 16'd300;
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        iox_write(16'o001563, 16'o000020);   // device clear
+        bad = 0;
+        if (v == 0) begin
+          for (i = 0; i < 300; i = i + 1) memory[16'h6800 + i] = 16'hDEAD;
+          memory[CB2 + 0] = 16'h0000;  // read
+          memory[CB2 + 1] = 16'd7;
+          memory[CB2 + 3] = 16'h6800;
+          run_command(CB2, 1'b0);
+          for (i = 0; i < 300; i = i + 1)
+            if (memory[16'h6800 + i] !== (16'h9000 + (7 * WPS + i))) bad = bad + 1;
+          if (bad != 0) begin
+            n_rd_bad = n_rd_bad + 1;
+            if (n_rd_bad <= 3) begin
+              $display("FAIL: clear %0d clocks into the old read, then READ sector 7: %0d of 300 words wrong, word 0 = %04x (sector 7 has %04x, old sector 2 has %04x) (time %0t)",
+                       d, bad, memory[16'h6800], w_new, w_old, $time);
+            end
+          end
+        end else begin
+          for (i = 0; i < 2 * WPS; i = i + 1) image[40 * WPS + i] = 16'hE000 + i[15:0];
+          memory[CB2 + 0] = 16'h0001;  // write
+          memory[CB2 + 1] = 16'd40;
+          memory[CB2 + 3] = 16'h5000;
+          run_command(CB2, 1'b0);
+          for (i = 0; i < 300; i = i + 1)
+            if (image[40 * WPS + i] !== (16'hA500 + i[15:0])) bad = bad + 1;
+          for (i = 300; i < 2 * WPS; i = i + 1)
+            if (image[40 * WPS + i] !== (16'hE000 + i[15:0])) bad = bad + 1;
+          if (bad != 0) begin
+            n_wr_bad = n_wr_bad + 1;
+            if (n_wr_bad <= 3) begin
+              $display("FAIL: clear %0d clocks into the old read, then WRITE sectors 40-41: %0d of 512 words on the diskette wrong, word 0 = %04x (written %04x, old sector 2 has %04x) (time %0t)",
+                       d, bad, image[40 * WPS], 16'hA500, w_old, $time);
+            end
+          end
+        end
+        if ((memory[CB2 + 6] & 16'h7E10) !== 0 || memory[CB2 + 11] !== 16'd0)
+          n_st_bad = n_st_bad + 1;
+      end
+      $display("[tb] sector given up, next command at once: 450 clock distances, a READ and a WRITE at each");
+      $display("[tb]   next READ moved wrong data:             %0d", n_rd_bad);
+      $display("[tb]   next WRITE put wrong data on the disk:  %0d", n_wr_bad);
+      $display("[tb]   next command ended with an error:       %0d", n_st_bad);
+      check(n_rd_bad == 0, "sector given up: the next READ moved data that is not its sector's");
+      check(n_wr_bad == 0, "sector given up: the next WRITE put wrong data on the diskette");
+      check(n_st_bad == 0, "sector given up: the next command did not end clean");
+    end
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read
     //    it back through the controller at start, middle and end
