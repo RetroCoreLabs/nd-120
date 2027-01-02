@@ -37,6 +37,10 @@
 ** during the transfer of the status block 41 - that one cannot be read  **
 ** from the block it failed to write, so it is checked in the hardware   **
 ** status word (OR of errors, hard error) and in the card's error code.  **
+** The status transfer STOPS at the word that got the bus error: the     **
+** status words after it are not written (the manual does not say; the   **
+** card follows the shared C card here), and the command still ends      **
+** ready for transfer with its interrupt.                                **
 **                                                                       **
 ** Device clear (control word bit 4, section 3.6) while a command is in  **
 ** flight, at every clock distance from the start of the command: the    **
@@ -350,23 +354,45 @@ module nd_floppy_dma_tb;
   integer    cmds_run   = 0;
   integer    ready_seen = 0;
   integer    wbi;
+  // A BUS ERROR IN THE STATUS TRANSFER ENDS THE TRANSFER. The first status
+  // word whose memory does not answer (wb_stop; 12 = every word answers) is
+  // where the card gets its bus error, ND-11.021.01 section 3.10: "If the
+  // BERROR signal is true during a transfer of the status to the ND-100, the
+  // error code Bus Error Status Transfer is given." The manual does not say
+  // whether the status words after that one are still sent; decided to follow
+  // the shared C card (portable/src/nd_dma.c take_word(): "Bus error/timeout
+  // ends the whole request immediately", and the six status words are ONE
+  // request there, begin_writeback() in nd_floppy_dma.c). So at the moment of
+  // ready: every word BEFORE wb_stop is in memory, and every word AFTER it
+  // still holds WB_MARK - the card did not try it.
+  integer    wb_stop;
 
   always @(posedge sysclk) begin
     rft_q <= u_fdma.s_rft;
     if (wb_watch && u_fdma.s_rft && !rft_q) begin
       wb_watch   <= 1'b0;
       ready_seen <= ready_seen + 1;
-      check((memory[wb_cb + 16'd6] & 16'h0008) !== 0,
-            "ready_order: card shows ready but CB+6 bit 3 (ready) is not set");
-      check((memory[wb_cb + 16'd6] & 16'h0004) === 0,
-            "ready_order: card shows ready but CB+6 bit 2 (active) is still set");
+      wb_stop = 12;
+      for (wbi = 11; wbi >= 6; wbi = wbi - 1)
+        if (is_dead(wb_cb + wbi[15:0])) wb_stop = wbi;
+      // (status word 1 at CB+6 can only be asked about when its memory
+      // answers; when it does not, it is the word the transfer stopped at)
+      if (wb_stop > 6) begin
+        check((memory[wb_cb + 16'd6] & 16'h0008) !== 0,
+              "ready_order: card shows ready but CB+6 bit 3 (ready) is not set");
+        check((memory[wb_cb + 16'd6] & 16'h0004) === 0,
+              "ready_order: card shows ready but CB+6 bit 2 (active) is still set");
+      end
       // (a status word whose memory does not answer - the bus error checks
       // below - can never be in memory, so it is not asked for here)
-      for (wbi = 6; wbi < 12; wbi = wbi + 1)
-        if (!is_dead(wb_cb + wbi[15:0]) &&
-            memory[wb_cb + wbi[15:0]] === WB_MARK)
+      for (wbi = 6; wbi < 12; wbi = wbi + 1) begin
+        if (wbi < wb_stop && memory[wb_cb + wbi[15:0]] === WB_MARK)
           check(1'b0,
                 "ready_order: card shows ready before all six status words are in memory");
+        if (wbi > wb_stop && memory[wb_cb + wbi[15:0]] !== WB_MARK)
+          check(1'b0,
+                "ready_order: a status word was written after the one that got the bus error");
+      end
     end
   end
 
@@ -872,8 +898,28 @@ module nd_floppy_dma_tb;
     memory[CB2 + 4] = 16'h8000;
     memory[CB2 + 5] = 16'd8;
     dead_lo = CB2 + 16'd9; dead_hi = CB2 + 16'd9; dead_on = 1'b1;
+    i = mem_writes;
     run_command(CB2, 1'b0);
     dead_on = 1'b0;
+    // THE TRANSFER STOPS AT THE WORD THAT GOT THE BUS ERROR. The manual does
+    // not say what happens to the status words after it; decided to follow
+    // the shared C card, which ends the whole six word transfer at the first
+    // bus error (portable/src/nd_dma.c take_word(), "Bus error/timeout ends
+    // the whole request immediately"). The command moved 8 data words, then
+    // the three status words CB2+6..8 reached memory, CB2+9 got the bus error,
+    // and CB2+10 and CB2+11 were never tried: they still hold the mark
+    // run_command() put there, and memory took 8 + 3 words, not 8 + 5.
+    $display("[tb] bus error at status transfer: words to memory %0d, CB+10 = %04x, CB+11 = %04x",
+             mem_writes - i, memory[CB2 + 10], memory[CB2 + 11]);
+    check(memory[CB2 + 6] !== WB_MARK && memory[CB2 + 7] !== WB_MARK &&
+          memory[CB2 + 8] !== WB_MARK,
+          "bus error at status transfer: a status word before the failed one is missing");
+    check(memory[CB2 + 10] === WB_MARK,
+          "bus error at status transfer: CB+10 was written after the bus error at CB+9");
+    check(memory[CB2 + 11] === WB_MARK,
+          "bus error at status transfer: CB+11 was written after the bus error at CB+9");
+    check(mem_writes - i == 11,
+          "bus error at status transfer: not 8 data words + 3 status words to memory");
     iox_read(16'o001562, rdata);
     $display("[tb] bus error at status transfer: hardware status %06o, card error code %02o (octal)",
              rdata, u_fdma.s_err_code);
@@ -890,6 +936,46 @@ module nd_floppy_dma_tb;
       if (memory[16'h6800 + i] !== (16'h9000 + (4 * WPS + i)))
         check(1'b0, "bus error at status transfer: read data wrong");
     end
+    //     The FIRST status word (CB2+6) does not answer, interrupt enabled.
+    //     Nothing of the status block reaches memory: the transfer stops at
+    //     its first word. What the shared C card does then is what is checked
+    //     here (nd_floppy_dma.c, floppy_dma_complete(), case
+    //     FLOPPY_PHASE_WRITEBACK): hard error, error code 41, not active,
+    //     ready for transfer, and the interrupt line from "interrupt enabled
+    //     AND ready for transfer" - the end of every command, ND-11.021.01
+    //     chapter 1: "Finally the READY-FOR-TRANSFER signal is set, which also
+    //     gives an interrupt to the ND-100 (if interrupt is enabled)."
+    for (i = 0; i < 8; i = i + 1) memory[16'h6800 + i] = 16'hDEAD;
+    dead_lo = CB2 + 16'd6; dead_hi = CB2 + 16'd6; dead_on = 1'b1;
+    i = mem_writes;
+    run_command(CB2, 1'b1);
+    dead_on = 1'b0;
+    $display("[tb] bus error at the first status word: words to memory %0d, CB+7..11 = %04x %04x %04x %04x %04x",
+             mem_writes - i, memory[CB2 + 7], memory[CB2 + 8], memory[CB2 + 9],
+             memory[CB2 + 10], memory[CB2 + 11]);
+    check(memory[CB2 + 7] === WB_MARK && memory[CB2 + 8] === WB_MARK &&
+          memory[CB2 + 9] === WB_MARK && memory[CB2 + 10] === WB_MARK &&
+          memory[CB2 + 11] === WB_MARK,
+          "bus error at the first status word: a later status word was written");
+    check(mem_writes - i == 8,
+          "bus error at the first status word: not only the 8 data words to memory");
+    check(u_fdma.s_err_code === 6'o41,
+          "bus error at the first status word: the card's error code is not 41 octal");
+    check(bint11_n === 1'b0,
+          "bus error at the first status word: no interrupt at the end of the command");
+    iox_read(16'o001562, rdata);
+    check((rdata & 16'h009C) === 16'h0098,
+          "bus error at the first status word: not hard error, OR of errors, ready, not active");
+    ident(16'o000011, ihit, icode);
+    check(ihit === 1'b1 && icode === 16'o000021,
+          "bus error at the first status word: IDENT did not answer 021 on level 11");
+    check(bint11_n === 1'b1,
+          "bus error at the first status word: interrupt line not released after IDENT");
+    for (i = 0; i < 8; i = i + 1) begin
+      if (memory[16'h6800 + i] !== (16'h9000 + (4 * WPS + i)))
+        check(1'b0, "bus error at the first status word: read data wrong");
+    end
+
     // the next command starts clean (execute clears the error, as before)
     memory[CB + 0] = 16'h0000;
     memory[CB + 1] = 16'd4;

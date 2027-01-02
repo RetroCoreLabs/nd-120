@@ -97,6 +97,11 @@
 ** error data transfer), not invented values. (This file used 41 for the **
 ** command fetch and 43 for the data transfer until 01-JAN-2027; in the  **
 ** manual 41 is the status transfer and 43 is "Illegal command".)        **
+** A bus error in the status transfer (41) ends that transfer: the       **
+** status words after the failed one are not written. The manual does    **
+** not say; decided to follow the shared C card (portable/src/           **
+** nd_floppy_dma.c and nd_dma.c). The command ends as every command:     **
+** hard error, ready for transfer, interrupt if enabled.                 **
 **                                                                       **
 ** Device clear (control word bit 4, ND-11.021.01 section 3.6 - the      **
 ** manual names the bit and says no more about it): the card says ready  **
@@ -893,13 +898,26 @@ module ND_FLOPPY_DMA #(
               // - DMA Transfer" is set here like for the two other bus errors
               // of this card (40 and 42). The shared C card sets the same two
               // (nd_floppy_dma.c, FLOPPY_PHASE_WRITEBACK).
-              // NOT in the manual, and left as it was: whether the words
-              // after the failed one are still written (they are, each one
-              // is tried), and that status word 1, if it went out before the
-              // failed word, does not carry this code.
-              s_hard_err <= 1'b1;
-              s_err_code <= 6'o41;
-            end
+              // THE TRANSFER STOPS HERE: the status words after the failed
+              // one are not written. The manual does not say; decided to
+              // follow the shared C card. There the six status words are ONE
+              // DMA request (nd_floppy_dma.c begin_writeback()), and the DMA
+              // engine ends a request at its first bus error (nd_dma.c
+              // take_word(): "Bus error/timeout ends the whole request
+              // immediately"). The C card then does what every command end
+              // does (floppy_dma_complete(), case FLOPPY_PHASE_WRITEBACK):
+              // hard error, error code 41, not active, ready for transfer,
+              // and the interrupt from "interrupt enabled AND ready". Here
+              // that end is E_DELAY, as for every other command: the
+              // completion delay, then ready and the interrupt condition.
+              // (This state used to try all six words, whatever came back.)
+              // NOT in the manual either, and as it was: status word 1, if it
+              // went out before the failed word, does not carry this code.
+              s_hard_err  <= 1'b1;
+              s_err_code  <= 6'o41;
+              s_delay_cnt <= DELAY_TICKS;
+              s_eng       <= E_DELAY;
+            end else
             if (s_wb_idx == 3'd5) begin
               // the sixth word is in memory: nothing more is written for
               // this command, what is left is the delay and then ready
@@ -918,6 +936,8 @@ module ND_FLOPPY_DMA #(
         // in ND-100 memory; nothing is written to memory after this point.
         // The boot (autoload) failure paths come here without passing
         // E_WBACK: they have no command block, so no status block either.
+        // A bus error in the status transfer comes here from the status word
+        // that failed: the words after it are not written (see E_WBACK).
         E_DELAY: begin
           if (s_delay_cnt != 16'd0) s_delay_cnt <= s_delay_cnt - 16'd1;
           else begin
