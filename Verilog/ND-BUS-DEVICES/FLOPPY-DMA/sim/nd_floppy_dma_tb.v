@@ -38,6 +38,12 @@
 ** from the block it failed to write, so it is checked in the hardware   **
 ** status word (OR of errors, hard error) and in the card's error code.  **
 **                                                                       **
+** Device clear (control word bit 4, section 3.6) while a command is in  **
+** flight, at every clock distance from the start of the command: the    **
+** card's engine is idle from the next clock on, it asks for no more     **
+** DMA cycles and no more sectors, it stays ready and not active, and no **
+** status block is written for the command that was given up.            **
+**                                                                       **
 ** Verdict line: TB_RESULT: PASS / TB_RESULT: FAIL                       **
 **                                                                       **
 ** Last reviewed: 12-JUL-2026                                            **
@@ -172,6 +178,10 @@ module nd_floppy_dma_tb;
   function is_dead(input [15:0] a);
     is_dead = dead_on && (a >= dead_lo) && (a <= dead_hi);
   endfunction
+
+  // words the memory model has stored since the start of the simulation
+  // (the device clear check counts what is written after a clear)
+  integer mem_writes = 0;
   reg [23:0] m_addr;
   reg        m_write;
   reg [3:0]  m_state = 0;
@@ -194,7 +204,10 @@ module nd_floppy_dma_tb;
           // no such memory: no BDRY, nothing stored, nothing returned
           m_state <= 4'd6;
         end else begin
-          if (m_write) memory[m_addr[15:0]] <= ~mbd_bus_n[15:0];
+          if (m_write) begin
+            memory[m_addr[15:0]] <= ~mbd_bus_n[15:0];
+            mem_writes = mem_writes + 1;
+          end
           else mem_bd_n <= ~{8'd0, memory[m_addr[15:0]]};
           m_bdry_n     <= 1'b0;
           grant_head_n <= 1'b1;
@@ -474,6 +487,92 @@ module nd_floppy_dma_tb;
       // block straight after the ready bit was read. (This bench used to wait
       // 100 clocks at this point for a second write of CB+6 that came after
       // ready - that wait hid the wrong order.)
+    end
+  endtask
+
+  // ---- dead_command: nothing more from a command after a device clear ----
+  //
+  // ND-11.021.01 section 3.6, hardware control word: "4 Device Clear". That
+  // line is all the manual says about it; it gives no list of what the clear
+  // does. What this card does on a clear was already there and is not changed
+  // by this check: ready for transfer, not active, no error, boot mode left,
+  // the command under way given up. The check is that "given up" is true at
+  // EVERY clock of a command, also the clocks where the card's engine was
+  // about to take its next step.
+  //
+  // From the clock after the one in which the control word with bit 4 lands
+  // at the card (clr_watch), until the bench ends the watch:
+  //   - the engine is idle (s_eng = 0),
+  //   - the card asks for no DMA cycle (c_dma_req) and no sector (disk_req),
+  //   - the card says ready for transfer and not active, and the interrupt
+  //     line stays quiet (the clearing control word has bit 1 = 0).
+  // A DMA cycle that was asked for BEFORE the clear still runs to its end on
+  // the bus (the bus master has it); so at most ONE more word reaches memory.
+  //
+  // The flags are sticky for one clear; clear_and_watch() reads them.
+  reg     clr_arm   = 0;   // the next control word with bit 4 starts a watch
+  reg     clr_watch = 0;   // a clear has landed, the card is being watched
+  reg     v_eng = 0, v_dma = 0, v_disk = 0, v_rdy = 0, v_int = 0;
+  integer clr_mem_writes = 0;   // mem_writes when the clear landed
+  wire    clr_strobe = iox_wr && (iox_addr == 16'o001563) && iox_wdata[4];
+
+  always @(posedge sysclk) begin
+    if (clr_arm && clr_strobe) begin
+      clr_watch      <= 1'b1;
+      clr_arm        <= 1'b0;
+      clr_mem_writes  = mem_writes;
+    end
+    if (clr_watch) begin
+      if (u_fdma.s_eng !== 4'd0)                            v_eng  <= 1'b1;
+      if (c_dma_req !== 1'b0)                               v_dma  <= 1'b1;
+      if (disk_req !== 1'b0)                                v_disk <= 1'b1;
+      if (u_fdma.s_rft !== 1'b1 || u_fdma.s_active !== 1'b0) v_rdy <= 1'b1;
+      if (bint11_n !== 1'b1)                                v_int  <= 1'b1;
+    end
+  end
+
+  // how many clears, and after how many of them each rule was broken
+  integer n_clears = 0;
+  integer n_eng = 0, n_dma = 0, n_disk = 0, n_rdy = 0, n_int = 0;
+  integer n_mem = 0, n_blk = 0;
+
+  // start the command block at cb and come back at once (no wait for ready).
+  // The six status words are marked like in run_command(), so a status block
+  // written by a command that was given up can be seen.
+  task start_command(input [15:0] cb);
+    integer k;
+    begin
+      for (k = 6; k < 12; k = k + 1) memory[cb + k[15:0]] = WB_MARK;
+      iox_write(16'o001565, 16'd0);        // pointer high
+      iox_write(16'o001567, cb);           // pointer low
+      iox_write(16'o001563, 16'h0100);     // execute
+    end
+  endtask
+
+  // device clear now, then watch the card for `window` clocks and count.
+  // blk = 1: also require that none of the six status words was written
+  // (only right when the clear comes before the command writes its status).
+  task clear_and_watch(input [15:0] cb, input integer window, input blk);
+    integer k;
+    reg     any;
+    begin
+      v_eng = 0; v_dma = 0; v_disk = 0; v_rdy = 0; v_int = 0;
+      @(negedge sysclk);
+      clr_arm = 1'b1;
+      iox_write(16'o001563, 16'o000020);   // control word bit 4: device clear
+      repeat (window) @(negedge sysclk);
+      clr_watch = 1'b0;
+      n_clears = n_clears + 1;
+      if (v_eng)  n_eng  = n_eng  + 1;
+      if (v_dma)  n_dma  = n_dma  + 1;
+      if (v_disk) n_disk = n_disk + 1;
+      if (v_rdy)  n_rdy  = n_rdy  + 1;
+      if (v_int)  n_int  = n_int  + 1;
+      if (mem_writes - clr_mem_writes > 1) n_mem = n_mem + 1;
+      any = 0;
+      for (k = 6; k < 12; k = k + 1)
+        if (memory[cb + k[15:0]] !== WB_MARK) any = 1;
+      if (blk && any) n_blk = n_blk + 1;
     end
   endtask
 
@@ -800,6 +899,73 @@ module nd_floppy_dma_tb;
     check((memory[CB + 6] & 16'h7E10) === 0, "command after the bus errors is not clean");
     iox_read(16'o001562, rdata);
     check((rdata & 16'h0090) === 0, "hardware status after the bus errors is not clean");
+
+    // 5h: DEVICE CLEAR WHILE A COMMAND IS IN FLIGHT (the dead_command monitor
+    //     above says what is checked and why). The clear is given at EVERY
+    //     clock distance d from the start of the command, one command per
+    //     distance, so that it also lands on the clocks where the engine
+    //     takes a step: asks for a DMA cycle, asks for a sector, goes to its
+    //     next state.
+    //
+    //     Sweep A: a READ of 300 words (command block fetch, sector read,
+    //     data words to memory). All distances are before the status block,
+    //     so none of the six status words may be written (blk = 1). The watch
+    //     of 400 clocks is longer than the sector the disk model was asked
+    //     for before the clear (257 clocks), so it is quiet for the next one.
+    begin : clear_sweep
+      integer d;
+      memory[CB + 0] = 16'h0000;  // func 0 read
+      memory[CB + 1] = 16'd2;
+      memory[CB + 2] = 16'd0;
+      memory[CB + 3] = 16'h4000;
+      memory[CB + 4] = 16'h8000;
+      memory[CB + 5] = 16'd300;
+      for (d = 0; d < 450; d = d + 1) begin
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        clear_and_watch(CB, 400, 1'b1);
+      end
+      //   Sweep B: a command without data (0x38): command block fetch, the
+      //   six status words, the completion delay. Here the clear also lands
+      //   in the status transfer and in the delay; a status word that was
+      //   asked for before the clear may still reach memory (blk = 0).
+      memory[CB + 0] = 16'h0038;
+      memory[CB + 5] = 16'd0;
+      for (d = 0; d < 260; d = d + 1) begin
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        clear_and_watch(CB, 100, 1'b0);
+      end
+      $display("[tb] device clear in flight: %0d clears", n_clears);
+      $display("[tb]   engine not idle after the clear:          %0d", n_eng);
+      $display("[tb]   DMA cycle asked for after the clear:      %0d", n_dma);
+      $display("[tb]   sector asked for after the clear:         %0d", n_disk);
+      $display("[tb]   not ready / active after the clear:       %0d", n_rdy);
+      $display("[tb]   interrupt line after the clear:           %0d", n_int);
+      $display("[tb]   more than one word to memory after clear: %0d", n_mem);
+      $display("[tb]   status block written by the dead command: %0d", n_blk);
+      check(n_clears == 710, "device clear: the sweep did not run");
+      check(n_eng == 0,  "device clear: the engine was not idle after the clear");
+      check(n_dma == 0,  "device clear: a DMA cycle was asked for after the clear");
+      check(n_disk == 0, "device clear: a sector was asked for after the clear");
+      check(n_rdy == 0,  "device clear: the card was not ready, or active, after the clear");
+      check(n_int == 0,  "device clear: the interrupt line came after the clear");
+      check(n_mem == 0,  "device clear: more than one word reached memory after the clear");
+      check(n_blk == 0,  "device clear: the dead command wrote a status block");
+    end
+    // after all those clears the card still does a normal command
+    memory[CB + 0] = 16'h0000;
+    memory[CB + 1] = 16'd5;
+    memory[CB + 2] = 16'd0;
+    memory[CB + 3] = 16'h6800;
+    memory[CB + 4] = 16'h8000;
+    memory[CB + 5] = 16'd8;
+    run_command(CB, 1'b0);
+    for (i = 0; i < 8; i = i + 1) begin
+      if (memory[16'h6800 + i] !== (16'h9000 + (5 * WPS + i)))
+        check(1'b0, "read after the device clears is wrong");
+    end
+    check((memory[CB + 6] & 16'h7E10) === 0, "read after the device clears is not clean");
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read
     //    it back through the controller at start, middle and end

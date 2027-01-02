@@ -98,6 +98,13 @@
 ** command fetch and 43 for the data transfer until 01-JAN-2027; in the  **
 ** manual 41 is the status transfer and 43 is "Illegal command".)        **
 **                                                                       **
+** Device clear (control word bit 4, ND-11.021.01 section 3.6 - the      **
+** manual names the bit and says no more about it): the card says ready  **
+** for transfer, not active, no error, leaves boot mode and gives up the **
+** command under way. The clear wins over the engine in EVERY clock: in  **
+** the clock the clear lands the engine takes no step, so it cannot ask  **
+** for one more DMA cycle or sector, nor go on to its next state.        **
+**                                                                       **
 ** Ident code 021 (octal), interrupt level 11; interrupt on completion   **
 ** when enableInterrupt is set; IDENT clears pending + enable.           **
 **                                                                       **
@@ -368,6 +375,13 @@ module ND_FLOPPY_DMA #(
   wire [2:0] s_reg = iox_addr[2:0];
   wire s_wr_here = iox_wr && s_addressed;
 
+  // DEVICE CLEAR: a control word (IOX +3) with bit 4 set lands in this clock.
+  // ND-11.021.01 section 3.6, hardware control word: "4 Device Clear" - that
+  // line is all the manual says about it. What the clear does to the
+  // registers is in the control word write below. This wire is also what
+  // stops the engine for the clock of the clear, see "---- engine ----".
+  wire s_dev_clear = s_wr_here && (s_reg == 3'd3) && iox_wdata[4];
+
   // ---- interrupt / ident (standard pattern) ----
   wire s_pending = s_int_enabled && s_rft;
   assign int_pending = {(INT_LEVEL == 4'd13) && s_pending,
@@ -528,7 +542,11 @@ module ND_FLOPPY_DMA #(
           3'd3: begin  // control word
             s_int_enabled <= iox_wdata[1];
             s_test_mode   <= iox_wdata[3];
-            if (iox_wdata[4]) begin  // device clear
+            if (iox_wdata[4]) begin  // device clear (= s_dev_clear)
+              // The command under way is given up: s_eng goes to idle and
+              // the wait for a DMA answer is dropped. The engine below takes
+              // no step in this clock (s_dev_clear), so nothing it would
+              // have assigned can win over these lines.
               s_rft         <= 1'b1;
               s_active      <= 1'b0;
               s_hard_err    <= 1'b0;
@@ -593,6 +611,24 @@ module ND_FLOPPY_DMA #(
       end
 
       // ---- engine ----
+      // The engine takes NO step in the clock a device clear lands.
+      // Why: the control word write above and this case are in the same
+      // clocked block, and the assignment written last wins. Without the
+      // guard the clear set s_eng to idle and s_dma_wait to 0, and a state
+      // that took a step in that same clock won over it: it asked for one
+      // more DMA cycle or one more sector (dma_req, disk_req), or went on to
+      // its next state, and the command that was to be given up carried on -
+      // more words to ND memory, or an engine left waiting for a DMA answer
+      // it had just been told to forget. Seen in sim/nd_floppy_dma_tb.v,
+      // check 5h: a clear at every clock distance from the start of a command.
+      // With the guard the clear's own assignments are the only ones in that
+      // clock (and those of an autoload or execute bit in the same control
+      // word, which start from an idle card as before).
+      // What a clear cannot take back: a DMA cycle already asked for runs to
+      // its end in ND_DMA_MASTER (at most one more word on the bus), and a
+      // sector already asked for is finished by the backend; their answers
+      // arrive at an idle engine, which does nothing with them.
+      if (!s_dev_clear)
       case (s_eng)
         E_IDLE: ;
 
