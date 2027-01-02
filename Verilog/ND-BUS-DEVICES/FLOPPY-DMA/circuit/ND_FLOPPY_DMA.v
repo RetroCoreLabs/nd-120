@@ -92,8 +92,11 @@
 ** Robustness: DISK_TIMEOUT (default 0 = off) arms a watchdog on the     **
 ** backend so selecting an absent drive (adapter stays silent) completes **
 ** with DRIVE_NOT_READY instead of wedging. Error codes follow the       **
-** deviceFloppyDMA.h octal table (oct 20 not-ready, 41 CB-fetch bus      **
-** error, 43 data bus error), not invented values.                      **
+** octal table of ND-11.021.01 section 3.9 (oct 20 drive not ready,      **
+** 40 bus error command fetch, 42 bus error data transfer), not invented **
+** values. (This file used 41 for the command fetch and 43 for the data  **
+** transfer until 01-JAN-2027; in the manual 41 is the status transfer   **
+** and 43 is "Illegal command".)                                         **
 **                                                                       **
 ** Ident code 021 (octal), interrupt level 11; interrupt on completion   **
 ** when enableInterrupt is set; IDENT clears pending + enable.           **
@@ -191,8 +194,8 @@ module ND_FLOPPY_DMA #(
   //     5       FLOPPY_ERR_CRC              CRC error - the media fault code
   //     oct 16  FLOPPY_ERR_WRITE_PROTECTED  write-protected diskette
   //     oct 20  FLOPPY_ERR_DRIVE_NOT_READY  drive not attached / not ready
-  //     oct 41  ND-100 BUS ERROR COMMAND FETCH   (set at the CB fetch)
-  //     oct 43  ND-100 BUS ERROR DATA TRANSFER   (set in the DMA path)
+  //     oct 40  ND-100 BUS ERROR COMMAND FETCH   (set at the CB fetch)
+  //     oct 42  ND-100 BUS ERROR DATA TRANSFER   (set in the DMA path)
   //     oct 50  FLOPPY_ERR_NO_BOOTSTRAP     no bootstrap on the diskette
   //     oct 71  FLOPPY_ERR_RAM_ERROR        controller RAM error
   //
@@ -599,10 +602,14 @@ module ND_FLOPPY_DMA #(
           end else if (s_dma_wait && dma_ack) begin
             s_dma_wait <= 1'b0;
             if (dma_err) begin
-              // ND-100 BUS ERROR COMMAND FETCH = oct 41 (deviceFloppyDMA.h);
+              // ND-100 BUS ERROR COMMAND FETCH = oct 40. ND-11.021.01 section
+              // 3.9: "40 ND-100 Bus error command fetch", and 3.10: "If the
+              // BERROR signal is true during a fetch of the command block from
+              // the ND-100, the error code ND-100 Bus Error Command Fetch is
+              // given." (This line had oct 41, which is the STATUS transfer.)
               // a genuine memory-contact failure -> also flag hard error b7
               s_hard_err <= 1'b1;
-              s_err_code <= 6'o41;
+              s_err_code <= 6'o40;
               s_eng      <= E_WBACK;
               s_wb_idx   <= 3'd0;
             end else begin
@@ -716,9 +723,11 @@ module ND_FLOPPY_DMA #(
           end else if (s_dma_wait && dma_ack) begin
             s_dma_wait <= 1'b0;
             if (dma_err) begin
-              // ND-100 BUS ERROR DATA TRANSFER = oct 43 (deviceFloppyDMA.h)
+              // ND-100 BUS ERROR DATA TRANSFER = oct 42. ND-11.021.01 section
+              // 3.9: "42 ND-100 Bus error data transfer". (This line had oct
+              // 43, which the same table gives to "Illegal command".)
               s_hard_err <= 1'b1;
-              s_err_code <= 6'o43;
+              s_err_code <= 6'o42;
               s_eng      <= E_WBACK;
               s_wb_idx   <= 3'd0;
             end else begin
@@ -756,9 +765,11 @@ module ND_FLOPPY_DMA #(
           end else if (s_dma_wait && dma_ack) begin
             s_dma_wait <= 1'b0;
             if (dma_err) begin
-              // ND-100 BUS ERROR DATA TRANSFER = oct 43 (deviceFloppyDMA.h)
+              // ND-100 BUS ERROR DATA TRANSFER = oct 42. ND-11.021.01 section
+              // 3.9: "42 ND-100 Bus error data transfer". (This line had oct
+              // 43, which the same table gives to "Illegal command".)
               s_hard_err <= 1'b1;
-              s_err_code <= 6'o43;
+              s_err_code <= 6'o42;
               s_eng      <= E_WBACK;
               s_wb_idx   <= 3'd0;
             end else begin

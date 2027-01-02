@@ -31,6 +31,10 @@
 ** model and read back through the controller at the start, middle and   **
 ** end of the image, word-compared against the file content.             **
 **                                                                       **
+** Bus errors (ND-11.021.01 section 3.9, octal): a memory word that does **
+** not answer during the command block fetch gives error code 40 in      **
+** status word 1, during the data transfer 42 (both directions).         **
+**                                                                       **
 ** Verdict line: TB_RESULT: PASS / TB_RESULT: FAIL                       **
 **                                                                       **
 ** Last reviewed: 12-JUL-2026                                            **
@@ -149,6 +153,22 @@ module nd_floppy_dma_tb;
 
   // ---- BCU + ND memory model (same protocol as the DMA master tb) ----
   reg [15:0] memory [0:65535];
+
+  // Memory that does not answer: the words dead_lo..dead_hi are "inexistent
+  // memory" (ND-11.021.01 section 3.10, error 40: "specifying a pointer to an
+  // inexistent memory") while dead_on is set. The model takes the address and
+  // then never gives BDRY for such a word, and stores or returns nothing. On a
+  // real ND-100 the bus control unit then gives BERROR; ND_DMA_MASTER has no
+  // BERROR input, it gives up on its own timeout (TIMEOUT_TICKS, 500 clocks
+  // here) and reports that to the card as dma_err. The model lets go of the
+  // bus when the master has given up (state 6 below).
+  reg        dead_on = 0;
+  reg [15:0] dead_lo = 0;
+  reg [15:0] dead_hi = 0;
+
+  function is_dead(input [15:0] a);
+    is_dead = dead_on && (a >= dead_lo) && (a <= dead_hi);
+  endfunction
   reg [23:0] m_addr;
   reg        m_write;
   reg [3:0]  m_state = 0;
@@ -167,11 +187,16 @@ module nd_floppy_dma_tb;
         m_state <= 4'd3;
       end
       4'd3: if (m_bdap_n == 1'b0) begin
-        if (m_write) memory[m_addr[15:0]] <= ~mbd_bus_n[15:0];
-        else mem_bd_n <= ~{8'd0, memory[m_addr[15:0]]};
-        m_bdry_n     <= 1'b0;
-        grant_head_n <= 1'b1;
-        m_state      <= 4'd4;
+        if (is_dead(m_addr[15:0])) begin
+          // no such memory: no BDRY, nothing stored, nothing returned
+          m_state <= 4'd6;
+        end else begin
+          if (m_write) memory[m_addr[15:0]] <= ~mbd_bus_n[15:0];
+          else mem_bd_n <= ~{8'd0, memory[m_addr[15:0]]};
+          m_bdry_n     <= 1'b0;
+          grant_head_n <= 1'b1;
+          m_state      <= 4'd4;
+        end
       end
       4'd4: if (m_bdap_n == 1'b1) begin
         m_bdry_n <= 1'b1;
@@ -180,6 +205,13 @@ module nd_floppy_dma_tb;
         m_state  <= 4'd5;
       end
       4'd5: m_state <= 4'd0;
+      // dead word: wait until the master has given up (it takes BDAP away
+      // on its timeout), then free the bus for the next request
+      4'd6: if (m_bdap_n == 1'b1) begin
+        grant_head_n <= 1'b1;
+        bmem_n       <= 1'b1;
+        m_state      <= 4'd5;
+      end
       default: m_state <= 4'd0;
     endcase
   end
@@ -446,6 +478,7 @@ module nd_floppy_dma_tb;
   integer    i;
 
   localparam CB = 16'h0100;  // command block address in ND memory
+  localparam CB2 = 16'h0200; // a second command block, for the bus error checks
 
   initial begin
 `ifdef DUMPFILE
@@ -654,6 +687,65 @@ module nd_floppy_dma_tb;
       if (memory[16'h6800 + i] !== (16'h9000 + (4 * WPS + i)))
         check(1'b0, "post-watchdog read wrong");
     end
+
+    // 5f: BUS ERROR CODES 40 and 42 (ND-11.021.01 section 3.9, octal):
+    //       "40 ND-100 Bus error command fetch
+    //        41 ND-100 Bus error status transfer
+    //        42 ND-100 Bus error data transfer
+    //        43 Illegal command"
+    //     "These error codes are given in bits 9-15 of status word 1."
+    //     Section 3.10 on 40: "If the BERROR signal is true during a fetch of
+    //     the command block from the ND-100, the error code ND-100 Bus Error
+    //     Command Fetch is given. ... It can also be caused by a memory parity
+    //     error in the area where the CCB is situated."
+    //
+    //     40: ONE word of the command block (CB2+3) does not answer, the rest
+    //     of the block does - so the status block can be written and read.
+    memory[CB2 + 0] = 16'h0000;  // func 0 read, drive 0, format 0
+    memory[CB2 + 1] = 16'd4;
+    memory[CB2 + 2] = 16'd0;
+    memory[CB2 + 3] = 16'h6800;
+    memory[CB2 + 4] = 16'h8000;  // word count
+    memory[CB2 + 5] = 16'd8;
+    dead_lo = CB2 + 16'd3; dead_hi = CB2 + 16'd3; dead_on = 1'b1;
+    run_command(CB2, 1'b0);
+    dead_on = 1'b0;
+    $display("[tb] bus error at command fetch: CB+6 = %06o, error code %02o (octal)",
+             memory[CB2 + 6], memory[CB2 + 6][14:9]);
+    check((memory[CB2 + 6] & 16'h7E00) === (16'o000040 << 9),
+          "bus error at command fetch: CB+6 error code is not 40 octal");
+    check((memory[CB2 + 6] & 16'h0010) !== 0,
+          "bus error at command fetch: CB+6 OR of errors (bit 4) not set");
+
+    //     42, card to memory (read data): the data area does not answer.
+    memory[CB + 0] = 16'h0000;   // func 0 read
+    memory[CB + 1] = 16'd4;
+    memory[CB + 2] = 16'd0;
+    memory[CB + 3] = 16'h8000;   // data address: dead
+    memory[CB + 4] = 16'h8000;
+    memory[CB + 5] = 16'd8;
+    dead_lo = 16'h8000; dead_hi = 16'h8FFF; dead_on = 1'b1;
+    run_command(CB, 1'b0);
+    $display("[tb] bus error at data transfer (read):  CB+6 = %06o, error code %02o (octal)",
+             memory[CB + 6], memory[CB + 6][14:9]);
+    check((memory[CB + 6] & 16'h7E00) === (16'o000042 << 9),
+          "bus error at data transfer (read): CB+6 error code is not 42 octal");
+    check((memory[CB + 6] & 16'h0010) !== 0,
+          "bus error at data transfer (read): CB+6 OR of errors (bit 4) not set");
+
+    //     42, memory to card (write data): the source area does not answer.
+    memory[CB + 0] = 16'h0001;   // func 1 write
+    memory[CB + 1] = 16'd30;
+    memory[CB + 3] = 16'h8000;
+    memory[CB + 5] = 16'd8;
+    run_command(CB, 1'b0);
+    dead_on = 1'b0;
+    $display("[tb] bus error at data transfer (write): CB+6 = %06o, error code %02o (octal)",
+             memory[CB + 6], memory[CB + 6][14:9]);
+    check((memory[CB + 6] & 16'h7E00) === (16'o000042 << 9),
+          "bus error at data transfer (write): CB+6 error code is not 42 octal");
+    check(image[30 * WPS] === (16'h9000 + 30 * WPS),
+          "bus error at data transfer (write): the diskette was written");
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read
     //    it back through the controller at start, middle and end
