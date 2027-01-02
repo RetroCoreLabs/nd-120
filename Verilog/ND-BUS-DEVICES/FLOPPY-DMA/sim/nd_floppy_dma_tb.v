@@ -48,6 +48,12 @@
 ** DMA cycles and no more sectors, it stays ready and not active, and no **
 ** status block is written for the command that was given up.            **
 **                                                                       **
+** One control word with device clear AND execute (bits 4 and 8) while a **
+** command is in flight, at every clock distance from its start: the old **
+** command is given up and the command at the pointer is started and     **
+** runs to its end with its own data and a clean status block. The same  **
+** word on an idle card, in and out of boot mode, starts the command too.**
+**                                                                       **
 ** A sector that was given up by a device clear, and a new command that  **
 ** asks for another sector while the disk model is still delivering the  **
 ** old one: the new command moves its own sector's data, in both         **
@@ -408,8 +414,20 @@ module nd_floppy_dma_tb;
   // ready: every word BEFORE wb_stop is in memory, and every word AFTER it
   // still holds WB_MARK - the card did not try it.
   integer    wb_stop;
+  // clear_execute() below cannot arm this monitor before its control word is
+  // written the way run_command() does: the card is busy with an older
+  // command then, and that command may still end (ready goes to 1) in the
+  // clocks before the word lands. So it asks for the monitor to be armed by
+  // the control word itself: ce_arm = 1, and the clock a control word with
+  // bit 8 (execute) lands at the card sets wb_watch. From the next clock on a
+  // rise of ready belongs to the command that word started.
+  reg        ce_arm = 0;
 
   always @(posedge sysclk) begin
+    if (ce_arm && iox_wr && (iox_addr == 16'o001563) && iox_wdata[8]) begin
+      wb_watch <= 1'b1;
+      ce_arm   <= 1'b0;
+    end
     rft_q <= u_fdma.s_rft;
     if (wb_watch && u_fdma.s_rft && !rft_q) begin
       wb_watch   <= 1'b0;
@@ -617,6 +635,33 @@ module nd_floppy_dma_tb;
     end
   endtask
 
+  // ONE control word with device clear AND execute (bits 4 and 8, octal 420)
+  // for the command block at cb, then wait for ready. The pointer registers
+  // must already hold cb: the card may be busy with an older command, whose
+  // block is at the same pointer. ce_first is the hardware status word of the
+  // first read after the control word.
+  reg [15:0] ce_first;
+  task clear_execute(input [15:0] cb);
+    integer guard, k;
+    reg [15:0] st;
+    begin
+      for (k = 6; k < 12; k = k + 1) memory[cb + k[15:0]] = WB_MARK;
+      wb_cb    = cb;
+      cmds_run = cmds_run + 1;
+      @(negedge sysclk);
+      ce_arm = 1'b1;                       // the control word arms ready_order
+      iox_write(16'o001563, 16'o000420);   // device clear + execute
+      iox_read(16'o001562, ce_first);
+      guard = 0;
+      st = ce_first;
+      while (!(st & 16'h0008) && guard < 30000) begin
+        iox_read(16'o001562, st);
+        guard = guard + 1;
+      end
+      check((st & 16'h0008) !== 0, "controller never became ready (clear + execute)");
+    end
+  endtask
+
   // device clear now, then watch the card for `window` clocks and count.
   // blk = 1: also require that none of the six status words was written
   // (only right when the clear comes before the command writes its status).
@@ -782,7 +827,24 @@ module nd_floppy_dma_tb;
           check(1'b0, "boot stream word wrong");
       end
       // a real command leaves boot mode
-      iox_write(16'o001563, 16'o000420);  // deviceClear (b4) + b8? no: clear only
+      // THE CONTROL WORD HERE IS A DEVICE CLEAR AND NOTHING ELSE: octal 20,
+      // bit 4 (ND-11.021.01 section 3.6, "4 Device Clear"). It used to be
+      // octal 420 with the comment "deviceClear (b4) + b8? no: clear only".
+      // Octal 420 is bit 4 AND bit 8, and bit 8 is execute ("8 Execute
+      // command", same section): that word also started the command block
+      // left at the pointer, so the command of 5c below was started by it and
+      // not by 5c's own execute, which came while that command ran and was
+      // dropped. The comment said what was meant - the boot stream part ends
+      // with a clear - so the value now says it too. What the clear does is
+      // checked here, which it was not: boot mode is left (+0 gives the
+      // constant 1 again, not a boot word), ready for transfer, not active.
+      // Device clear together with execute is checked on its own in 5j.
+      iox_write(16'o001563, 16'o000020);  // device clear (bit 4) only
+      iox_read(16'o001560, bw);
+      check(bw === 16'd1, "+0 after the clear that ends the boot stream is not 1");
+      iox_read(16'o001562, st);
+      check((st & 16'h000C) === 16'h0008,
+            "not ready, or active, after the clear that ends the boot stream");
     end
 
     // 5c: SECTOR-COUNT mode (C1). w4 bit15 = 0 selects sector count; w5 is
@@ -1180,6 +1242,165 @@ module nd_floppy_dma_tb;
       check(n_rd_bad == 0, "sector given up: the next READ moved data that is not its sector's");
       check(n_wr_bad == 0, "sector given up: the next WRITE put wrong data on the diskette");
       check(n_st_bad == 0, "sector given up: the next command did not end clean");
+    end
+
+    // 5j: DEVICE CLEAR AND EXECUTE IN ONE CONTROL WORD (octal 420).
+    //     ND-11.021.01 section 3.6 names the two bits, "4 Device Clear" and
+    //     "8 Execute command", and does not say what the card does when both
+    //     are set. Decided to follow the shared C card (portable/src/
+    //     nd_floppy_dma.c, floppy_write(), REG_LOAD_CONTROL): the clear is
+    //     done first - the command under way is given up, the errors are
+    //     cleared - and then the execute bit is acted on like in any control
+    //     word, so the command at the pointer is started. There the new
+    //     command begins when the old command's last DMA or disk request has
+    //     come back (command_begins() lets it through because the old one is
+    //     given up, floppy_tick() starts it when the card is free).
+    //
+    //     On an IDLE card the word starts the command (it did before too).
+    //     First out of boot mode, then in boot mode, which the command leaves.
+    begin : clear_execute_checks
+      integer d, v, bad, guard;
+      integer n_ce, n_start_bad, n_data_bad, n_st_bad;
+      reg [15:0] st, bw;
+      memory[CB + 0] = 16'h0000;   // read, format 0
+      memory[CB + 1] = 16'd5;
+      memory[CB + 2] = 16'd0;
+      memory[CB + 3] = 16'h6800;
+      memory[CB + 4] = 16'h8000;
+      memory[CB + 5] = 16'd8;
+      iox_write(16'o001565, 16'd0);        // pointer high
+      iox_write(16'o001567, CB);           // pointer low (stays for all of 5j)
+      for (i = 0; i < 8; i = i + 1) memory[16'h6800 + i] = 16'hDEAD;
+      clear_execute(CB);
+      for (i = 0; i < 8; i = i + 1)
+        if (memory[16'h6800 + i] !== (16'h9000 + (5 * WPS + i)))
+          check(1'b0, "clear + execute on an idle card: read data wrong");
+      check((memory[CB + 6] & 16'h7E10) === 0, "clear + execute on an idle card: status not clean");
+      // in boot mode: one boot word is made ready and read, then the word
+      iox_write(16'o001563, 16'o000004);   // activate autoload
+      guard = 0; st = 0;
+      while (!(st & 16'h0008) && guard < 30000) begin
+        iox_read(16'o001562, st);
+        guard = guard + 1;
+      end
+      iox_read(16'o001560, bw);
+      check(bw === image[0], "clear + execute in boot mode: the boot word before it is wrong");
+      memory[CB + 1] = 16'd6;
+      for (i = 0; i < 8; i = i + 1) memory[16'h6800 + i] = 16'hDEAD;
+      clear_execute(CB);
+      for (i = 0; i < 8; i = i + 1)
+        if (memory[16'h6800 + i] !== (16'h9000 + (6 * WPS + i)))
+          check(1'b0, "clear + execute in boot mode: read data wrong");
+      check((memory[CB + 6] & 16'h7E10) === 0, "clear + execute in boot mode: status not clean");
+      iox_read(16'o001560, bw);
+      check(bw === 16'd1, "clear + execute in boot mode: boot mode was not left");
+
+      //   On a BUSY card, at every clock distance d from the start of the old
+      //   command. The old command is a READ of 300 words from sector 2. d
+      //   clocks after its execute the command block at the pointer is
+      //   changed to the new command and the one control word is written.
+      //   Every d is run twice (64 word sectors, format 2, so that both new
+      //   commands ask for two sectors and stay short):
+      //     v = 0: the new command READS 70 words from sector 100;
+      //     v = 1: the new command WRITES 70 words to sectors 200 and 201.
+      //   Checked: the first status read after the word says active and not
+      //   ready (the new command was started), the new command's data is
+      //   right, its status block is clean - and, by the ready_order
+      //   monitor, ready for transfer comes once, after that status block.
+      n_ce = 0; n_start_bad = 0; n_data_bad = 0; n_st_bad = 0;
+      for (i = 0; i < 70; i = i + 1) memory[16'h5000 + i] = 16'hA500 + i[15:0];
+      for (d = 0; d < 450; d = d + 1) for (v = 0; v < 2; v = v + 1) begin
+        memory[CB + 0] = 16'h0000;   // the old command: read, format 0
+        memory[CB + 1] = 16'd2;
+        memory[CB + 2] = 16'd0;
+        memory[CB + 3] = 16'h4000;
+        memory[CB + 4] = 16'h8000;
+        memory[CB + 5] = 16'd300;
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        memory[CB + 4] = 16'h8000;
+        memory[CB + 5] = 16'd70;
+        bad = 0;
+        if (v == 0) begin
+          for (i = 0; i < 70; i = i + 1) memory[16'h6800 + i] = 16'hDEAD;
+          memory[CB + 0] = 16'h0200;  // read, format 2
+          memory[CB + 1] = 16'd100;
+          memory[CB + 3] = 16'h6800;
+          clear_execute(CB);
+          for (i = 0; i < 70; i = i + 1)
+            if (memory[16'h6800 + i] !== (16'h9000 + (100 * 64 + i))) bad = bad + 1;
+          if (memory[CB + 9] !== (16'h6800 + 16'd70)) bad = bad + 1;
+        end else begin
+          for (i = 0; i < 128; i = i + 1) image[200 * 64 + i] = 16'hE000 + i[15:0];
+          memory[CB + 0] = 16'h0201;  // write, format 2
+          memory[CB + 1] = 16'd200;
+          memory[CB + 3] = 16'h5000;
+          clear_execute(CB);
+          for (i = 0; i < 70; i = i + 1)
+            if (image[200 * 64 + i] !== (16'hA500 + i[15:0])) bad = bad + 1;
+          for (i = 70; i < 128; i = i + 1)
+            if (image[200 * 64 + i] !== (16'hE000 + i[15:0])) bad = bad + 1;
+        end
+        n_ce = n_ce + 1;
+        if ((ce_first & 16'h000C) !== 16'h0004) begin
+          n_start_bad = n_start_bad + 1;
+          if (n_start_bad <= 3)
+            $display("FAIL: clear + execute %0d clocks into the old read: the first status read after it is %06o - not active, or ready: the new command was not started (time %0t)",
+                     d, ce_first, $time);
+        end
+        if (bad != 0) begin
+          n_data_bad = n_data_bad + 1;
+          if (n_data_bad <= 3)
+            $display("FAIL: clear + execute %0d clocks into the old read: the new %0s moved %0d words wrong (time %0t)",
+                     d, v ? "WRITE" : "READ", bad, $time);
+        end
+        if ((memory[CB + 6] & 16'h7E1C) !== 16'h0008 || memory[CB + 11] !== 16'd0)
+          n_st_bad = n_st_bad + 1;
+      end
+      //   The old command has no data (0x38): the word also lands in its
+      //   status transfer and in its completion delay, and, for the last
+      //   distances, on a card that has just become idle again. The new
+      //   command reads 8 words from sector 5.
+      for (d = 0; d < 260; d = d + 1) begin
+        memory[CB + 0] = 16'h0038;
+        memory[CB + 5] = 16'd0;
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        for (i = 0; i < 8; i = i + 1) memory[16'h6800 + i] = 16'hDEAD;
+        memory[CB + 0] = 16'h0000;   // read, format 0
+        memory[CB + 1] = 16'd5;
+        memory[CB + 2] = 16'd0;
+        memory[CB + 3] = 16'h6800;
+        memory[CB + 4] = 16'h8000;
+        memory[CB + 5] = 16'd8;
+        clear_execute(CB);
+        bad = 0;
+        for (i = 0; i < 8; i = i + 1)
+          if (memory[16'h6800 + i] !== (16'h9000 + (5 * WPS + i))) bad = bad + 1;
+        n_ce = n_ce + 1;
+        if ((ce_first & 16'h000C) !== 16'h0004) begin
+          n_start_bad = n_start_bad + 1;
+          if (n_start_bad <= 3)
+            $display("FAIL: clear + execute %0d clocks into a command without data: the first status read after it is %06o - not active, or ready: the new command was not started (time %0t)",
+                     d, ce_first, $time);
+        end
+        if (bad != 0) begin
+          n_data_bad = n_data_bad + 1;
+          if (n_data_bad <= 3)
+            $display("FAIL: clear + execute %0d clocks into a command without data: the new READ moved %0d of 8 words wrong (time %0t)",
+                     d, bad, $time);
+        end
+        if ((memory[CB + 6] & 16'h7E1C) !== 16'h0008 || memory[CB + 11] !== 16'd0)
+          n_st_bad = n_st_bad + 1;
+      end
+      $display("[tb] device clear + execute in one control word on a busy card: %0d rounds", n_ce);
+      $display("[tb]   new command not started:                %0d", n_start_bad);
+      $display("[tb]   new command moved wrong data:           %0d", n_data_bad);
+      $display("[tb]   new command's status block not clean:   %0d", n_st_bad);
+      check(n_ce == 1160, "clear + execute: the rounds did not run");
+      check(n_start_bad == 0, "clear + execute on a busy card: the new command was not started");
+      check(n_data_bad == 0,  "clear + execute on a busy card: the new command moved wrong data");
+      check(n_st_bad == 0,    "clear + execute on a busy card: the new command did not end clean");
     end
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read

@@ -109,6 +109,11 @@
 ** command under way. The clear wins over the engine in EVERY clock: in  **
 ** the clock the clear lands the engine takes no step, so it cannot ask  **
 ** for one more DMA cycle or sector, nor go on to its next state.        **
+** Device clear and execute (bit 8) in the SAME control word: the clear  **
+** is done first and then the command at the pointer is started, also    **
+** when an older command was still running. The manual does not say;     **
+** decided to follow the shared C card (portable/src/nd_floppy_dma.c,    **
+** floppy_write()).                                                      **
 **                                                                       **
 ** A sector that was given up (by a device clear, or by a master clear   **
 ** of the card) cannot be called back from the disk backend: the card    **
@@ -630,7 +635,35 @@ module ND_FLOPPY_DMA #(
               end else begin
                 s_rft <= 1'b1;  // next word already buffered
               end
-            end else if (iox_wdata[8] && s_eng == E_IDLE) begin  // execute
+            end else if (iox_wdata[8] &&
+                         (s_eng == E_IDLE || (iox_wdata[4] && !iox_wdata[2]))) begin  // execute
+              // DEVICE CLEAR AND EXECUTE IN ONE CONTROL WORD, ON A BUSY CARD:
+              // the clear above gives the running command up, and then THIS
+              // word's execute starts the command at the pointer. ND-11.021.01
+              // section 3.6 names the bits ("4 Device Clear", "8 Execute
+              // command") and does not say what both together do. Decided to
+              // follow the shared C card (portable/src/nd_floppy_dma.c,
+              // floppy_write(), REG_LOAD_CONTROL): it does the clear first,
+              // then acts on the execute bit as in any control word, and
+              // command_begins() lets the new command through because the old
+              // one has been given up. (Here the execute used to be dropped
+              // when the card was busy: the word cleared and started nothing.)
+              // On an idle card nothing is different: the word starts the
+              // command, as it did.
+              // The clear's lines are above these, so for ready for transfer
+              // and active these win: not ready, active - no ready, and so no
+              // interrupt, between the two commands. The engine takes no step
+              // in this clock (s_dev_clear), so s_eng is E_CB_FETCH next.
+              // What is still under way for the old command: a DMA cycle runs
+              // to its end in ND_DMA_MASTER and E_CB_FETCH waits for that
+              // (dma_busy) before it asks for its first word, as the C card
+              // waits for the old request to come back; a sector is handled
+              // by the rule of the disk port (s_fill, s_disk_answer).
+              // "!iox_wdata[2]": autoload has priority over execute when both
+              // bits are set (the if above). A word with autoload, clear and
+              // execute on a busy card starts nothing, as before; what the
+              // card should do with clear + autoload on a busy card is not
+              // decided.
               s_boot_active <= 1'b0;
               s_active   <= 1'b1;
               s_rft      <= 1'b0;
