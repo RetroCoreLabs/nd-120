@@ -554,6 +554,16 @@ garbage into the character RAM. The console UART's divisor follows the same bit,
 because the console shares that clock domain: 347 clocks per bit at 40 MHz,
 1288 at 148.4 MHz.
 
+**In the large mode the terminal's character logic steps on every second
+pixel clock.** The byte buffer, the controller and the controller's side of the
+character memory cannot follow the fast pixel clock, and do not need to: they
+only have to keep up with the serial line. `terminal_top`'s input
+`char_half_rate` gives them every second clock, and `build.tcl` gives the paths
+inside them two clock periods. The top level does the change-over in order:
+half rate on before the fast clock, off after it has left it. At 800x600 they
+step on every clock, as before. The drawing of pixels is the same in both
+modes.
+
 **`sw[3]` hides the panel; it does not remove it.** The logic is in the
 bitstream either way, so the switch costs one LUT and saves screen space, not
 fabric.

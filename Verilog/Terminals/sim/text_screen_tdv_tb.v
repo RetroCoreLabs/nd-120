@@ -81,13 +81,13 @@ module text_screen_tdv_tb;
 
   char_ram #(.COLS(COLS), .ROWS(ROWS), .AWIDTH(AWIDTH)) RAM_A (
       .clk(clk), .we(we), .waddr(waddr), .wdata(wdata),
-      .raddr2({AWIDTH{1'b0}}), .rdata2(), .raddr(raddr_a), .rdata(rdata_a));
+      .raddr2({AWIDTH{1'b0}}), .re2(1'b1), .rdata2(), .raddr(raddr_a), .rdata(rdata_a));
   char_ram #(.COLS(COLS), .ROWS(ROWS), .AWIDTH(AWIDTH)) RAM_B (
       .clk(clk), .we(we), .waddr(waddr), .wdata(wdata),
-      .raddr2({AWIDTH{1'b0}}), .rdata2(), .raddr(raddr_b), .rdata(rdata_b));
+      .raddr2({AWIDTH{1'b0}}), .re2(1'b1), .rdata2(), .raddr(raddr_b), .rdata(rdata_b));
   char_ram #(.COLS(COLS), .ROWS(ROWS), .AWIDTH(AWIDTH)) RAM_C (
       .clk(clk), .we(we), .waddr(waddr), .wdata(wdata),
-      .raddr2({AWIDTH{1'b0}}), .rdata2(), .raddr(raddr_c), .rdata(rdata_c));
+      .raddr2({AWIDTH{1'b0}}), .re2(1'b1), .rdata2(), .raddr(raddr_c), .rdata(rdata_c));
 
   text_screen #(
       .COLS(COLS), .ROWS(ROWS), .CELL_W(W9), .CELL_H(CELL_H), .AWIDTH(AWIDTH),

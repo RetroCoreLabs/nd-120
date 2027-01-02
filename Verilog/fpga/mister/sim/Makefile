@@ -175,6 +175,16 @@ test-kbd-uart: kbd_to_uart_tb.vvp
 kbd_to_uart_tb.vvp: kbd_to_uart_tb.v $(TERMR)/key_tdv2200.v $(TERMR)/console_uart_tx.v
 	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
+# The six keys of the ND operator panel with the LCD from Right Alt + F1..F6:
+# held together, repeated, released in any order, and kept from the terminal.
+.PHONY: test-panel-1834-keys
+test-panel-1834-keys: panel_1834_keys_tb.vvp
+	@$(VVP) $< | tee panel_1834_keys_tb.log
+	@grep -q "TB_RESULT: PASS" panel_1834_keys_tb.log || { echo "panel_1834_keys_tb FAILED"; exit 1; }
+
+panel_1834_keys_tb.vvp: panel_1834_keys_tb.v $(GLUE)/panel_1834_keys.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
+
 test-kbd-chain: kbd_chain_tb.vvp
 	@$(VVP) $< | tee kbd_chain_tb.log
 	@grep -q "TB_RESULT: PASS" kbd_chain_tb.log || { echo "kbd_chain_tb FAILED"; exit 1; }

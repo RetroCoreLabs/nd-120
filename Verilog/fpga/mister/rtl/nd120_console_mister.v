@@ -97,6 +97,18 @@ module nd120_console_mister #(
     input wire [ 3:0] panel_pil,  //! Processor interrupt level (for debug capture) (from ND120_CORE.PIL)
     input wire [15:0] panel_actlv,  //! ACTIVE LEVEL word from the panel processor (from ND120_CORE.PANEL_ACTLV)
     input wire [15:0] panel_mips,
+`ifdef ND120_PANEL_1834
+    //! The ND operator panel with the LCD (PCB 1834), drawn in place of the
+    //! designed panel while `panel_1834_select` is high. Its six keys are
+    //! Right Alt + F1 .. F6 on the keyboard (panel_1834_keys.v), in use only
+    //! while it is selected; those key events do not reach the terminal.
+    input  wire       panel_1834_select,     //! 1 = show this panel and use its keys
+    output wire [6:0] panel_1834_lcd_addr,   //! {line, column 0..39} of the LCD cell wanted
+    input  wire [7:0] panel_1834_lcd_char,   //! its character code, one clk later
+    input  wire       panel_1834_lcd_on,     //! the LCD's display-on bit
+    input  wire [7:0] panel_1834_out_byte,   //! the panel chip's output byte
+    output wire [5:0] panel_1834_keys,       //! the six keys, 1 = held, on clk (bit 0 = STOP)
+`endif
     input wire        panel_cpu_red,     //! CPU board LED[0] - MACL in progress
     input wire        panel_cpu_green,   //! CPU board LED[1] - init complete (self-test passed)
     input wire        panel_lev0,
@@ -159,11 +171,30 @@ module nd120_console_mister #(
   wire [7:0] s_seq_data;
   wire       s_seq_ready;
 
+`ifdef ND120_PANEL_1834
+  //! Right Alt + F1 .. F6 are the operator panel's keys; such an event is
+  //! kept from the decoder below.
+  wire s_p1834_claim;
+  panel_1834_keys P1834_KEYS (
+      .clk  (clk),
+      .rst_n(rst_n),
+      .enable(panel_1834_select),
+      .code_valid   (s_key_strobe),
+      .code_data    (ps2_key[7:0]),
+      .code_release (~ps2_key[9]),
+      .code_extended(ps2_key[8]),
+      .keys (panel_1834_keys),
+      .claim(s_p1834_claim)
+  );
+`else
+  wire s_p1834_claim = 1'b0;
+`endif
+
   ps2_decoder_tdv DECODER (
       .clk  (clk),
       .rst_n(rst_n),
 
-      .code_valid   (s_key_strobe),
+      .code_valid   (s_key_strobe & ~s_p1834_claim),
       .code_data    (ps2_key[7:0]),
       //! hps_io reports `pressed`; the decoder wants `release`.
       .code_release (~ps2_key[9]),
@@ -300,6 +331,16 @@ module nd120_console_mister #(
       //! host) ends a privacy message (ESC ^ ... ESC \).
       .privacy_clear(s_kbd_ascii_valid && (s_kbd_ascii_data == 8'hFB)),
       .mode     (1'b0),   // MiSTer runs one video mode; the scaler does the rest
+      .char_half_rate(1'b0),   // the character side steps on every pixel clock
+
+`ifdef ND120_PANEL_1834
+      .panel_1834_select  (panel_1834_select),
+      .panel_1834_lcd_addr(panel_1834_lcd_addr),
+      .panel_1834_lcd_char(panel_1834_lcd_char),
+      .panel_1834_lcd_on  (panel_1834_lcd_on),
+      .panel_1834_out_byte(panel_1834_out_byte),
+      .panel_1834_keys    (panel_1834_keys),
+`endif
 
       // Real signals now (build 2) - see the port comment above.
       .panel_enable      (panel_enable),

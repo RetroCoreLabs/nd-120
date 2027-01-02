@@ -97,6 +97,11 @@ module terminal_ctrl #(
 ) (
     input wire clk,    //! pixel clock
     input wire rst_n,  //! async reset, active low
+    //! Clock enable: every register in this module moves only on a clock
+    //! where ce is high. High all the time on most boards; a board whose
+    //! pixel clock is too fast for this logic gives it every second clock
+    //! (terminal_top, char_half_rate).
+    input wire ce,
 
     // Byte in, already in this clock domain
     input  wire       byte_valid,  //! one clock per byte
@@ -301,7 +306,7 @@ module terminal_ctrl #(
     if (!rst_n) begin
       s_blink_count <= 8'd0;
       s_blink_on    <= 1'b1;
-    end else if (frame_end) begin
+    end else if (ce && frame_end) begin
       if (s_blink_count == BLINK_FRAMES - 1) begin
         s_blink_count <= 8'd0;
         s_blink_on    <= ~s_blink_on;
@@ -537,7 +542,7 @@ module terminal_ctrl #(
       s_sv_rev <= 1'b0; s_sv_bold <= 1'b0; s_sv_ul <= 1'b0; s_sv_blink <= 1'b0;
       s_sv_origin <= 1'b0; s_sv_shift <= 1'b0; s_sv_g0 <= 1'b0; s_sv_g1 <= 1'b0;
       reset_modes;
-    end else begin
+    end else if (ce) begin
       // Defaults - overridden below where something actually happens.
       ram_we <= 1'b0;
       bell   <= 1'b0;

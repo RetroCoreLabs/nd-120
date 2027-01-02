@@ -28,6 +28,34 @@ debugging, links); `docs/07-links.md` is the full validated link collection.
   block-device protocol, the console on the machine's own screen and keyboard
   (a TDV2200 terminal), and microcode uploaded from the HPS at core load.
 
+## The operator panel
+
+The menu line **Operator panel** has three choices:
+
+| Choice | What is on the screen below the console |
+|---|---|
+| Designed | The panel made for this project: lamps, interrupt level, MIPS, disc lamps. The default. |
+| ND panel with LCD | The ND operator panel (panel control board PCB 1834): its two-line LCD, its lamps and its six keys, run by the panel chip's own ROM. |
+| Off | No panel. |
+
+![The ND operator panel with the LCD](../../Terminals/docs/panel-1834.png)
+
+With the ND panel chosen, its keys are on the keyboard. Hold **Right Alt**
+and press:
+
+| Keys | Panel key |
+|---|---|
+| Right Alt + F1 | STOP |
+| Right Alt + F2 | START / MCL |
+| Right Alt + F3 | STOP / LOAD |
+| Right Alt + F4 | TERMINATE / OPCOM |
+| Right Alt + F5 | LOCAL / REM. |
+| Right Alt + F6 | LISTEN ON / OFF |
+
+A panel key is down for as long as its F key is held, and several can be held
+at once, as on the panel itself. These key presses do not go to the terminal.
+With another panel choice, Right Alt + F1 .. F6 are ordinary terminal keys.
+
 ## Status
 
 **SINTRAN III boots on real hardware (DE10-Nano).** The whole ND-120 machine

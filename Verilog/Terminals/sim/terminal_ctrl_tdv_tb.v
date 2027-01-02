@@ -83,6 +83,7 @@ module terminal_ctrl_tdv_tb;
   ) DUT (
       .clk  (clk),
       .rst_n(rst_n),
+      .ce(1'b1),
 
       .byte_valid(byte_valid),
       .byte_data (byte_data),
@@ -129,6 +130,7 @@ module terminal_ctrl_tdv_tb;
       .waddr (waddr),
       .wdata (wdata),
       .raddr2(raddr2),
+      .re2(1'b1),
       .rdata2(rdata2),
       .raddr (raddr),
       .rdata (rdata)
@@ -568,7 +570,11 @@ module terminal_ctrl_tdv_tb;
         if (blink_on && first_high < 0) first_high = f;
         if (blink_on) highs = highs + 1;
         if (cursor_enable !== 1'b1) blink_errors = blink_errors + 1;
-        @(posedge clk); frame_end = 1'b1; @(posedge clk); frame_end = 1'b0;
+        // The pulse changes on the falling edge: set on the rising edge it
+        // raced the controller's own rising-edge block, and which of the two
+        // ran first (so whether blink_on above was read before or after the
+        // count moved) depended on the order of the blocks in the source.
+        @(negedge clk); frame_end = 1'b1; @(negedge clk); frame_end = 1'b0;
       end
       check(blink_errors == 0, "blink phase is not 20 frames with frames 8-15 high, or the cursor blinks in the controller");
       check(highs == 16 && first_high == 8, "blink phase: wrong number of high frames or wrong first high frame");

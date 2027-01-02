@@ -539,6 +539,98 @@ foreach {src dst lim} [list \
 }
 puts "Bounded clk_cpu_pre / clk_stor_pre / clk_pll_i crossings with datapath-only max delays."
 
+# The CGA IDB ring, entered at the other side: out of the ALU, over the bus, and
+# into the ALU a second time.
+#
+# The rule in nd120_timing.xdc starts at the bus input (FIDBI -> F -> FIDBO). A path that
+# starts at a register in front of the ALU takes the ring the other way
+# round: ALU result F -> output mux -> FIDBO -> MAC / interrupt / MMU
+# readback -> FIDBI -> output mux D (the pass-through) -> the ALU as its D
+# operand -> flags or carry -> the next microcode address. That rule does
+# not match it, because F comes before FIDBI on it, not after.
+#
+# It is the same impossible case: the bus source "ALU" is selected and the
+# ALU function takes the bus as an operand. No microword does that. That is
+# checked on the PROM images, word by word, by tests/check_alu_bus_operand.py
+# (make test-alu-bus-operand, in the unit suite): of the words with bus
+# source ALU, none has an ALU function with a D operand.
+#
+# Measured on the routed checkpoints of three builds with the ND panel that
+# all failed the gate on exactly this shape (39 to 45 logic levels, 32.6 to
+# 34.1 ns at 30 ns, three quarters of it wire): on the last of them the rule
+# took the CPU clock from -3.528 ns / 295 failing paths to -1.347 ns / 115,
+# the rest being ordinary paths that placement had not worked on.
+#
+# The last point is every output pin of the ALU block itself (ALU_RALU), taken
+# from the cell, not by name: the pin names there come out of synthesis and
+# change. The build stops if one of the four points is not found.
+set _rf  [get_pins -hier -filter {NAME =~ *DELILAH/ALU/ALU_OUTMUX/OUTMUX_IDBS/IDBS_R*/F_15_0[*]}]
+set _rbo [get_pins -hier -filter {NAME =~ *DELILAH/ALU/FIDBO_15_0_OUT[*]}]
+set _rbi [get_pins -hier -filter {NAME =~ *DELILAH/ALU/FIDBI_15_0[*]}]
+set _ralu [get_cells -hier -filter {NAME =~ *DELILAH/ALU/ALU_RALU}]
+if {[llength $_rf] == 0 || [llength $_rbo] == 0 || [llength $_rbi] == 0 || [llength $_ralu] != 1} {
+    puts "ERROR: the ALU-bus-ALU rule found [llength $_rf] F pins, [llength $_rbo] FIDBO pins, [llength $_rbi] FIDBI pins and [llength $_ralu] ALU blocks."
+    exit 1
+}
+set _rout [get_pins -filter {DIRECTION == OUT} -of_objects $_ralu]
+set_false_path -through $_rf -through $_rbo -through $_rbi -through $_rout
+puts "ALU-bus-ALU trip untimed: [llength $_rf] F pins, [llength $_rbo] FIDBO pins, [llength $_rbi] FIDBI pins, [llength $_rout] ALU block outputs."
+
+# ---------------------------------------------------------------------------
+# The character side of the terminal has two pixel clock periods.
+#
+# With the 139.7 MHz pixel clock the terminal's byte buffer, its controller
+# and the controller's side of the character memory step on every second
+# clock only (terminal_top char_half_rate, raised by the top level before it
+# switches to that clock). Every register in TERMINAL/CTRL and TERMINAL/FIFO
+# has that clock enable, and so have the character memory's write port and
+# its second read port. A path that starts AND ends in that set is therefore
+# launched and captured two clocks apart.
+#
+# Only such paths are relaxed. What leaves the set (cursor, top row and the
+# memory's other read port to the pixel pipeline; the reply and printer
+# bytes) and what enters it (the byte from the clock crossing, the frame
+# pulse) keeps one period.
+#
+# With the 40 MHz clock the same registers step on every clock; these paths
+# then have two periods of 25 ns in the report, and the 139.7 MHz clock's
+# 14.3 ns bound on the same wires is the one that holds.
+if {$vga_console} {
+    set _chr [get_cells -hier -filter {IS_SEQUENTIAL && (NAME =~ TERMINAL/CTRL/* || NAME =~ TERMINAL/FIFO/*)}]
+    set _cram [get_cells -hier -filter {IS_SEQUENTIAL && NAME =~ TERMINAL/CHARRAM/*}]
+    if {[llength $_chr] < 100 || [llength $_cram] == 0} {
+        puts "ERROR: the terminal's character side was not found ([llength $_chr] cells, [llength $_cram] memory cells)."
+        exit 1
+    }
+    foreach {src dst} [list $_chr $_chr  $_chr $_cram  $_cram $_chr] {
+        set_multicycle_path 2 -setup -from $src -to $dst
+        set_multicycle_path 1 -hold  -from $src -to $dst
+    }
+    puts "Terminal character side: two pixel clock periods for [llength $_chr] cells and [llength $_cram] memory cells."
+
+    # The TDV keyboard's scan code decode: two pixel clock periods.
+    #
+    # ps2_keyboard_tdv loads the code, its release flag and its extended flag
+    # one clock before it raises code_valid, and holds them until the next
+    # code. Every register of the decoder loads only while code_valid is high
+    # (ps2_decoder_tdv.v, one clocked block, everything under "if
+    # (code_valid)"). So a path from those three registers into the decoder's
+    # registers is launched and captured two clocks apart. code_valid itself
+    # keeps one period. The VT100 keyboard does not load its code early and
+    # gets no such rule.
+    if {![has_flag vt100terminal]} {
+        set _kc [get_cells -hier -filter {IS_SEQUENTIAL && (NAME =~ KEYBOARD/code_data_reg* || NAME =~ KEYBOARD/code_release_reg* || NAME =~ KEYBOARD/code_extended_reg*)}]
+        set _kd [get_cells -hier -filter {IS_SEQUENTIAL && NAME =~ KEYBOARD/DECODER/*}]
+        if {[llength $_kc] < 10 || [llength $_kd] < 10} {
+            puts "ERROR: the keyboard's scan code registers or decoder were not found ([llength $_kc] and [llength $_kd] cells)."
+            exit 1
+        }
+        set_multicycle_path 2 -setup -from $_kc -to $_kd
+        set_multicycle_path 1 -hold  -from $_kc -to $_kd
+        puts "Keyboard scan code decode: two pixel clock periods from [llength $_kc] code cells to [llength $_kd] decoder cells."
+    }
+}
+
 # ---------------------------------------------------------------------------
 # KNOWN COMBINATIONAL LOOPS - acknowledged deliberately, not hidden.
 #

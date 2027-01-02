@@ -90,6 +90,7 @@ module terminal_console_tb;
       // when the ports were added and this instance was not updated.
       .national(1'b0),
       .mode(1'b0),
+      .char_half_rate(1'b0),
 
       // Panel off: this testbench is about the console text path. The panel
       // has its own checks.

@@ -712,6 +712,14 @@ set_global_assignment -name VERILOG_MACRO "QUARTUS_RAM_INFER=1"
 # DGA unconditionally now, and a stub that never acknowledges those commands
 # is a real candidate for a boot hang, not only a missing readout.
 set_global_assignment -name VERILOG_MACRO "ND120_PANEL_CLOCK=1"
+# ND120_PANEL_1834: the ND operator panel with the LCD (panel control board
+# PCB 1834, the panel chip's own ROM) on the A plug, and its picture on the
+# screen. The menu line "Operator panel" chooses between it, the designed
+# panel and none; its keys are Right Alt + F1 .. F6. It shows the frames of
+# the panel processor, so the whole MC68705U3 firmware is on as well
+# (ND120_PANEL_U3, which wins over ND120_PANEL_CLOCK in IO_PANCAL_40.v).
+set_global_assignment -name VERILOG_MACRO "ND120_PANEL_1834=1"
+set_global_assignment -name VERILOG_MACRO "ND120_PANEL_U3=1"
 # ND120_MIPS_TAP: builds CGA_ALU's XGPRLOAD_DBG, which IS DEBUG_CFETCH
 # (CGA.v:236) and therefore the only thing feeding the panel's MIPS counter -
 # without it that field is hardwired 0 and the panel reads a permanent 00.00.

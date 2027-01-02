@@ -67,7 +67,10 @@ localparam CONF_STR = {
 	// Panel default ON (build 2, 31-AUG-2026): status bits reset to 0, so
 	// bit 0 = "On" and bit 1 = "Off" gives default-on with no extra default-
 	// value machinery. Same DBG_PANEL signals the Nexys build's sw[3] shows.
-	"O[7],Operator panel,On,Off;",
+	// Three choices since the ND operator panel with the LCD (PCB 1834) is in
+	// the build: the designed panel (the default, value 0), the ND panel, or
+	// none. status[12:11]; status[7], the old On/Off bit, is no longer read.
+	"O[12:11],Operator panel,Designed,ND panel with LCD,Off;",
 	// Console font colour (02-SEP-2026). The terminal core emits a palette
 	// INDEX; this only re-tints the console-text index in the RGB map below,
 	// so it is a board-only cosmetic - the panel colours and the terminal RTL
@@ -309,8 +312,42 @@ wire [15:0] s_core_panel_actlv;
 wire        s_core_debug_cfetch;
 wire [15:0] s_panel_mips;
 
-// status[7]: bit=0 "On" (default, status resets to 0), bit=1 "Off".
-wire s_panel_enable = !status[7];
+// status[12:11]: 0 = the designed panel (default, status resets to 0),
+// 1 = the ND operator panel with the LCD, 2 = no panel.
+wire s_panel_enable = (status[12:11] == 2'd0) || (status[12:11] == 2'd1);
+
+// The ND operator panel with the LCD (panel control board PCB 1834). The
+// board itself (the panel chip with its ROM, the frame store, the LCD
+// controller) is inside ND120_CORE, on the A plug. Here are its keys, from
+// the keyboard (Right Alt + F1 .. F6, rtl/panel_1834_keys.v, in the console
+// wrapper), and the copy of its LCD for the picture.
+wire        s_p1834_select = (status[12:11] == 2'd1);
+wire [6:0]  s_p1834_lcd_addr;
+wire [7:0]  s_p1834_lcd_char;
+wire [7:0]  s_p1834_lcd_char_cpu;
+wire        s_p1834_lcd_line;
+wire [5:0]  s_p1834_lcd_column;
+wire        s_p1834_lcd_on;
+wire [7:0]  s_p1834_out_byte;
+wire [5:0]  s_p1834_keys_sys;     // on clk_sys, from the keyboard
+// The keys into the CPU clock domain. Each bit is a level of its own, and
+// the panel chip's program debounces them (five equal readings).
+reg  [5:0]  s_p1834_keys_a, s_p1834_keys_b;
+always @(posedge clk_cpu) begin
+	s_p1834_keys_a <= s_p1834_keys_sys;
+	s_p1834_keys_b <= s_p1834_keys_a;
+end
+
+PANEL_LCD_SHADOW P1834_LCD (
+	.clk       (clk_cpu),
+	.reset_n   (cpu_rst_n),
+	.lcd_line  (s_p1834_lcd_line),
+	.lcd_column(s_p1834_lcd_column),
+	.lcd_char  (s_p1834_lcd_char_cpu),
+	.rd_clk    (clk_sys),
+	.rd_addr   (s_p1834_lcd_addr),
+	.rd_char   (s_p1834_lcd_char)
+);
 
 // Console receive/transmit divisor, from the OSD. 0 means "use the module's
 // own CLK_HZ/BAUD parameters", which is the 115200 default; the rest are
@@ -603,6 +640,12 @@ nd120_console_mister #(
 	.cpu_byte_ready(s_console_byte_ready),
 
 	.panel_enable      (s_panel_enable),
+	.panel_1834_select  (s_p1834_select),
+	.panel_1834_lcd_addr(s_p1834_lcd_addr),
+	.panel_1834_lcd_char(s_p1834_lcd_char),
+	.panel_1834_lcd_on  (s_p1834_lcd_on),
+	.panel_1834_out_byte(s_p1834_out_byte),
+	.panel_1834_keys    (s_p1834_keys_sys),
 	.panel_pil         (s_core_pil),
 	.panel_actlv       (s_core_panel_actlv),
 	.panel_mips        (s_panel_mips),
@@ -1028,6 +1071,15 @@ ND120_CORE #(
 	.DBG_PTW_LVL(),
 	.DBG_PANEL(s_core_dbg_panel),
 	.PANEL_ACTLV(s_core_panel_actlv),
+	.PANEL_KEYS      (s_p1834_keys_b),
+	.PANEL_LOCK      (1'b0),          // no key switch here: ON, not locked
+	.PANEL_TELEFIX   (1'b1),          // so that the LOCAL/REM. and LISTEN keys act
+	.PANEL_LCD_LINE  (s_p1834_lcd_line),
+	.PANEL_LCD_COLUMN(s_p1834_lcd_column),
+	.PANEL_LCD_CHAR  (s_p1834_lcd_char_cpu),
+	.PANEL_LCD_ON    (s_p1834_lcd_on),
+	.PANEL_OUT_BYTE  (s_p1834_out_byte),
+	.PANEL_FAULT     (),
 	.DBG_CACHE()
 );
 

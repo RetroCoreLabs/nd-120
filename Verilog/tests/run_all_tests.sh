@@ -37,6 +37,9 @@ REGISTRY=(
   # one microcode, everywhere: every PROM-image copy matches Code/Microcode
   # (dated exceptions only) - the 895f360 sim-vs-board split detector
   "tests :: test-microcode-sync :: TB_RESULT: PASS"
+  # no microword takes the internal bus as an ALU operand while the ALU drives
+  # that bus: the fact the FPGA timing rule for the ALU-bus-ALU trip rests on
+  "tests :: test-alu-bus-operand :: TB_RESULT: PASS"
   # every relative link in tracked markdown resolves (dead-link gate)
   "tests :: test-docs-check :: TB_RESULT: PASS"
   # no tracked file names a path that only exists on one machine (the public
@@ -132,6 +135,11 @@ REGISTRY=(
   # (set-up switches, Underline mode, CSI n U, double-width lines, privacy
   # message), through the same bench. No skip list.
   "Terminals/sim :: test-tdv-measured-host :: TB_RESULT: PASS"
+  # terminal_top's char_half_rate (the character side on every second pixel
+  # clock, for a pixel clock it cannot follow): two whole terminals, one at
+  # full and one at half rate, get every case of the two files above and
+  # must end the same - screen, cursor, bytes sent back, printer bytes, bell.
+  "Terminals/sim :: test-terminal-half-rate :: TB_RESULT: PASS"
   # The keyboard and the terminal's own replies (CSI 6 n) on one transmit
   # line: every byte of both, in order, never two in one clock
   "Terminals/sim :: test-tx-merge :: TB_RESULT: PASS"
@@ -197,6 +205,10 @@ REGISTRY=(
   # tests miss): key expander -> serializer, and a full PS/2 scancode -> byte
   "fpga/mister/sim :: test-kbd-uart :: TB_RESULT: PASS"
   "fpga/mister/sim :: test-kbd-chain :: TB_RESULT: PASS"
+  # the ND operator panel's six keys from Right Alt + F1..F6 on the MiSTer:
+  # several held at once, the keyboard's repeat, and no such key event
+  # reaching the terminal
+  "fpga/mister/sim :: test-panel-1834-keys :: TB_RESULT: PASS"
   # the console serial line across the two clock domains: the CPU's SC2661 on
   # the 20 MHz CPU clock (with nd120.qsf's UART defines) into the 7E1
   # console_uart_rx on the 40 MHz pixel clock - five bytes, incl. a CR with

@@ -88,6 +88,11 @@ module terminal_ctrl_tdv #(
 ) (
     input wire clk,  //! pixel clock (from nd120_console_mega65.clk and others)
     input wire rst_n,  //! async reset, active low (from nd120_console_mega65.rst_n and others)
+    //! Clock enable: every register in this module moves only on a clock
+    //! where ce is high. High all the time on most boards; a board whose
+    //! pixel clock is too fast for this logic gives it every second clock
+    //! (terminal_top, char_half_rate).
+    input wire ce,
 
     input  wire       byte_valid,
     input  wire [7:0] byte_data,
@@ -520,7 +525,7 @@ module terminal_ctrl_tdv #(
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       s_pq_w <= 5'd0; s_pq_r <= 5'd0; s_pq_n <= 6'd0;
-    end else begin
+    end else if (ce) begin
       if (s_pq_push) begin
         s_pq[s_pq_w] <= s_out_data;
         s_pq_w       <= s_pq_w + 5'd1;
@@ -540,7 +545,11 @@ module terminal_ctrl_tdv #(
   //! (58A3, saved by U93 1708 - 79 cells, column 80 is not saved).
   reg [7:0]  s_pv_col;
   reg [7:0]  s_pv_crow, s_pv_ccol;
-  reg [15:0] s_pv_buf [0:79];
+  //! The saved row is a small memory of its own, written in a block with no
+  //! reset (below), so that it is built as memory cells and not as 1280
+  //! single registers with an 80-way selector on each bit. Addresses 80-127
+  //! are never used; the size is a power of two for the memory cells.
+  reg [15:0] s_pv_buf [0:127];
   reg [15:0] s_pv_q;
 
   //! CSI i, the screen copy (U32 994B): step, blank count C (spaces not yet
@@ -2110,7 +2119,7 @@ module terminal_ctrl_tdv #(
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       s_blink_count <= 8'd0;
-    end else if (frame_end) begin
+    end else if (ce && frame_end) begin
       if (s_blink_count == BLINK_PERIOD - 1) s_blink_count <= 8'd0;
       else s_blink_count <= s_blink_count + 8'd1;
     end
@@ -2854,7 +2863,7 @@ module terminal_ctrl_tdv #(
       s_pv_col <= 8'd0; s_pv_crow <= 8'd0; s_pv_ccol <= 8'd0; s_pv_q <= 16'd0;
       s_ps_st <= 3'd0; s_ps_blank <= 7'd0; s_ps_sp <= 7'd0; s_ps_char <= 8'd0;
       reset_modes;
-    end else begin
+    end else if (ce) begin
       ram_we  <= 1'b0;
       bell    <= 1'b0;
       s_wk_ph <= 1'b0;  // the walk reads only on two idle clocks in a row
@@ -3289,7 +3298,7 @@ module terminal_ctrl_tdv #(
           if (s_ph == 2'd0) s_ph <= 2'd1;
           else begin
             s_ph <= 2'd0;
-            if (s_rd_col != 8'd79) s_pv_buf[s_rd_col[6:0]] <= ram_rdata2;
+            // the cell goes into s_pv_buf here: see the block after this one
             ram_we    <= 1'b1;
             ram_waddr <= cell_addr(stored_row(top_row, s_rd_row), s_rd_col);
             ram_wdata <= 16'h0000;
@@ -3947,6 +3956,15 @@ module terminal_ctrl_tdv #(
 
       endcase
     end
+  end
+
+  //! ESC ^ saves row 25 columns 1-79: the write of ST_PVS above, on the same
+  //! clock and under the same conditions as there (state ST_PVS, its second
+  //! clock, not column 80), in a block without reset so that s_pv_buf is
+  //! built as memory.
+  always @(posedge clk) begin
+    if (rst_n && ce && s_state == ST_PVS && s_ph != 2'd0 && s_rd_col != 8'd79)
+      s_pv_buf[s_rd_col[6:0]] <= ram_rdata2;
   end
 
 endmodule

@@ -252,14 +252,52 @@ module nd120_nexys4ddr_top (
       end
   end
 
+  //! The character side of the terminal (byte buffer, controller, its side
+  //! of the character memory) is too slow for the 139.7 MHz clock: in that
+  //! mode it steps on every second clock (terminal_top, char_half_rate), and
+  //! build.tcl gives those paths two clock periods. That is only true while
+  //! it really steps on every second clock, so the change-over is done in
+  //! order, 255 CPU clocks apart (far more than the two pixel clocks the
+  //! terminal needs to see the line):
+  //!   to the fast clock:   half rate first, then the clock and the mode;
+  //!   to the slow clock:   the clock and the mode first, then full rate.
+  //! s_vmode_r above is what the switch asks for; r_vmux is the clock and the
+  //! mode bit, r_vhalf the half-rate line.
+  reg       r_vmux  = 1'b0;
+  reg       r_vhalf = 1'b0;
+  reg [7:0] r_vseq  = 8'd0;
+  always @(posedge clk_cpu) begin
+      if (s_vmode_r && !r_vmux) begin
+          r_vhalf <= 1'b1;
+          if (&r_vseq) begin
+              r_vmux <= 1'b1;
+              r_vseq <= 8'd0;
+          end else begin
+              r_vseq <= r_vseq + 8'd1;
+          end
+      end else if (!s_vmode_r && r_vhalf) begin
+          r_vmux <= 1'b0;
+          if (r_vmux) begin
+              r_vseq <= 8'd0;
+          end else if (&r_vseq) begin
+              r_vhalf <= 1'b0;
+              r_vseq  <= 8'd0;
+          end else begin
+              r_vseq <= r_vseq + 8'd1;
+          end
+      end else begin
+          r_vseq <= 8'd0;
+      end
+  end
+
   BUFGMUX_CTRL bufg_pixmux (
       .I0(clk_pix_pre),    // 40 MHz    straight off the main MMCM
       .I1(clk_pix2_pre),   // 139.7 MHz straight off the video MMCM
-      .S (s_vmode_r),
+      .S (r_vmux),
       .O (clk_pix)
   );
 
-  wire s_vmode = s_vmode_r;
+  wire s_vmode = r_vmux;
 `endif
 
   /**********************************************
@@ -768,6 +806,7 @@ module nd120_nexys4ddr_top (
       .prn_ready    (1'b1),
       .privacy_clear(s_privacy_clear),
       .mode     (s_vmode),
+      .char_half_rate(r_vhalf),
 
       // Operator panel. Signals come straight off ND3202D's DBG_PANEL port,
       // which is the SAME five the real MC68705 panel processor samples on its

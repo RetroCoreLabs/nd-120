@@ -44,6 +44,10 @@ module char_ram #(
     input  wire [AWIDTH-1:0] waddr,
     input  wire [      15:0] wdata,
     input  wire [AWIDTH-1:0] raddr2,
+    //! Read enable of the second read port: rdata2 takes a new value only on
+    //! a clock where re2 is high. High all the time unless the reader works
+    //! on every second clock (terminal_top, char_half_rate).
+    input  wire              re2,
     output reg  [      15:0] rdata2,
 
     // Port B (pixel pipeline): read only
@@ -67,7 +71,7 @@ module char_ram #(
 
   always @(posedge clk) begin
     if (we) s_cells[waddr] <= wdata;
-    rdata2 <= s_cells[raddr2];
+    if (re2) rdata2 <= s_cells[raddr2];
     rdata  <= s_cells[raddr];
   end
 

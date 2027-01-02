@@ -10,6 +10,7 @@
 
 # --- MiSTer-specific glue ---------------------------------------------------
 set_global_assignment -name VERILOG_FILE rtl/nd120_console_mister.v
+set_global_assignment -name VERILOG_FILE rtl/panel_1834_keys.v
 # The CPU's own 20 MHz PLL - see the header there for why the CPU clock must
 # NOT be a fabric divider on this device.
 set_global_assignment -name VERILOG_FILE rtl/pll_cpu.v
@@ -79,6 +80,7 @@ set_global_assignment -name VERILOG_FILE build/term_banner_rom.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/term_console_feed.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/term_panel.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/term_panel_rom.v
+set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/term_panel_1834.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/rate_meter.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/mips_counter.v
 set_global_assignment -name VERILOG_FILE ../../Terminals/rtl/ratio_meter.v
@@ -133,6 +135,13 @@ set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/IO_37.v
 set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/IO_DCD_38.v
 set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/IO_PANCAL_40.v
 set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/PANCAL_68705_CLOCK.v
+set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/PANCAL_68705_U3.v
+set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/MM58274.v
+set_global_assignment -name VERILOG_FILE ../../OPERATOR-PANEL/circuit/PANEL_BOARD_1834.v
+set_global_assignment -name VERILOG_FILE ../../OPERATOR-PANEL/circuit/PANEL_68705_P3.v
+set_global_assignment -name VERILOG_FILE ../../OPERATOR-PANEL/circuit/MC6805_CORE.v
+set_global_assignment -name VERILOG_FILE ../../OPERATOR-PANEL/circuit/HD44780_2X40.v
+set_global_assignment -name VERILOG_FILE ../../OPERATOR-PANEL/circuit/PANEL_LCD_SHADOW.v
 set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/IO_REG_41.v
 set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/IO_UART_42.v
 set_global_assignment -name VERILOG_FILE ../../CPU-BOARD-3202/circuit/MEM_43.v

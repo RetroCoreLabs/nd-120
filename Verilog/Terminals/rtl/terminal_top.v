@@ -127,6 +127,16 @@ module terminal_top #(
     //! counts, it cannot know what the clock really is.
     input  wire mode,
 
+    //! 1 = the character side of the terminal (the byte buffer, the
+    //! controller and its side of the character memory) takes a step on
+    //! every second pix_clk only; the drawing of pixels is not touched. For a
+    //! board whose pixel clock is faster than that logic can follow: the
+    //! board then tells its timing tool that those paths have two clock
+    //! periods. The board must raise this BEFORE it switches to the fast
+    //! clock and lower it AFTER it has left it. Any clock domain (synchronised
+    //! here). Tie low on a board that does not need it: nothing changes then.
+    input  wire char_half_rate,
+
     // Video out - pixel clock domain
     input  wire pix_clk,
     input  wire pix_rst_n,
@@ -230,6 +240,26 @@ module terminal_top #(
   //! low throughout. See the CDC note and byte_fifo.v.
   wire       s_ctrl_ready;
 
+  //--------------------------------------------------------------------------
+  // The character side's clock enable
+  //--------------------------------------------------------------------------
+  //! s_ce is high on every clock (char_half_rate low) or on every second one
+  //! (high). s_ce_next is what s_ce will be on the NEXT clock; a part that
+  //! hands something to the character side one clock later asks that one.
+  reg [1:0] r_half_sync;
+  reg       r_ce;
+  wire      s_ce_next = ~r_half_sync[1] | ~r_ce;
+  wire      s_ce      = r_ce;
+  always @(posedge pix_clk or negedge pix_rst_n) begin
+    if (!pix_rst_n) begin
+      r_half_sync <= 2'b00;
+      r_ce        <= 1'b1;
+    end else begin
+      r_half_sync <= {r_half_sync[0], char_half_rate};
+      r_ce        <= s_ce_next;
+    end
+  end
+
   cdc_byte CDC (
       .src_clk  (byte_clk),
       .src_rst_n(byte_rst_n),
@@ -241,7 +271,9 @@ module terminal_top #(
       .dst_rst_n(pix_rst_n),
       .dst_valid(s_pix_byte_valid),
       .dst_data (s_pix_byte_data),
-      .dst_ready(s_fifo_in_ready)
+      // dst_valid comes one clock after this is seen high, and the buffer
+      // must be listening on that clock
+      .dst_ready(s_fifo_in_ready & s_ce_next)
   );
 
   //! Elastic buffer between the crossing and the controller. A VT100 region
@@ -251,6 +283,7 @@ module terminal_top #(
   byte_fifo FIFO (
       .clk      (pix_clk),
       .rst_n    (pix_rst_n),
+      .ce       (s_ce),
       .in_valid (s_pix_byte_valid),
       .in_data  (s_pix_byte_data),
       .in_ready (s_fifo_in_ready),
@@ -277,10 +310,13 @@ module terminal_top #(
       .AWIDTH(AWIDTH)
   ) CHARRAM (
       .clk   (pix_clk),
-      .we    (s_we),
+      // the controller holds its write for a whole step of its own: take it
+      // once, on the clock where that step ends
+      .we    (s_we & s_ce),
       .waddr (s_waddr),
       .wdata (s_wdata),
       .raddr2(s_raddr2),
+      .re2   (s_ce),
       .rdata2(s_rdata2),
       .raddr (s_raddr),
       .rdata (s_rdata)
@@ -298,6 +334,40 @@ module terminal_top #(
   wire       s_rev_screen;
   wire       s_blink_on;
 
+  //! One-clock pulses into the controller are held until the clock it
+  //! listens on, and what it offers to the board (a reply byte, a printer
+  //! byte, the bell) is shown only on the clock before its own step, so that
+  //! a taker on every pix_clk and the controller always agree on whether a
+  //! byte was taken. With s_ce high all the time these are plain wires.
+  reg  r_fe_pend;
+  wire s_fe_ctrl = s_frame_end | r_fe_pend;
+  wire s_c_reply_valid, s_c_prn_valid, s_c_bell;
+  assign reply_valid = s_c_reply_valid & s_ce;
+  assign prn_valid   = s_c_prn_valid & s_ce;
+  assign bell        = s_c_bell & s_ce;
+`ifndef ND120_TERMINAL_VT100
+  reg  r_pc_pend;
+  wire s_pc_ctrl = privacy_clear | r_pc_pend;
+`endif
+  always @(posedge pix_clk or negedge pix_rst_n) begin
+    if (!pix_rst_n) begin
+      r_fe_pend <= 1'b0;
+`ifndef ND120_TERMINAL_VT100
+      r_pc_pend <= 1'b0;
+`endif
+    end else if (s_ce) begin
+      r_fe_pend <= 1'b0;
+`ifndef ND120_TERMINAL_VT100
+      r_pc_pend <= 1'b0;
+`endif
+    end else begin
+      if (s_frame_end) r_fe_pend <= 1'b1;
+`ifndef ND120_TERMINAL_VT100
+      if (privacy_clear) r_pc_pend <= 1'b1;
+`endif
+    end
+  end
+
   // Two separate, compile-time-selected controllers - VT100 (type 6) and
   // TDV2200 (type 93), never both in the same build. Default TDV2200: PED
   // and LED are built for the Tandberg keyboard's own key set, not VT100
@@ -309,10 +379,10 @@ module terminal_top #(
 `ifdef ND120_TERMINAL_VT100
   assign dbg_saw_esc6  = 1'b0;
   assign ext_ctrl_now  = ext_ctrl;
-  assign reply_valid   = 1'b0;
-  assign reply_data    = 8'h00;
-  assign prn_valid     = 1'b0;
-  assign prn_data      = 8'h00;
+  assign s_c_reply_valid = 1'b0;
+  assign reply_data      = 8'h00;
+  assign s_c_prn_valid   = 1'b0;
+  assign prn_data        = 8'h00;
   terminal_ctrl #(
       .COLS  (COLS),
       .ROWS  (ROWS),
@@ -327,20 +397,21 @@ module terminal_top #(
       .dbg_saw_esc6(dbg_saw_esc6),
       .ext_ctrl_now (ext_ctrl_now),
       .national     (national),
-      .reply_valid  (reply_valid),
+      .reply_valid  (s_c_reply_valid),
       .reply_data   (reply_data),
       .reply_ready  (reply_ready),
-      .prn_valid    (prn_valid),
+      .prn_valid    (s_c_prn_valid),
       .prn_data     (prn_data),
       .prn_ready    (prn_ready),
       // No ND-120 board has the TD720 graphics board (GFX_BOARD = 0).
       .gfx_valid    (),
       .gfx_data     (),
       .gfx_ready    (1'b1),
-      .privacy_clear(privacy_clear),
+      .privacy_clear(s_pc_ctrl),
 `endif
       .clk  (pix_clk),
       .rst_n(pix_rst_n),
+      .ce   (s_ce),
 
       .byte_valid(s_ctrl_byte_valid),
       .byte_data (s_ctrl_byte_data),
@@ -368,8 +439,8 @@ module terminal_top #(
       .rev_screen   (s_rev_screen),
       .blink_on     (s_blink_on),
 
-      .frame_end(s_frame_end),
-      .bell     (bell),
+      .frame_end(s_fe_ctrl),
+      .bell     (s_c_bell),
       .leds     (leds)
   );
 

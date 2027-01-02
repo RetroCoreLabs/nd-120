@@ -69,6 +69,11 @@ set_false_path \
   -through [get_pins -hier -filter {NAME =~ *DELILAH/ALU/ALU_OUTMUX/OUTMUX_IDBS/IDBS_R*/F_15_0[*]}] \
   -through [get_pins -hier -filter {NAME =~ *DELILAH/ALU/FIDBO_15_0_OUT[*]}]
 
+# The same ring entered at the other side (ALU result -> bus -> back into the
+# ALU as its operand) has its own rule in build.tcl, after synth_design: its
+# last point is taken from a cell, which a constraints file read before
+# synthesis cannot do.
+
 # ---------------------------------------------------------------------------
 # Multicycle: MIC operand-address registers -> control-store address (30-AUG-2026).
 #

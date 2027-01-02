@@ -82,7 +82,7 @@ localparam CONF_STR = {
     "O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
     "-;",
     "O[6],Keyboard,US,Norwegian;",
-    "O[7],Operator panel,On,Off;",         // default On
+    "O[12:11],Operator panel,Designed,ND panel with LCD,Off;",   // default Designed
     "O[9:8],Console colour,Green,Amber,White,Cyan;",
     "-;",
     "S0,IMG,Floppy drive 0;",              // block dev, served by rtl/nd_storage_hps.v
@@ -101,8 +101,8 @@ localparam CONF_STR = {
 Wiring notes:
 
 - `status[0]` (T/R) OR the framework `RESET` input → MCL (Master Clear).
-- `status[6]` → keyboard layout (US / Norwegian); `status[7]` → operator panel
-  on/off (default on); `status[9:8]` → console text colour (a board-only re-tint
+- `status[6]` → keyboard layout (US / Norwegian); `status[12:11]` → operator panel
+  (the designed one, the ND panel with the LCD, or none; default the designed one); `status[9:8]` → console text colour (a board-only re-tint
   of the console-text palette index, terminal RTL untouched).
 - The five `S` slots are the storage mount points, served through hps_io's block
   interface by `rtl/nd_storage_hps.v` — the slot number is the hps_io index is the

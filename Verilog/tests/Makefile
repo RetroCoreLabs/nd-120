@@ -28,6 +28,13 @@ test-no-machine-paths:
 test-microcode-sync:
 	python3 microcode_sync.py
 
+# test-alu-bus-operand: no microword takes the IDB as an ALU operand while the
+# ALU drives the IDB. The FPGA timing rules leave that trip untimed (see
+# fpga/nexys4ddr/nd120_timing.xdc); this is the check that keeps the rule true.
+.PHONY: test-alu-bus-operand
+test-alu-bus-operand:
+	python3 check_alu_bus_operand.py
+
 catalog:
 	python3 tb_catalog.py
 

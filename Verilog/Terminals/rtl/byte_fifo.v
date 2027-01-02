@@ -27,6 +27,9 @@ module byte_fifo #(
 ) (
     input wire clk,  //! pixel clock (from nd120_console_mega65.clk and others)
     input wire rst_n,  //! async reset, active low (from nd120_console_mega65.rst_n and others)
+    //! Clock enable: the buffer takes and gives a byte only on a clock where
+    //! ce is high (see terminal_top, char_half_rate). High all the time otherwise.
+    input wire ce,
 
     input  wire       in_valid,  //! one clock per byte (from cdc_byte.dst_valid)
     input  wire [7:0] in_data,
@@ -61,7 +64,7 @@ module byte_fifo #(
     if (!rst_n) begin
       s_wptr <= {(DEPTH_LOG2 + 1) {1'b0}};
       s_rptr <= {(DEPTH_LOG2 + 1) {1'b0}};
-    end else begin
+    end else if (ce) begin
       if (in_valid && !s_full) begin
         s_mem[s_wptr[DEPTH_LOG2-1:0]] <= in_data;
         s_wptr <= s_wptr + 1'b1;

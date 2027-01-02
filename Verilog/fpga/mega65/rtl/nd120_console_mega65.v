@@ -294,6 +294,7 @@ module nd120_console_mega65 #(
       //! host) ends a privacy message (ESC ^ ... ESC \).
       .privacy_clear(s_kbd_ascii_valid && (s_kbd_ascii_data == 8'hFB)),
       .mode     (1'b0),
+      .char_half_rate(1'b0),   // the character side steps on every pixel clock
 
       .panel_enable      (panel_enable),
       .panel_pil         (panel_pil),

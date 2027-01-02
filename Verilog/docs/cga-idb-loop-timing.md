@@ -138,6 +138,38 @@ reports `[Vivado 12-508]` "No pins matched"; that is expected. If
 `[Vivado 12-4739]` appears after synthesis, a pattern was dropped and the long
 path is back. Grep the build log for it whenever the WNS gate fails.
 
+### The Nexys rule for the other way round
+
+The rule above starts at the bus input. A path that starts at a register in
+front of the ALU takes the ring the other way round:
+
+```
+register -> ALU result F -> output mux -> FIDBO
+         -> MAC / interrupt / MMU readback -> FIDBI
+         -> output mux D (the pass-through) -> ALU, as its D operand
+         -> flags or carry -> next microcode address
+```
+
+F comes before FIDBI on it, so the rule above does not match. It is the same
+impossible case: the bus source `ALU` is selected (`CSIDBS` code 0) and the ALU
+function takes the bus as its operand. `tests/check_alu_bus_operand.py`
+(`make test-alu-bus-operand`, in the unit suite) reads the two PROM images word
+by word and fails if a word with bus source `ALU` has an ALU function with a D
+operand. There is none.
+
+`fpga/nexys4ddr/build.tcl` sets the rule after `synth_design`: ordered through
+the output mux F pins, the FIDBO pins, the FIDBI pins and every output pin of
+the `ALU_RALU` block. The last point is taken from the cell, because the pin
+names on that block come out of synthesis. The build stops if one of the four
+points is not found, and prints `ALU-bus-ALU trip untimed:` with the four
+counts.
+
+These paths are 39 to 45 logic levels and about three quarters wire. With a
+small design around the CPU they fit the 30 ns period at 33.333 MHz by a small
+margin; with more logic on the chip (the ND panel, the larger terminal) the
+CPU is placed wider and they are the first to fail, although nothing was added
+to them.
+
 ### The QMTECH result without the rule
 
 From `fpga/qmtech-a35t/timing.rpt` (build output): WNS +4.645 ns, no failing

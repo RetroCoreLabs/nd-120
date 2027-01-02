@@ -23,6 +23,8 @@
 #   make test-tx-merge       the keyboard and the terminal's replies on one transmit line
 #   make test-tdv-measured-host  the cases measured on the 9 S firmware for BUGS.md T1.13,
 #                            through the same bench (tdv_measured/)
+#   make test-terminal-half-rate  the whole terminal with its character side on every
+#                            second clock against the same terminal at full rate (about 45 minutes)
 #   make tdv-spec-vectors    write tdv_spec/*.vec again from the spec JSON
 #                            (TDV_SPEC=<spec folder>, default ~/repos/RetroTermWeb/spec/tdv2200)
 #   make lint       Verilator lint over the whole terminal core
@@ -198,6 +200,20 @@ tdv-measured-vectors:
 test-tdv-measured-host: tdv_spec_host_tb.vvp tdv_measured/tdv_measured_host.vec
 	@$(VVP) $< +VEC=tdv_measured/tdv_measured_host.vec | tee tdv_measured_host_tb.log
 	@grep -q "TB_RESULT: PASS" tdv_measured_host_tb.log || { echo "tdv_measured_host FAILED"; exit 1; }
+
+# terminal_top's char_half_rate: two whole terminals, one stepping its character
+# side on every clock and one on every second clock, get the bytes of every
+# case of both vector files above and must end up the same (screen, cursor,
+# bytes sent back, printer bytes, bell).
+.PHONY: test-terminal-half-rate
+test-terminal-half-rate: terminal_half_rate_tb.vvp tdv_spec/tdv_spec_host.vec tdv_measured/tdv_measured_host.vec
+	@$(VVP) $< | tee terminal_half_rate_tb.log
+	@grep -q "TB_RESULT: PASS" terminal_half_rate_tb.log || { echo "terminal_half_rate_tb (spec cases) FAILED"; exit 1; }
+	@$(VVP) $< +VEC=tdv_measured/tdv_measured_host.vec | tee terminal_half_rate_measured_tb.log
+	@grep -q "TB_RESULT: PASS" terminal_half_rate_measured_tb.log || { echo "terminal_half_rate_tb (measured cases) FAILED"; exit 1; }
+
+terminal_half_rate_tb.vvp: terminal_half_rate_tb.v $(RTL)/terminal_top.v $(RTL)/terminal_ctrl_tdv.v $(RTL)/byte_fifo.v $(RTL)/char_ram.v $(RTL)/text_screen.v $(RTL)/tdv_attr_prom.v $(RTL)/vga_timing.v $(RTL)/font_rom.v $(RTL)/cdc_byte.v $(RTL)/term_banner.v $(RTL)/term_banner_rom.v $(RTL)/term_panel.v $(RTL)/term_panel_rom.v $(RTL)/rate_meter.v $(RTL)/ratio_meter.v
+	$(IVERILOG) $(IVFLAGS) -o $@ $^
 
 test-terminal-ctrl-tdv: terminal_ctrl_tdv_tb.vvp
 	@$(VVP) $< | tee terminal_ctrl_tdv_tb.log

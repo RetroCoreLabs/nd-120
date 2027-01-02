@@ -122,6 +122,16 @@ module ps2_keyboard_tdv #(
   reg s_pending_release;
   reg s_pending_extended;
 
+  // The code, its release flag and its extended flag are loaded one clock
+  // BEFORE code_valid goes up, and they stay until the next code (a PS/2 byte
+  // takes 11 bit times of the keyboard's own clock, far more than one clock
+  // here). The decoder below loads its registers only while code_valid is
+  // high, so the decode of the code has two clock periods. With the
+  // 139.7 MHz pixel clock one period (7.2 ns) was not enough for it; the
+  // board build gives these paths two periods and this is what makes that
+  // true.
+  reg s_code_loaded;  //! the code registers were loaded in the clock before
+
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       s_pending_release  <= 1'b0;
@@ -130,8 +140,10 @@ module ps2_keyboard_tdv #(
       code_data          <= 8'h00;
       code_release       <= 1'b0;
       code_extended      <= 1'b0;
+      s_code_loaded      <= 1'b0;
     end else begin
-      code_valid <= 1'b0;
+      code_valid    <= s_code_loaded;
+      s_code_loaded <= 1'b0;
 
       if (s_byte_valid) begin
         case (s_byte_data)
@@ -139,7 +151,7 @@ module ps2_keyboard_tdv #(
           SC_EXTENDED: s_pending_extended <= 1'b1;
 
           default: begin
-            code_valid    <= 1'b1;
+            s_code_loaded <= 1'b1;
             code_data     <= s_byte_data;
             code_release  <= s_pending_release;
             code_extended <= s_pending_extended;

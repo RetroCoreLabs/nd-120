@@ -61,6 +61,7 @@ module terminal_ctrl_tb;
   ) DUT (
       .clk  (clk),
       .rst_n(rst_n),
+      .ce(1'b1),
 
       .byte_valid(byte_valid),
       .byte_data (byte_data),
@@ -94,6 +95,7 @@ module terminal_ctrl_tb;
       .waddr (waddr),
       .wdata (wdata),
       .raddr2(raddr2),
+      .re2(1'b1),
       .rdata2(rdata2),
       .raddr ({AWIDTH{1'b0}}),
       .rdata ()

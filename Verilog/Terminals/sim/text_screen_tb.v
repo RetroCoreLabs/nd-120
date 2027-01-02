@@ -75,7 +75,7 @@ module text_screen_tb;
   ) RAM (
       .clk(clk),
       .we(we), .waddr(waddr), .wdata(wdata),
-      .raddr2({AWIDTH{1'b0}}), .rdata2(),
+      .raddr2({AWIDTH{1'b0}}), .re2(1'b1), .rdata2(),
       .raddr(raddr), .rdata(rdata)
   );
 

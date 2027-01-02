@@ -1838,7 +1838,11 @@ module PANEL_68705_P3 (
   reg  [7:0]  s_rdata;
 
   reg [7:0] s_io  [0:15];    // 0x00-0x0F
-  reg [7:0] s_ram [16:127];  // 0x10-0x7F
+  //! The RAM is 0x10-0x7F. The array starts at 0 because Quartus 17 writes a
+  //! faulty start-up file for a memory whose first address is not 0 (error
+  //! 113012, "address exceeds the specified depth"); words 0-15 are never
+  //! read or written (s_is_ram is low there).
+  reg [7:0] s_ram [0:127];   // 0x10-0x7F in use
 
   wire s_is_io  = (s_addr[10:4] == 7'd0);
   wire s_is_ram = (s_addr[10:7] == 4'd0) && !s_is_io;
@@ -1874,7 +1878,7 @@ module PANEL_68705_P3 (
   endgenerate
 
   // The RAM keeps its contents through RESET, as on the chip; 0xFF at power-on (header).
-  initial for (k = 16; k < 128; k = k + 1) s_ram[k] = 8'hFF;
+  initial for (k = 0; k < 128; k = k + 1) s_ram[k] = 8'hFF;
   always @(posedge clk) if (cyc_en && s_we && s_is_ram) s_ram[s_addr[6:0]] <= s_wdata;
 
   assign pb_out = s_io[1];
