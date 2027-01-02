@@ -34,7 +34,9 @@
 ** Bus errors (ND-11.021.01 section 3.9, octal): a memory word that does **
 ** not answer during the command block fetch gives error code 40 in      **
 ** status word 1, during the data transfer 42 (both directions), and     **
-** during the transfer of the status block 41 - that one cannot be read  **
+** during the transfer of the status block 41. After an error 40 the     **
+** status block carries zero for last memory address and remaining       **
+** words, not the numbers of the command before. Error 41 cannot be read **
 ** from the block it failed to write, so it is checked in the hardware   **
 ** status word (OR of errors, hard error) and in the card's error code.  **
 ** The status transfer STOPS at the word that got the bus error: the     **
@@ -1636,6 +1638,51 @@ module nd_floppy_dma_tb;
         check((memory[CB + 6] & 16'h7E1C) === 16'h0008 && memory[CB + 11] === 16'd0,
               "autoload without clear on a busy card: the command did not end clean");
       end
+    end
+
+    // 5l: THE ADDRESS AND THE COUNT IN THE STATUS BLOCK AFTER A BUS ERROR IN
+    //     THE COMMAND BLOCK FETCH (error code 40). There is no command then, so
+    //     there is no last memory address and no remaining word either. ND-
+    //     11.021.01 does not say what the status block carries; decided to
+    //     follow the shared C card (portable/src/nd_floppy_dma.c,
+    //     floppy_dma_complete(), FLOPPY_PHASE_FETCH_CB: "Nothing in the block
+    //     can be trusted", last_addr and remaining are set to 0): CB+8 and
+    //     CB+9 (last memory address) and CB+10 and CB+11 (remaining words) are
+    //     zero. The command before it must leave other numbers in the card,
+    //     else the check proves nothing: a read of 300 words to address 01
+    //     8000 (hex) whose second sector's words hit dead memory, so it ends
+    //     at address 01 8100 with 44 words left. Done for each of the six
+    //     words of the block that the card fetches.
+    for (i = 0; i < 6; i = i + 1) begin
+      memory[CB + 0] = 16'h0000;
+      memory[CB + 1] = 16'd2;
+      memory[CB + 2] = 16'd1;
+      memory[CB + 3] = 16'h8000;
+      memory[CB + 4] = 16'h8000;
+      memory[CB + 5] = 16'd300;
+      dead_lo = 16'h8100; dead_hi = 16'h81FF; dead_on = 1'b1;
+      run_command(CB, 1'b0);
+      check(memory[CB + 8] === 16'h0001 && memory[CB + 9] === 16'h8100 &&
+            memory[CB + 11] === 16'd44,
+            "fetch bus error, address and count: the command before it did not leave them");
+      memory[CB2 + 0] = 16'h0000;
+      memory[CB2 + 1] = 16'd4;
+      memory[CB2 + 2] = 16'd0;
+      memory[CB2 + 3] = 16'h6800;
+      memory[CB2 + 4] = 16'h8000;
+      memory[CB2 + 5] = 16'd8;
+      dead_lo = CB2 + i[15:0]; dead_hi = CB2 + i[15:0];
+      run_command(CB2, 1'b0);
+      dead_on = 1'b0;
+      $display("[tb] bus error at command block word %0d: CB+6..11 = %06o %06o %06o %06o %06o %06o (octal)",
+               i, memory[CB2 + 6], memory[CB2 + 7], memory[CB2 + 8],
+               memory[CB2 + 9], memory[CB2 + 10], memory[CB2 + 11]);
+      check((memory[CB2 + 6] & 16'h7E00) === (16'o000040 << 9),
+            "fetch bus error, address and count: the error code is not 40 octal");
+      check(memory[CB2 + 8] === 16'd0 && memory[CB2 + 9] === 16'd0,
+            "fetch bus error: CB+8/CB+9 carry the last address of the command before");
+      check(memory[CB2 + 10] === 16'd0 && memory[CB2 + 11] === 16'd0,
+            "fetch bus error: CB+10/CB+11 carry the remaining words of the command before");
     end
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read

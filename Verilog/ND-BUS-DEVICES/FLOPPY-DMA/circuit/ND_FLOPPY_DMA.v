@@ -758,6 +758,15 @@ module ND_FLOPPY_DMA #(
               s_err_code <= 6'o40;
               s_eng      <= E_WBACK;
               s_wb_idx   <= 3'd0;
+              // The status block then says last memory address 0 and remaining
+              // words 0: no command was read, so the two counters still hold
+              // the numbers of the command BEFORE this one, and those used to
+              // be written. ND-11.021.01 does not say what the block carries
+              // after this error; decided to follow the shared C card
+              // (portable/src/nd_floppy_dma.c, floppy_dma_complete(),
+              // FLOPPY_PHASE_FETCH_CB: last_addr and remaining are set to 0).
+              s_mem_ptr    <= 24'd0;
+              s_words_left <= 32'd0;
             end else begin
               s_cb[s_cb_idx[2:0]] <= dma_rdata;
               s_cb_idx <= s_cb_idx + 3'd1;  // idx 6 = decode cycle below
