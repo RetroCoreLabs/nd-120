@@ -114,6 +114,10 @@
 ** when an older command was still running. The manual does not say;     **
 ** decided to follow the shared C card (portable/src/nd_floppy_dma.c,    **
 ** floppy_write()).                                                      **
+** Device clear and autoload (bit 2) in the SAME control word, on a busy **
+** card: the clear is done first and then the boot read is started from  **
+** logical sector 0. The manual does not say; decided to follow the      **
+** shared C card here too (floppy_write(), execute_autoload()).          **
 **                                                                       **
 ** A sector that was given up (by a device clear, or by a master clear   **
 ** of the card) cannot be called back from the disk backend: the card    **
@@ -599,9 +603,40 @@ module ND_FLOPPY_DMA #(
             end
             // autoload has PRIORITY over execute when both bits are set
             // (C model if/else order in FloppyDMA_Write)
-            if (iox_wdata[2] && s_eng == E_IDLE) begin
+            if (iox_wdata[2] && (s_eng == E_IDLE || iox_wdata[4])) begin
+              // DEVICE CLEAR AND AUTOLOAD IN ONE CONTROL WORD, ON A BUSY CARD:
+              // the clear above gives up what is running, and then THIS word's
+              // autoload enters boot mode and asks for logical sector 0 of
+              // unit 0. ND-11.021.01 section 3.6 names the bits ("4 Device
+              // Clear", and the autoload bit 2) and does not say what both
+              // together do. Decided to follow the shared C card (portable/
+              // src/nd_floppy_dma.c, floppy_write(), REG_LOAD_CONTROL): it
+              // does the clear first (boot_exit() leaves boot mode, a command
+              // under way is given up), then execute_autoload() starts the
+              // boot from the beginning. (Here the autoload used to be dropped
+              // when the card was busy: the word cleared and started nothing.)
+              // The lines of this branch are below the clear's, so they win:
+              // active and not ready until the boot sector has come, and so
+              // no ready and no interrupt in between. The engine takes no step
+              // in this clock (s_dev_clear), so s_eng is E_DISK_RD next.
+              // What was running can itself be an autoload sector read: then
+              // s_boot_active is still 1 in this clock, and "s_eng != E_IDLE"
+              // below makes the word start from sector 0 all the same. (The
+              // engine is busy in this branch only when the word has the clear
+              // bit.) The C card does that with its flag boot_stale: what the
+              // old read brings is thrown away. Here the rule of the disk port
+              // does it - the newest disk_req is the one that is answered, and
+              // no word of an older sector is taken (s_fill, s_disk_answer) -
+              // so an old sector is never served as boot data.
+              // An autoload WITHOUT the clear bit on a busy card starts
+              // nothing, as before.
+              // On an IDLE card nothing is different: out of boot mode this
+              // word starts the boot read; in boot mode, with a boot word
+              // ready, it leaves boot mode and starts nothing. (The shared C
+              // card starts the boot again there too; that is not decided for
+              // this card.)
               // BOOT MODE activate: arm the next boot-stream word
-              if (!s_boot_active) begin
+              if (!s_boot_active || s_eng != E_IDLE) begin
                 // first activate: fetch chunk 0 into the buffer
                 s_boot_active <= 1'b1;
                 s_bootptr     <= 10'd0;
@@ -636,7 +671,7 @@ module ND_FLOPPY_DMA #(
                 s_rft <= 1'b1;  // next word already buffered
               end
             end else if (iox_wdata[8] &&
-                         (s_eng == E_IDLE || (iox_wdata[4] && !iox_wdata[2]))) begin  // execute
+                         (s_eng == E_IDLE || iox_wdata[4])) begin  // execute
               // DEVICE CLEAR AND EXECUTE IN ONE CONTROL WORD, ON A BUSY CARD:
               // the clear above gives the running command up, and then THIS
               // word's execute starts the command at the pointer. ND-11.021.01
@@ -659,11 +694,9 @@ module ND_FLOPPY_DMA #(
               // (dma_busy) before it asks for its first word, as the C card
               // waits for the old request to come back; a sector is handled
               // by the rule of the disk port (s_fill, s_disk_answer).
-              // "!iox_wdata[2]": autoload has priority over execute when both
-              // bits are set (the if above). A word with autoload, clear and
-              // execute on a busy card starts nothing, as before; what the
-              // card should do with clear + autoload on a busy card is not
-              // decided.
+              // Autoload has priority over execute when both bits are set: a
+              // word with autoload, clear and execute is taken by the if above,
+              // on a busy card too, and starts the boot read, not the command.
               s_boot_active <= 1'b0;
               s_active   <= 1'b1;
               s_rft      <= 1'b0;

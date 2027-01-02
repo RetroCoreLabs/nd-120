@@ -54,6 +54,12 @@
 ** runs to its end with its own data and a clean status block. The same  **
 ** word on an idle card, in and out of boot mode, starts the command too.**
 **                                                                       **
+** One control word with device clear AND autoload (bits 4 and 2) while a **
+** command (at every clock distance from its start) or an autoload       **
+** sector read is in flight: what was running is given up and the boot   **
+** read starts from logical sector 0. When the card shows ready, its     **
+** sector buffer holds that sector and nothing of an older one.          **
+**                                                                       **
 ** A sector that was given up by a device clear, and a new command that  **
 ** asks for another sector while the disk model is still delivering the  **
 ** old one: the new command moves its own sector's data, in both         **
@@ -659,6 +665,119 @@ module nd_floppy_dma_tb;
         guard = guard + 1;
       end
       check((st & 16'h0008) !== 0, "controller never became ready (clear + execute)");
+    end
+  endtask
+
+  // ---- boot_start: the card after device clear + autoload in one word ----
+  //
+  // From the clock a control word with bits 4 and 2 lands at the card
+  // (al_arm must be set) until ready for transfer comes: the card must say
+  // active and not ready in the next clock, and in the clock ready comes its
+  // sector buffer must hold logical sector 0 of the diskette (512 words,
+  // format 3), all of it. That is where a sector that was given up would be
+  // seen: served as boot data, or mixed into it.
+  // At most ONE word may reach ND memory after the word has landed: the DMA
+  // cycle that was already asked for.
+  reg     al_arm = 0, al_watch = 0, al_ready = 0;
+  reg     al_first = 0;             // the first watched clock
+  reg     al_idle = 0;              // not "active and not ready" right after it
+  reg     al_late = 0;              // the word landed on an IDLE card in boot mode
+  integer al_bad = 0;               // words of the buffer that are not sector 0
+  integer al_mem = 0;               // mem_writes when the word landed
+  integer ali;
+  always @(posedge sysclk) begin
+    if (al_arm && iox_wr && (iox_addr == 16'o001563) &&
+        iox_wdata[4] && iox_wdata[2]) begin
+      al_arm   <= 1'b0;
+      al_watch <= 1'b1;
+      al_first <= 1'b1;
+      al_mem    = mem_writes;
+      // what the card was doing in the very clock the word landed
+      al_late  <= (u_fdma.s_eng === 4'd0) && (u_fdma.s_boot_active === 1'b1);
+    end
+    if (al_watch) begin
+      al_first <= 1'b0;
+      if (al_first && !(u_fdma.s_active === 1'b1 && u_fdma.s_rft === 1'b0))
+        al_idle <= 1'b1;
+      if (u_fdma.s_rft === 1'b1) begin
+        al_watch <= 1'b0;
+        al_ready <= 1'b1;
+        al_bad    = 0;
+        for (ali = 0; ali < 512; ali = ali + 1)
+          if (u_fdma.s_buffer[ali] !== image[ali]) al_bad = al_bad + 1;
+      end
+    end
+  end
+
+  // rounds, and how many of them broke each rule
+  integer n_al = 0, n_al_start = 0, n_al_buf = 0, n_al_word = 0;
+  integer n_al_mem = 0, n_al_blk = 0;
+  // rounds whose word landed on an idle card in boot mode, and how many of
+  // those did not leave boot mode with the card idle and ready
+  integer n_al_late = 0, n_al_late_bad = 0;
+
+  // wait for ready (bit 3 of the hardware status word), then read +0
+  task boot_word(output [15:0] bw);
+    integer guard;
+    reg [15:0] st;
+    begin
+      guard = 0; st = 0;
+      while (!(st & 16'h0008) && guard < 2000) begin
+        iox_read(16'o001562, st);
+        guard = guard + 1;
+      end
+      check((st & 16'h0008) !== 0, "controller never became ready (boot word)");
+      iox_read(16'o001560, bw);
+    end
+  endtask
+
+  // write the control word cw (bits 4 and 2 set), judge the boot start with
+  // the monitor above, and read the first three words of the boot stream.
+  // blk = 1: the command that was given up had not reached its status
+  // transfer, so none of the six status words at cb may be written.
+  // `what` is the command that was running, d the clocks it had run.
+  task clear_autoload(input [15:0] cw, input [15:0] cb, input blk,
+                      input integer d, input [639:0] what);
+    integer    k;
+    reg [15:0] bw;
+    reg        wbad, bbad;
+    begin
+      @(negedge sysclk);
+      al_ready = 0; al_idle = 0; al_bad = 0;
+      al_arm = 1'b1;
+      iox_write(16'o001563, cw);
+      wbad = 0;
+      if (al_late) begin
+        // The autoload read was over before the word landed: the card was idle
+        // and in boot mode. That is not the busy card of this check. Such a
+        // word leaves boot mode and starts nothing, as it always did here.
+        n_al_late = n_al_late + 1;
+        if (!(u_fdma.s_eng === 4'd0 && u_fdma.s_boot_active === 1'b0 &&
+              u_fdma.s_rft === 1'b1 && u_fdma.s_active === 1'b0))
+          n_al_late_bad = n_al_late_bad + 1;
+      end else begin
+      for (k = 0; k < 3; k = k + 1) begin
+        if (k > 0) iox_write(16'o001563, 16'o000004);
+        boot_word(bw);
+        if (bw !== image[k]) begin
+          if (!wbad && n_al_word < 3)
+            $display("FAIL: control word %06o %0d clocks into %0s: boot word %0d is %04x, the diskette has %04x (time %0t)",
+                     cw, d, what, k, bw, image[k], $time);
+          wbad = 1;
+        end
+      end
+      bbad = 0;
+      for (k = 6; k < 12; k = k + 1)
+        if (memory[cb + k[15:0]] !== WB_MARK) bbad = 1;
+      n_al = n_al + 1;
+      if (al_idle || !al_ready)  n_al_start = n_al_start + 1;
+      if (al_bad != 0)           n_al_buf   = n_al_buf + 1;
+      if (wbad)                  n_al_word  = n_al_word + 1;
+      if (mem_writes - al_mem > 1) n_al_mem = n_al_mem + 1;
+      if (blk && bbad)           n_al_blk   = n_al_blk + 1;
+      end
+      al_arm = 1'b0; al_watch = 1'b0;
+      iox_write(16'o001563, 16'o000020);   // leave boot mode: device clear
     end
   endtask
 
@@ -1401,6 +1520,122 @@ module nd_floppy_dma_tb;
       check(n_start_bad == 0, "clear + execute on a busy card: the new command was not started");
       check(n_data_bad == 0,  "clear + execute on a busy card: the new command moved wrong data");
       check(n_st_bad == 0,    "clear + execute on a busy card: the new command did not end clean");
+    end
+
+    // 5k: DEVICE CLEAR AND AUTOLOAD IN ONE CONTROL WORD (octal 24).
+    //     ND-11.021.01 section 3.6 names the two bits and does not say what
+    //     the card does when both are set. Decided to follow the shared C
+    //     card (portable/src/nd_floppy_dma.c, floppy_write() and
+    //     execute_autoload()): the clear is done first - what was running is
+    //     given up, boot mode is left - and then the autoload bit enters boot
+    //     mode again, at logical sector 0 of unit 0. An autoload sector read
+    //     that was under way is given up too (boot_stale there: what it
+    //     brings is thrown away). Autoload has priority over execute when
+    //     both bits are set. What is checked is said at the boot_start
+    //     monitor and the task clear_autoload() above.
+    begin : clear_autoload_checks
+      integer    d, v, k;
+      reg [15:0] st, bw;
+      //   On an IDLE card out of boot mode the word starts the boot read. It
+      //   did before, and with the execute bit in the word too.
+      for (k = 6; k < 12; k = k + 1) memory[CB + k[15:0]] = WB_MARK;
+      clear_autoload(16'o000024, CB, 1'b1, 0, "nothing (idle card)");
+      clear_autoload(16'o000424, CB, 1'b1, 0, "nothing (idle card)");
+      check(n_al_start == 0 && n_al_buf == 0 && n_al_word == 0 &&
+            n_al_mem == 0 && n_al_blk == 0,
+            "clear + autoload on an idle card: the boot read did not start from sector 0");
+
+      //   Into a READ of 300 words from sector 2, without and with the
+      //   execute bit in the same word (octal 24 and 424). A status block
+      //   at CB would say that the old command went on, or that the execute
+      //   bit was acted on.
+      for (d = 0; d < 450; d = d + 1) for (v = 0; v < 2; v = v + 1) begin
+        memory[CB + 0] = 16'h0000;
+        memory[CB + 1] = 16'd2;
+        memory[CB + 2] = 16'd0;
+        memory[CB + 3] = 16'h4000;
+        memory[CB + 4] = 16'h8000;
+        memory[CB + 5] = 16'd300;
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        clear_autoload(v ? 16'o000424 : 16'o000024, CB, 1'b1, d, "a READ");
+      end
+      //   Into a WRITE of 8 words (64 word sectors): command block fetch,
+      //   words from ND memory into the sector buffer, the sector to the
+      //   diskette, the status transfer, the completion delay.
+      for (d = 0; d < 500; d = d + 1) begin
+        memory[CB + 0] = 16'h0201;
+        memory[CB + 1] = 16'd200;
+        memory[CB + 3] = 16'h5000;
+        memory[CB + 5] = 16'd8;
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        clear_autoload(16'o000024, CB, 1'b0, d, "a WRITE");
+      end
+      //   Into the autoload read of sector 0 itself, and on past its end: one
+      //   clock at a time where the sector is complete. The monitor says for
+      //   each round if the word landed on a busy card (the boot must start
+      //   again) or on an idle card in boot mode (counted by itself).
+      for (k = 6; k < 12; k = k + 1) memory[CB + k[15:0]] = WB_MARK;
+      for (d = 0; d < 520; d = (d < 496) ? d + 4 : d + 1) begin
+        iox_write(16'o001563, 16'o000004);
+        repeat (d) @(negedge sysclk);
+        clear_autoload(16'o000024, CB, 1'b1, d, "the autoload read of sector 0");
+      end
+      //   Into the autoload read of sector 1, the second chunk of the boot
+      //   stream: 512 words are read, the next activate asks for sector 1.
+      //   The boot must start again from sector 0, and with its words.
+      for (d = 0; d < 520; d = d + 40) begin
+        for (k = 0; k < 512; k = k + 1) begin
+          iox_write(16'o001563, 16'o000004);
+          boot_word(bw);
+          if (bw !== image[k]) check(1'b0, "clear + autoload: the boot stream before it is wrong");
+        end
+        iox_write(16'o001563, 16'o000004);
+        repeat (d) @(negedge sysclk);
+        clear_autoload(16'o000024, CB, 1'b1, d, "the autoload read of sector 1");
+      end
+      $display("[tb] device clear + autoload in one control word: %0d rounds", n_al);
+      $display("[tb]   boot read not started (ready, or not active):  %0d", n_al_start);
+      $display("[tb]   sector buffer not sector 0 at ready:           %0d", n_al_buf);
+      $display("[tb]   wrong word read from the boot stream:          %0d", n_al_word);
+      $display("[tb]   more than one word to memory after the word:   %0d", n_al_mem);
+      $display("[tb]   a status block was written:                    %0d", n_al_blk);
+      $display("[tb]   landed on an idle card in boot mode: %0d, of those not left idle and ready: %0d",
+               n_al_late, n_al_late_bad);
+      check(n_al + n_al_late == 2 + 900 + 500 + 148 + 13, "clear + autoload: the rounds did not run");
+      // both sides of the edge were really met, and no more than the edge
+      check(n_al_late > 0 && n_al_late < 24, "clear + autoload: the end of the autoload read was not met");
+      check(n_al_late_bad == 0, "clear + autoload on an idle card in boot mode: not as before");
+      check(n_al_start == 0, "clear + autoload on a busy card: the boot read was not started");
+      check(n_al_buf == 0,   "clear + autoload on a busy card: ready without sector 0 in the buffer");
+      check(n_al_word == 0,  "clear + autoload on a busy card: wrong boot data");
+      check(n_al_mem == 0,   "clear + autoload on a busy card: the old command went on writing memory");
+      check(n_al_blk == 0,   "clear + autoload on a busy card: a status block was written");
+
+      //   Autoload WITHOUT device clear on a busy card is as it was: nothing
+      //   comes of it, the command runs to its end and boot mode is not
+      //   entered.
+      for (d = 0; d < 450; d = d + 50) begin
+        memory[CB + 0] = 16'h0000;
+        memory[CB + 1] = 16'd2;
+        memory[CB + 3] = 16'h4000;
+        memory[CB + 5] = 16'd300;
+        for (i = 0; i < 300; i = i + 1) memory[16'h4000 + i] = 16'hDEAD;
+        start_command(CB);
+        repeat (d) @(negedge sysclk);
+        iox_write(16'o001563, 16'o000004);
+        iox_read(16'o001562, st);
+        check((st & 16'h000C) === 16'h0004,
+              "autoload without clear on a busy card: the command is no longer active");
+        boot_word(bw);
+        check(bw === 16'd1, "autoload without clear on a busy card: boot mode was entered");
+        for (i = 0; i < 300; i = i + 1)
+          if (memory[16'h4000 + i] !== (16'h9000 + (2 * WPS + i)))
+            check(1'b0, "autoload without clear on a busy card: read data wrong");
+        check((memory[CB + 6] & 16'h7E1C) === 16'h0008 && memory[CB + 11] === 16'd0,
+              "autoload without clear on a busy card: the command did not end clean");
+      end
     end
 
     // 6: REAL IMAGE phase - load the ND distribution diskette and read
